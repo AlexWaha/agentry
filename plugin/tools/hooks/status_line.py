@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """Status line - where the pipeline stands, always visible (FR-52).
 
-One line, read from run.db and the lane and the three dials:
+One line of `Label: value` fields (bold grey label, value coloured by meaning), read
+from run.db, the lane and the three dials:
 
-    task-0118 | stage review | owed: commit approval | lane default [agentry]
-    | mode build | approvals manual | swarm off
+    Task: task-0118 (review) | Owed: commit approval | Mode: build
+    | Approvals: manual | Swarm: off
 
-task, stage and owed action come from the run the User should look at first: a
-run parked on the User, else a run being driven, else any run that is not done. With
-nothing in flight the line says so and still shows the dials.
+Task, stage and owed action come from the run the User should look at first: a
+run parked on the User, else a run being driven, else any run that is not done.
+`Owed` appears only when something is owed, `Lane` only when the session is not on
+the default lane. With nothing in flight the line says `Task: none` and still shows
+the dials.
 
 While any run in ANY lane waits for the User (a checkpoint approval or an unblock; a
 paused run does not count), a first segment names the count and the oldest waiting
@@ -36,13 +39,25 @@ sys.path.insert(0, str(HERE.parents[1] / "pipeline"))
 import waiting  # noqa: E402  (after the sys.path insert)
 
 SEP = " | "
-YELLOW = "\x1b[1;33m"
 RESET = "\x1b[0m"
+LABEL = "\x1b[1;38;5;248m"
+GREEN, RED, YELLOW, BLUE, MAGENTA, CYAN, DIM = (
+    "\x1b[1;32m", "\x1b[1;31m", "\x1b[1;33m", "\x1b[1;34m", "\x1b[1;35m", "\x1b[1;36m", "\x1b[2m"
+)
+COLORS = {
+    "on": YELLOW, "off": RED, "?": RED,
+    "build": GREEN, "plan": YELLOW, "talk": BLUE,
+    "manual": GREEN, "assisted": YELLOW, "auto": MAGENTA,
+}
 
 OWED_LABEL = waiting.LABEL
 
 # pipeline.json is read once per render, not once per run the sort key looks at.
 _SOLO: dict[str, bool] = {}
+
+
+def field(label: str, value: str, color: str | None = None) -> str:
+    return f"{LABEL}{label}:{RESET} {color or COLORS.get(value, CYAN)}{value}{RESET}"
 
 
 def solo() -> bool:
@@ -105,32 +120,38 @@ def focal_run(runs: list[dict]) -> tuple[dict, int] | None:
 
 def run_fields(runs: list[dict] | None) -> list[str]:
     if runs is None:
-        return ["run.db unreadable"]
+        return [field("Task", "run.db unreadable", RED)]
     found = focal_run(runs)
     if found is None:
-        return ["no run in flight"]
+        return [field("Task", "none", DIM)]
     run, others = found
     status = run.get("stage_status") or ""
-    stage = f"stage {run['stage']}" + (f" ({status})" if status not in ("", "in_progress") else "")
+    where = f"{run['stage']}" + (f" {status}" if status not in ("", "in_progress") else "")
+    task = run["task"] + (f" +{others}" if others else "") + f" ({where})"
     owed = owed_label(run)
-    owed_text = f"owed: {YELLOW}{owed}{RESET}" if owed else "owed: none"
-    return [run["task"] + (f" +{others}" if others else ""), stage, owed_text]
+    return [field("Task", task, CYAN)] + ([field("Owed", owed, YELLOW)] if owed else [])
 
 
 def dial_fields() -> list[str]:
-    """lane, mode, approvals, swarm. Each fails to '?' on its own."""
+    """lane (only off the default lane), mode, approvals, swarm. Each fails to '?'
+    on its own."""
     fields = []
 
-    def add(label: str, get) -> None:
+    def add(label: str, get, color: str | None = None) -> None:
         try:
-            fields.append(f"{label} {get()}")
+            value = get()
         except Exception:
-            fields.append(f"{label} ?")
+            value = "?"
+        if value:
+            fields.append(field(label, value, None if value == "?" else color))
 
     def lane() -> str:
         import state
 
-        name, repo = state.lane_name(), state.lane_repo()
+        name = state.lane_name()
+        if name == state.DEFAULT_LANE:
+            return ""
+        repo = state.lane_repo()
         return f"{name} [{repo}]" if repo else name
 
     def mode_name() -> str:
@@ -148,10 +169,10 @@ def dial_fields() -> list[str]:
 
         return swarm.read()
 
-    add("lane", lane)
-    add("mode", mode_name)
-    add("approvals", approvals_level)
-    add("swarm", swarm_flag)
+    add("Lane", lane, CYAN)
+    add("Mode", mode_name)
+    add("Approvals", approvals_level)
+    add("Swarm", swarm_flag)
     return fields
 
 
@@ -164,7 +185,7 @@ def render() -> str:
     try:
         head = run_fields(runs)
     except Exception:
-        head = ["run state unavailable"]
+        head = [field("Task", "unavailable", RED)]
     try:
         head = [needs_you_segment(), *head]
     except Exception:
@@ -178,9 +199,10 @@ def main() -> int:
     except Exception:
         pass
     try:
-        print(render())
+        line = render()
     except Exception:
-        print("pipeline status unavailable")
+        line = "pipeline status unavailable"
+    sys.stdout.write(line.encode("ascii", "replace").decode("ascii") + "\n")
     return 0
 
 

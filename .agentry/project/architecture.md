@@ -126,7 +126,7 @@ runs as its own process (a hook or a CLI). There are no packages and no
 | `session_start.py` | SessionStart wiring |
 | `main_thread_rules.py`, `inject_rules.py` | Deliver rule files to the main thread and to agents |
 | `subagent_stop.py` | Reminds the orchestrator to record lessons when a subagent ends |
-| `status_line.py` | Prints the one-line pipeline status (read-only access to `run.db`), led by `Needs you: N (task checkpoint)` while any run in any lane waits for the User |
+| `status_line.py` | Prints the one-line pipeline status as coloured `Label: value` fields (read-only access to `run.db`), led by `Needs you: N (task checkpoint)` while any run in any lane waits for the User |
 | `needs_you_reminder.py` | `UserPromptSubmit` hook: one line per waiting run, across lanes, asking the orchestrator to raise an `AskUserQuestion` card; main thread only, read-only, fail-open |
 | `refusal_notice.py` | Turns an `advance.py` refusal into a message the human sees |
 | `dangerous_patterns.py` | Shared command patterns used by the gates |

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The status line is shorter and coloured: `Label: value` fields with a bold grey label and a
+  value coloured by meaning. `Task:` merges the run, the number of other runs and its stage;
+  `Owed:` shows only when you owe something; `Lane:` shows only off the default lane
+  (task-0156).
+
 ## [0.2.0] - 2026-10-16
 
 First public release. 0.1.0 was the version on `main` before the first release
