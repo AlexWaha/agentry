@@ -190,6 +190,12 @@ wrote `export AGENTRY_ROOT=...` and `export PROBE_ENV=...` into
 
 - `CLAUDE_PLUGIN_DATA` (`C:/Users/AlexWaha/.claude/plugins/data/probe-inline`) is
   also set in plugin hooks only.
+- (f) A `statusLine` command sees `CLAUDE_PROJECT_DIR`. Not part of this probe;
+  evidence from use (task-0158): the live workspace's `settings.json` `statusLine`
+  command `python "$CLAUDE_PROJECT_DIR/..."` has rendered for the User since
+  task-0156, and the earlier `.claude/tools` path form did before it. The wired
+  command of task-0158 and the copied scripts (`paths.py` reads the variable) rely on
+  it.
 - My own subagent Bash in the live workspace session showed the same absence
   (`env | grep ^CLAUDE` lists session variables, no project or plugin root),
   although that workspace's hooks use `$CLAUDE_PROJECT_DIR` in their commands.

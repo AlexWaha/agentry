@@ -231,7 +231,9 @@ class SmallProjectTest(ServerCase):
         self.assertEqual(1, data["protocol"])
         self.assertIs(True, data["read_only"])
         self.assertEqual(self.root.name, data["project"])
-        self.assertEqual("0.2.0", data["plugin_version"])
+        manifest_path = TOOLS_DIR.parent / ".claude-plugin" / "plugin.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        self.assertEqual(manifest["version"], data["plugin_version"])
         self.assertEqual({"backlog": 3, "active": 2, "done": 4, "hidden_superseded": 1}, data["counts"])
         self.assertEqual(["default", "fix", "ghost"], [lane["name"] for lane in data["lanes"]])
         self.assertEqual({"name": "default", "repo": "agentry", "mode": "build", "approvals": "manual",

@@ -386,6 +386,7 @@ class CleanupNulNeverBlocksTheRestOfTheHookTest(unittest.TestCase):
                                            side_effect=find_bash_side_effect), \
                 unittest.mock.patch.object(session_start.subprocess, "run", run), \
                 unittest.mock.patch.multiple(session_start, **steps), \
+                unittest.mock.patch.object(session_start, "status_line_setup"), \
                 redirect_stdout(out):
             code = session_start.main()
         return code, steps, run, out.getvalue()

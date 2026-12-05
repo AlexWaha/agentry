@@ -4,6 +4,9 @@
 Does, in order, all fail-open:
   0. Export CLAUDE_PROJECT_DIR and AGENTRY_ROOT into $CLAUDE_ENV_FILE so the Bash
      tool and the scripts it runs find both roots (see export_roots).
+  0.5 Give the project its own copy of the status line and wire it into
+     .claude/settings.local.json (see status_line_setup); a statusLine that is not
+     ours is never touched. Its one-line messages also go out as the systemMessage.
   1. Remove stray Windows `nul`/`NUL` entries. The `2>NUL` spelling leaves them
      (bash has no device named NUL, so it opens a file); `2>/dev/null` does
      not, MSYS2 mounts a real device there. See rules/quality-standard.md.
@@ -82,6 +85,113 @@ def export_roots() -> None:
     except OSError as exc:
         print(f"env export: could not write {target}: {exc} - scripts run from Bash will not "
               f"find the project root until {paths.PROJECT_ENV} is exported by hand")
+
+
+STATUS_LINE = {"type": "command",
+               "command": 'python "$CLAUDE_PROJECT_DIR/.claude/statusline/status_line.py"'}
+# status_line.py and everything it imports, relative to tools/. Flat in the project:
+# Python puts the script's own directory first on sys.path, so no source edit is needed.
+# events.py is left out on purpose, state.py imports it inside try/except.
+STATUS_LINE_FILES = ("hooks/status_line.py", "paths.py", "pipeline/state.py", "pipeline/waiting.py",
+                     "pipeline/mode.py", "pipeline/approvals.py", "pipeline/swarm.py")
+
+
+GITIGNORE = "*\n"   # the copy is generated: never committed, never linted
+NOTICES: list[str] = []   # one-line status-line messages, also shown to the User as systemMessage
+
+
+def say(line: str) -> None:
+    print(line)
+    NOTICES.append(line)
+
+
+def read_settings(path: Path) -> tuple[dict | None, str]:
+    """(settings, "") for a JSON object or an absent file ({}); (None, reason) otherwise."""
+    if not path.is_file():
+        return {}, ""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError) as exc:
+        return None, " ".join(str(exc).split())
+    return (data, "") if isinstance(data, dict) else (None, "not a JSON object")
+
+
+def replace_atomically(path: Path, write) -> None:
+    """write(tmp) fills a sibling temp file, which then replaces `path` in one step. The temp
+    name carries the pid so two racing sessions do not trip over each other's file; it is
+    removed when anything fails (settings.local.json may hold secrets) and the target's
+    permissions are kept."""
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    try:
+        write(tmp)
+        if path.exists():
+            shutil.copymode(path, tmp)
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def refresh_status_line_copy(project: Path, tools_dir: Path) -> None:
+    """Copy the status line into <project>/.claude/statusline/ when the stamp differs from
+    the installed plugin version or a file is missing; otherwise touch nothing."""
+    dest = project / ".claude" / "statusline"
+    stamp = dest / ".version"
+    try:
+        manifest_path = tools_dir.parent / ".claude-plugin" / "plugin.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        version = str(manifest.get("version", ""))
+    except (OSError, ValueError, AttributeError, RecursionError):
+        version = ""
+    names = [Path(rel).name for rel in STATUS_LINE_FILES]
+    try:
+        stamped = stamp.read_text(encoding="utf-8")
+    except (OSError, ValueError):   # absent or corrupt: the copy counts as stale
+        stamped = None
+    if stamped == version and all((dest / name).is_file() for name in [*names, ".gitignore"]):
+        return
+    dest.mkdir(parents=True, exist_ok=True)
+    for rel, name in zip(STATUS_LINE_FILES, names):
+        replace_atomically(dest / name, lambda tmp, src=tools_dir / rel: shutil.copyfile(src, tmp))
+    replace_atomically(dest / ".gitignore",
+                       lambda tmp: tmp.write_text(GITIGNORE, encoding="utf-8", newline="\n"))
+    replace_atomically(stamp, lambda tmp: tmp.write_text(version, encoding="utf-8"))
+
+
+def status_line_setup(project: Path, tools_dir: Path) -> None:
+    """Give the project its own copy of the status line and point settings.local.json at it.
+
+    A statusLine found in settings.json (ours or not) or a different one in
+    settings.local.json is never touched, and then nothing is copied either. An
+    unreadable settings file is left alone and reported. To opt out, replace our
+    statusLine in settings.local.json with your own: a different one is never overwritten."""
+    settings = project / ".claude" / "settings.json"
+    local_path = project / ".claude" / "settings.local.json"
+    shared, why = read_settings(settings)
+    if shared is None:
+        say(f"status line: {settings.name} is unreadable ({why}); not wired")
+        return
+    if "statusLine" in shared:
+        return
+    local, why = read_settings(local_path)
+    if local is None:
+        say(f"status line: {local_path.name} is unreadable ({why}); left untouched, not wired")
+        return
+    if "statusLine" in local and local["statusLine"] != STATUS_LINE:
+        return
+    try:
+        refresh_status_line_copy(project, tools_dir)
+        if "statusLine" in local:
+            return
+        local["statusLine"] = STATUS_LINE
+        text = json.dumps(local, indent=2, ensure_ascii=False) + "\n"
+        local_path.parent.mkdir(parents=True, exist_ok=True)
+        replace_atomically(local_path, lambda tmp: tmp.write_text(text, encoding="utf-8", newline="\n"))
+    except OSError as exc:
+        say(f"status line: could not set it up: {' '.join(str(exc).split())}")
+        return
+    say(f"status line: wired into .claude/{local_path.name} (copy in .claude/statusline/); "
+        f"it shows from the next session start")
 
 
 def stray_nul_entries(root: Path) -> list[str]:
@@ -250,9 +360,14 @@ def swarm_resume_notes() -> None:
 def main() -> int:
     buf = io.StringIO()
     notice = ""
+    NOTICES.clear()
     try:
         with contextlib.redirect_stdout(buf):
             export_roots()
+            try:
+                status_line_setup(ROOT, TOOLS_DIR)
+            except Exception as exc:
+                say(f"status line: setup failed ({type(exc).__name__}: {' '.join(str(exc).split())})")
             cleanup_nul()
             pipeline_mode()
             notice = pipeline_resume()
@@ -262,11 +377,12 @@ def main() -> int:
         # In a finally so a step that escapes its own handler still lets the
         # lines printed before it reach the session, as they did unbuffered.
         text = buf.getvalue()
-        if notice:
+        shown = "\n".join([*NOTICES, notice] if notice else NOTICES)
+        if shown:
             print(json.dumps({
                 "hookSpecificOutput": {"hookEventName": "SessionStart",
                                        "additionalContext": text.rstrip("\n")},
-                "systemMessage": notice,
+                "systemMessage": shown,
             }))
         elif text:
             print(text, end="")
