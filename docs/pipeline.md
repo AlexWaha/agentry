@@ -76,7 +76,7 @@ A run that waits for you (a plan, commit, push or merge approval, or a task that
 
 | Where | What you see | Covers |
 |---|---|---|
-| Status line | A first segment, `Needs you: 2 (task-0128 plan)`: how many runs wait and the oldest one with its checkpoint. The segment is absent when nothing waits | Every lane |
+| Status line | A first segment, `Needs you: 2 (task-0128 plan)`: how many runs wait and the oldest one with its checkpoint. The segment is absent when nothing waits. The rest of the line is coloured `Label: value` fields: `Task: task-0128 +1 (plan-approval)` (the run to look at first, how many others are in flight, its stage and a non-running status), `Owed: commit approval` (only when you owe something), `Lane: web [frontend]` (only off the default lane), then `Mode`, `Approvals` and `Swarm`. Only `Needs you` looks across lanes; `Task`, `Owed` and `Lane` describe this session's lane | `Needs you`: every lane |
 | Your next prompt | A short "Harness pipeline reminder" in Claude's context, one line per waiting run (at most 5), asking Claude to raise each as an `AskUserQuestion` card in that turn. Nothing is added when nothing waits | Every lane, main conversation only |
 | Dashboard | The "Needs you" list, read-only | Every lane |
 
@@ -91,7 +91,7 @@ The status line is the only one of the three you set up yourself, because a plug
 }
 ```
 
-The reminder needs no setup: the plugin registers it on `UserPromptSubmit`. Both read the run stores read-only and take about 30 to 45 ms more than starting Python itself. If something goes wrong the reminder adds nothing and the status line falls back to a degraded line (`run.db unreadable` or `pipeline status unavailable`), never an error. In a supervisor-driven unattended session the reminder stays silent, because nobody is there to answer a card.
+The reminder needs no setup: the plugin registers it on `UserPromptSubmit`. Both read the run stores read-only and take about 30 to 45 ms more than starting Python itself. If something goes wrong the reminder adds nothing and the status line falls back to a degraded line (`Task: run.db unreadable` or `pipeline status unavailable`), never an error. In a supervisor-driven unattended session the reminder stays silent, because nobody is there to answer a card.
 
 ## The three dials
 
