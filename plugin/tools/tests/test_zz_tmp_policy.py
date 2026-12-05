@@ -11,10 +11,15 @@ So the invariants are tests now, and the strongest of them is the last one: a
 full green run leaves the project-local temp directory EMPTY. That is the
 assertion that cannot rot quietly, because a single leaked directory fails it.
 
-THE FILENAME IS LOAD-BEARING. `unittest discover` loads modules in sorted
-order, so `test_zz_...` runs after every other test file, which is what makes
-"when the suite ends" mean anything. Renaming it earlier in the alphabet would
-leave the last two tests asserting the state of a half-finished run.
+Every assertion here is about THIS process only. scripts/run_suite.py runs one
+process per test module, so a leak in any other module is not visible from
+here; tmproot prints LEAK_MARK at exit for it and the runner fails that module
+(EveryProcessReportsItsOwnLeakTest below pins the report).
+
+THE FILENAME IS STILL LOAD-BEARING for a serial run: `unittest discover` loads
+modules in sorted order, so `test_zz_...` runs after every other test file and
+"when the suite ends" means something there. The runner does not rely on the
+name, it runs this module last and alone by name (`LAST`).
 """
 
 from __future__ import annotations
@@ -32,6 +37,9 @@ TESTS_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(TESTS_DIR))
 
 import tmproot  # noqa: E402 - tmproot sits beside this file, not on sys.path
+
+# What `tempfile.mkdtemp()` names a directory when nobody asked for a prefix.
+STDLIB_DEFAULT_PREFIX = "tmp"
 
 # Any route to the module: attribute access (`tempfile.mkdtemp(`,
 # `tempfile.TemporaryDirectory(`), a from-import that hides the module name
@@ -183,8 +191,13 @@ class NothingEscapedTest(unittest.TestCase):
         # were created there and then deleted again, and a snapshot diff sees
         # only what survives. tmproot's audit hook sees the creation itself.
         #
+        # This process only: ESCAPES is per process, and with one process per
+        # test module the other modules' escapes are reported by tmproot at exit
+        # (LEAK_MARK) and failed by scripts/run_suite.py, not by this test.
+        #
         # MUTATION PROOF: with TempRepo's mkdtemp pointed at tmproot.HOST_TMP,
-        # this fails with 45 escapes listed, the first being
+        # this fails when the module runs alone (and the runner reports
+        # test_pretool_gate_git as LEAK) with the escapes listed, the first being
         # `os.mkdir: C:\Users\...\AppData\Local\Temp\gate_repo_<random>`.
         self.assertEqual([], tmproot.ESCAPES[:20],
                          f"{len(tmproot.ESCAPES)} creations outside "
@@ -193,10 +206,21 @@ class NothingEscapedTest(unittest.TestCase):
     def test_nothing_new_appeared_in_the_host_temp_directory(self):
         # The invariant the task asks for: no artifact created outside the
         # project tree during a full run. Compared against the listing taken
-        # when tmproot was first imported, and filtered to names the suite could
-        # have produced (every prefix sandbox() handed out, plus the stdlib's
-        # bare `tmp` default and the supervisor lock) so an unrelated
-        # application writing to the host temp mid-run cannot make this flaky.
+        # when tmproot was first imported, and filtered to names ONLY the suite
+        # hands out (every prefix sandbox() was asked for, plus the supervisor
+        # lock and this run's own directory) so an unrelated application
+        # writing to the host temp mid-run cannot make this flaky.
+        #
+        # The stdlib's bare `tmp` default is NOT in that filter (task-0157). It
+        # is the one name every other Python process on the machine also
+        # produces: the task-0156 gate failed on 18 `tmp*` directories that
+        # were another session's browser profiles and video frames, written
+        # while this suite ran. A listing cannot say who made a directory, so a
+        # `tmp*` name here proves nothing about this run. A `tmp*` leak by this
+        # suite is caught where the author CAN be told: in-process by the audit
+        # hook (test_nothing_was_created_outside_the_project_tree_during_the_run)
+        # and in a child by the environment redirect
+        # (test_a_child_process_default_temp_directory_lands_in_the_project).
         #
         # MUTATION PROOF: point TempRepo's mkdtemp at tmproot.HOST_TMP and this
         # fails with 45 `gate_repo_*` names listed.
@@ -205,12 +229,27 @@ class NothingEscapedTest(unittest.TestCase):
         if tmproot.inside_project(tmproot.HOST_TMP):
             self.skipTest("the host temp directory is already inside the project")
         appeared = set(os.listdir(tmproot.HOST_TMP)) - tmproot.HOST_TMP_AT_START
+        distinctive = tmproot.PREFIXES - {STDLIB_DEFAULT_PREFIX}
         ours = sorted(name for name in appeared
                       if name == tmproot.RUN_ROOT.name
-                      or any(name.startswith(p) for p in tmproot.PREFIXES))
+                      or any(name.startswith(p) for p in distinctive))
         self.assertEqual([], ours,
                          f"the suite wrote outside the project, into "
                          f"{tmproot.HOST_TMP}: {ours}")
+
+    def test_a_child_process_default_temp_directory_lands_in_the_project(self):
+        # The half of the stdlib-default leak the audit hook cannot see: a child
+        # python has its own interpreter, so only the TMPDIR/TEMP/TMP variables
+        # it inherits keep its bare `tempfile.mkdtemp()` out of the host temp.
+        # Proven by running the exact call, not by reading the variables back.
+        done = subprocess.run(
+            [sys.executable, "-c", "import tempfile; print(tempfile.mkdtemp())"],
+            capture_output=True, text=True, timeout=60)
+        self.assertEqual(0, done.returncode, done.stderr)
+        stray = Path(done.stdout.strip())
+        self.addCleanup(tmproot.rmtree, stray)
+        self.assertTrue(tmproot.inside_project(stray),
+                        f"a child process wrote its default temp directory to {stray}")
 
     def test_the_project_temp_directory_is_empty_when_the_suite_ends(self):
         # The strongest criterion in task-0069, and the reason the rest cannot
@@ -218,9 +257,10 @@ class NothingEscapedTest(unittest.TestCase):
         # that silently gives up, a fixture that forgets addCleanup, or a new
         # test that makes its own directory all show up here as a name.
         #
-        # Scoped to this run's directory (tmproot.RUN_ROOT), not to TMP_ROOT, so
-        # a second suite running concurrently in the same workspace cannot turn
-        # this red - measured, that happened while the fixture was being written.
+        # Scoped to this process's directory (tmproot.RUN_ROOT), not to TMP_ROOT,
+        # so a second suite running concurrently in the same workspace - or the
+        # other modules the parallel runner has going - cannot turn this red.
+        # Their leftovers are theirs to report (LEAK_MARK at their exit).
         # RUN_ROOT itself is removed at interpreter exit, so a green run leaves
         # TMP_ROOT as it found it.
         # A hard assertion, with no "the directory is missing, call it empty"
@@ -243,3 +283,38 @@ class NothingEscapedTest(unittest.TestCase):
                        if any(p.name.startswith(prefix) for prefix in tmproot.PREFIXES))
         self.assertEqual([], stray,
                          f"sandboxes were created outside {tmproot.RUN_ROOT}: {stray}")
+
+
+class EveryProcessReportsItsOwnLeakTest(unittest.TestCase):
+    """The two end-of-run assertions above look only at THIS process. With one process per test
+    module (the parallel runner, task-0157) a leak in any other module would pass the gate, so
+    tmproot prints LEAK_MARK at exit when its own process leaked, and the runner fails on it.
+    Each case runs a real child that imports tmproot, as a test module does."""
+
+    def child(self, action: str) -> tuple[str, str]:
+        code = (f"import os, sys; sys.path.insert(0, {str(TESTS_DIR)!r}); import tmproot; "
+                f"{action}; print(tmproot.RUN_ROOT)")
+        done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                              timeout=60, cwd=str(tmproot.PROJECT_ROOT))
+        self.assertEqual(0, done.returncode, done.stderr)
+        run_root = Path(done.stdout.strip())
+        self.assertNotEqual(tmproot.RUN_ROOT, run_root)
+        self.addCleanup(tmproot.rmtree, run_root)
+        return done.stderr, str(run_root)
+
+    def test_a_process_that_cleaned_up_after_itself_prints_nothing(self):
+        err, _ = self.child("pass")
+        self.assertNotIn(tmproot.LEAK_MARK, err)
+
+    def test_a_file_left_in_the_run_directory_is_reported(self):
+        err, run_root = self.child("(tmproot.RUN_ROOT / 'stray').mkdir()")
+        self.assertIn(tmproot.LEAK_MARK, err)
+        self.assertIn("stray", err)
+        self.assertTrue(Path(run_root).is_dir(), "the evidence was removed along with the report")
+
+    def test_a_creation_outside_the_project_is_reported_even_though_it_was_deleted_again(self):
+        action = (f"p = os.path.join({str(tmproot.HOST_TMP)!r}, 'qa_leak_probe_' + str(os.getpid())); "
+                  "os.mkdir(p); os.rmdir(p)")
+        err, _ = self.child(action)
+        self.assertIn(tmproot.LEAK_MARK, err)
+        self.assertIn("qa_leak_probe_", err)

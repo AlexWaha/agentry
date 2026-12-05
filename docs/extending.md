@@ -140,6 +140,8 @@ python -m unittest discover -s plugin/tools -p "test_payload.py"
 
 When a `dev` agent runs these, its gate denies a `discover` run that has no filter flag (`-p` does not count as one). Add `-k test` to each command, which matches every test in the module.
 
+The whole suite is `python scripts/run_suite.py`, which is what the `test` exit gate runs: one test module per process, several at once (`--workers N`, default `min(cpu_count, 16)`), each under a per-module `--timeout` (default 240 s) that kills a hung module and names it. A `dev` agent is denied that command; the narrowed runs above stay allowed.
+
 Running the suite from the installed plugin against your project's agents is not measured.
 
 ## Add a rule

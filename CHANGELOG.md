@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The test gate runs the suite in parallel: `scripts/run_suite.py` runs one test module per
+  process, 16 at a time by default, each under a 240 s timeout that kills a hung module and
+  names it, and `test_zz_tmp_policy` last. The full suite went from 777 s to about 110 s
+  (4368 tests). Test setup now copies a template git repository instead of running `git init`
+  in every test, and `test_zz_tmp_policy` no longer fails on temp directories written by other
+  processes (task-0157).
 - The status line is shorter and coloured: `Label: value` fields with a bold grey label and a
   value coloured by meaning. `Task:` merges the run, the number of other runs and its stage;
   `Owed:` shows only when you owe something; `Lane:` shows only off the default lane

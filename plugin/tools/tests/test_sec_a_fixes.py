@@ -528,9 +528,16 @@ class ZoneStageUnreadableTest(unittest.TestCase):
         holder = sqlite3.connect(self.db, isolation_level=None)
         self.addCleanup(holder.close)
         holder.execute("BEGIN EXCLUSIVE")
-        self.assertEqual(zones.STAGE_UNREADABLE, zones.task_stage(self.TASK))
-        self.assertFalse(agent_gate.map_is_dormant())
-        self.assertEqual(2, self.dev_write()[0])
+        # zones waits 2 s for the lock on every read and this test makes five of them, which
+        # is eleven seconds of waiting for an outcome fixed from the first millisecond: the
+        # wait is shortened for the three reads made under the lock (task-0157).
+        real_connect = sqlite3.connect
+        with unittest.mock.patch.object(
+                zones.sqlite3, "connect",
+                lambda *args, **kwargs: real_connect(*args, **{**kwargs, "timeout": 0.05})):
+            self.assertEqual(zones.STAGE_UNREADABLE, zones.task_stage(self.TASK))
+            self.assertFalse(agent_gate.map_is_dormant())
+            self.assertEqual(2, self.dev_write()[0])
         holder.execute("ROLLBACK")
         self.assertEqual("done", zones.task_stage(self.TASK))
         self.assertEqual(0, self.dev_write()[0])

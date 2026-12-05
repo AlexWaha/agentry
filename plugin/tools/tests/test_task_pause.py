@@ -47,19 +47,18 @@ def git(args: list, cwd) -> None:
                    timeout=20, check=True)
 
 
+def build_template_repo(path: Path) -> None:
+    """`main` with one seed commit, built once per process and copied into every test (task-0157)."""
+    tmproot.git_template(path, {"seed.txt": "x"}, ("qa@example.com", "QA"), commit="seed")
+
+
 class PauseHarness(unittest.TestCase):
     """A sandboxed run.db, a pipeline config and one real repo."""
 
     def setUp(self):
         sandbox = tmproot.sandbox(self, "pause_")
         self.repo = sandbox / "repo"
-        self.repo.mkdir()
-        git(["init", "-q", "-b", "main"], self.repo)
-        git(["config", "user.email", "qa@example.com"], self.repo)
-        git(["config", "user.name", "QA"], self.repo)
-        (self.repo / "seed.txt").write_text("x", encoding="utf-8")
-        git(["add", "seed.txt"], self.repo)
-        git(["commit", "-q", "-m", "seed"], self.repo)
+        tmproot.template_copy("task-pause-repo", build_template_repo, self.repo)
         git(["branch", BRANCH], self.repo)
 
         for patcher in (
