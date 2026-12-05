@@ -178,6 +178,48 @@ class CleanupIsEnforcedTest(unittest.TestCase):
         self.assertIn("held open", str(ctx.exception))
 
 
+class TemplateCopyRenameRetryTest(unittest.TestCase):
+    """template_copy builds beside the final name and renames into place; that rename is retried."""
+
+    def test_template_copy_retries_a_rename_that_fails_the_first_time(self):
+        shared = tmproot.sandbox(self, "policy_template_")
+        dest = tmproot.sandbox(self, "policy_template_dest_")
+        real_rename = Path.rename
+        calls = []
+
+        def flaky_rename(src, target):
+            calls.append(src.name)
+            if len(calls) == 1:
+                raise PermissionError("held by the indexer")
+            return real_rename(src, target)
+
+        with unittest.mock.patch.object(tmproot, "SHARED_ROOT", shared), \
+             unittest.mock.patch.object(tmproot, "_RENAME_PAUSE", 0), \
+             unittest.mock.patch.object(Path, "rename", flaky_rename):
+            tmproot.template_copy("fixture", lambda path: (path / "marker.txt").write_text("x"), dest)
+
+        self.assertEqual(2, len(calls), "the first rename failed and exactly one retry was expected")
+        self.assertEqual("x", (dest / "marker.txt").read_text())
+
+    def test_template_copy_gives_up_after_three_failed_renames(self):
+        shared = tmproot.sandbox(self, "policy_template_")
+        dest = tmproot.sandbox(self, "policy_template_dest_")
+        calls = []
+
+        def stuck_rename(src, target):
+            calls.append(src.name)
+            raise PermissionError(f"attempt {len(calls)}")
+
+        with unittest.mock.patch.object(tmproot, "SHARED_ROOT", shared), \
+             unittest.mock.patch.object(tmproot, "_RENAME_PAUSE", 0), \
+             unittest.mock.patch.object(Path, "rename", stuck_rename):
+            with self.assertRaises(PermissionError) as ctx:
+                tmproot.template_copy("fixture", lambda path: None, dest)
+
+        self.assertEqual(3, len(calls))
+        self.assertIn("attempt 3", str(ctx.exception))
+
+
 class NothingEscapedTest(unittest.TestCase):
     """The two assertions about the state of the world once the run is over.
     They only mean something because this module sorts last - see the module
@@ -195,9 +237,9 @@ class NothingEscapedTest(unittest.TestCase):
         # test module the other modules' escapes are reported by tmproot at exit
         # (LEAK_MARK) and failed by scripts/run_suite.py, not by this test.
         #
-        # MUTATION PROOF: with TempRepo's mkdtemp pointed at tmproot.HOST_TMP,
-        # this fails when the module runs alone (and the runner reports
-        # test_pretool_gate_git as LEAK) with the escapes listed, the first being
+        # MUTATION PROOF: with TempRepo's mkdtemp pointed at tmproot.HOST_TMP, the
+        # runner reports `LEAK test_pretool_gate_git`, from tmproot's exit line,
+        # with the escapes listed, the first being
         # `os.mkdir: C:\Users\...\AppData\Local\Temp\gate_repo_<random>`.
         self.assertEqual([], tmproot.ESCAPES[:20],
                          f"{len(tmproot.ESCAPES)} creations outside "
@@ -222,8 +264,8 @@ class NothingEscapedTest(unittest.TestCase):
         # and in a child by the environment redirect
         # (test_a_child_process_default_temp_directory_lands_in_the_project).
         #
-        # MUTATION PROOF: point TempRepo's mkdtemp at tmproot.HOST_TMP and this
-        # fails with 45 `gate_repo_*` names listed.
+        # MUTATION PROOF: point TempRepo's mkdtemp at tmproot.HOST_TMP and the
+        # runner reports `LEAK test_pretool_gate_git`, from tmproot's exit line.
         if not tmproot.HOST_TMP.is_dir():
             self.skipTest(f"no host temp directory at {tmproot.HOST_TMP}")
         if tmproot.inside_project(tmproot.HOST_TMP):

@@ -127,6 +127,10 @@ os.environ["AGENTRY_NO_CONSOLE_INJECT"] = "1"
 _DELETE_ATTEMPTS = 12
 _DELETE_PAUSE = 0.25
 
+# How long to keep trying to rename the template into place (see _rename_with_retry).
+_RENAME_ATTEMPTS = 3
+_RENAME_PAUSE = 0.25
+
 
 def _clear_readonly(func, path, exc) -> None:
     """rmtree's error hook: git writes its object files read-only, which makes a
@@ -273,8 +277,21 @@ def template_copy(name: str, build, dest) -> None:
             shutil.rmtree(part, onexc=_clear_readonly)
         part.mkdir(parents=True)
         build(part)
-        part.rename(source)
+        _rename_with_retry(part, source)
     shutil.copytree(source, dest, dirs_exist_ok=True)
+
+
+def _rename_with_retry(src: Path, dst: Path) -> None:
+    """A directory rename can fail on Windows while an antivirus scanner or the indexer still
+    holds a handle on something git just wrote there; try a few times before giving up."""
+    for attempt in range(_RENAME_ATTEMPTS):
+        try:
+            src.rename(dst)
+            return
+        except OSError:
+            if attempt == _RENAME_ATTEMPTS - 1:
+                raise
+            time.sleep(_RENAME_PAUSE)
 
 
 def git_template(path, files: dict[str, str], user: tuple[str, str], commit: str | None = None) -> None:
