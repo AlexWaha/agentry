@@ -123,7 +123,7 @@ runs as its own process (a hook or a CLI). There are no packages and no
 
 | Module | Responsibility |
 |---|---|
-| `session_start.py` | SessionStart wiring |
+| `session_start.py` | SessionStart wiring; copies `status_line.py` and its modules into the project's `.claude/statusline/` and wires `statusLine` into `.claude/settings.local.json` unless a `statusLine` of someone else's is there |
 | `main_thread_rules.py`, `inject_rules.py` | Deliver rule files to the main thread and to agents |
 | `subagent_stop.py` | Reminds the orchestrator to record lessons when a subagent ends |
 | `status_line.py` | Prints the one-line pipeline status as coloured `Label: value` fields (read-only access to `run.db`), led by `Needs you: N (task checkpoint)` while any run in any lane waits for the User |

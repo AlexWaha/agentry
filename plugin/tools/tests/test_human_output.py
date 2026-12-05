@@ -430,6 +430,7 @@ class SessionStartBlockedRunTest(unittest.TestCase):
             stack.enter_context(unittest.mock.patch.object(state, "all_runs", return_value=runs))
             stack.enter_context(unittest.mock.patch.object(state, "connect", return_value=_FakeConn()))
             stack.enter_context(unittest.mock.patch.object(session_start, "cleanup_nul"))
+            stack.enter_context(unittest.mock.patch.object(session_start, "status_line_setup"))
             stack.enter_context(
                 unittest.mock.patch.object(
                     session_start,
@@ -481,6 +482,7 @@ class SessionStartBlockedRunTest(unittest.TestCase):
         buf = io.StringIO()
         with contextlib.ExitStack() as stack:
             stack.enter_context(unittest.mock.patch.object(session_start, "cleanup_nul"))
+            stack.enter_context(unittest.mock.patch.object(session_start, "status_line_setup"))
             stack.enter_context(
                 unittest.mock.patch.object(
                     session_start, "pipeline_mode", side_effect=lambda: print("pipeline mode: plan")
@@ -505,7 +507,8 @@ class SessionStartBlockedRunTest(unittest.TestCase):
         with contextlib.ExitStack() as stack:
             stack.enter_context(unittest.mock.patch.object(state, "all_runs", return_value=[]))
             stack.enter_context(unittest.mock.patch.object(state, "connect", return_value=_FakeConn()))
-            for step in ("cleanup_nul", "pipeline_mode", "codegraph_sync", "codebase_memory_check"):
+            for step in ("cleanup_nul", "status_line_setup", "pipeline_mode", "codegraph_sync",
+                         "codebase_memory_check"):
                 stack.enter_context(unittest.mock.patch.object(session_start, step))
             stack.enter_context(redirect_stdout(buf))
             session_start.main()

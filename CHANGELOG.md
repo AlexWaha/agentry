@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-05
+
+### Added
+
+- The status line turns on by itself. The SessionStart hook copies it into the project at
+  `.claude/statusline/` (refreshed when the plugin version changes) and writes `statusLine`
+  into `.claude/settings.local.json`. A `statusLine` of your own, in `settings.json` or
+  `settings.local.json`, is never touched; an unreadable settings file is left alone and
+  reported (task-0158). If you added a `statusLine` by hand with the plugin's absolute path,
+  delete it to get the auto-wiring; to opt out, replace ours in `settings.local.json` with
+  your own command.
+
 ### Changed
 
 - The test gate runs the suite in parallel: `scripts/run_suite.py` runs one test module per
@@ -117,5 +129,6 @@ The LICENSE holder, the plugin author in `plugin.json` and the marketplace owner
 - The dashboard stepper of an abandoned run read "Merged" and "Approved"; it now reads
   "Abandoned" and claims neither (task-0152).
 
-[Unreleased]: https://github.com/AlexWaha/agentry/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/AlexWaha/agentry/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/AlexWaha/agentry/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/AlexWaha/agentry/releases/tag/v0.2.0

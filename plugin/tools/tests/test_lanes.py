@@ -144,14 +144,16 @@ class LaneValidationTest(unittest.TestCase):
         self.assertIn("PIPELINE_LANE", err)
 
         bootstrap = Path(pretool_gate.__file__).resolve().parents[1] / "hooks" / "session_start.py"
-        code, err = self._run_hook(bootstrap, "a/b", None)
+        code, err = self._run_hook(bootstrap, "a/b", None, project=tmproot.sandbox(self, "lane_bootstrap_"))
         self.assertEqual(0, code)
         self.assertIn("PIPELINE_LANE", err)
 
-    def _run_hook(self, script, lane, payload):
+    def _run_hook(self, script, lane, payload, project=None):
         env = dict(os.environ)
         env.pop("PIPELINE_LANE", None)
         env["PIPELINE_LANE"] = lane
+        if project is not None:  # session_start writes into its project (status line wiring)
+            env["CLAUDE_PROJECT_DIR"] = str(project)
         proc = subprocess.run(
             [sys.executable, str(script)],
             input=b"" if payload is None else json.dumps(payload).encode("utf-8"),
