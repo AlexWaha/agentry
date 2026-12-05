@@ -41,6 +41,14 @@ BRANCH = f"feature/{TASK}"
 SLEEP = "import time; time.sleep(60)"
 
 
+def build_template_repo(path: Path) -> None:
+    """The `src` repository every WorkspaceCase starts from: `main`, one commit, a user, a
+    .gitignore and a README. Built by real git ONCE per process and copied into each test's
+    sandbox, so the git spawns it costs are paid once rather than in every setUp (task-0157)."""
+    tmproot.git_template(path, {".gitignore": "/tmp/\n__pycache__/\n", "README.md": "hello\n"},
+                         ("test@example.com", "Test"), commit="first")
+
+
 class WorkspaceCase(unittest.TestCase):
     """A sandbox workspace: `src` is a git repo on `main` with one commit, a run store
     and the task folders live beside it, and `state` points at all of them."""
@@ -48,14 +56,7 @@ class WorkspaceCase(unittest.TestCase):
     def setUp(self):
         self.root = tmproot.sandbox(self, "wt_").resolve()
         self.src = self.root / "src"
-        self.src.mkdir()
-        self.git(self.src, "init", "-b", "main")
-        self.git(self.src, "config", "user.email", "test@example.com")
-        self.git(self.src, "config", "user.name", "Test")
-        (self.src / ".gitignore").write_text("/tmp/\n__pycache__/\n", encoding="utf-8")
-        (self.src / "README.md").write_text("hello\n", encoding="utf-8")
-        self.git(self.src, "add", ".")
-        self.git(self.src, "commit", "-m", "first")
+        tmproot.template_copy("workspace-repo", build_template_repo, self.src)
 
         self.dirs = {name: self.root / ".agentry" / "tasks" / name
                      for name in ("backlog", "active", "done")}

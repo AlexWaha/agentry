@@ -47,7 +47,7 @@
     "destructive_allow_if": [],
     "repl_write_keyword": "",
     "repl_write_patterns": [],
-    "dev_forbidden_commands": ["python -m unittest discover"],
+    "dev_forbidden_commands": ["python -m unittest discover", "python scripts/run_suite.py"],
     "forbid_piped_test_suite": true
   },
   "handoff": {
@@ -117,7 +117,7 @@
           "tools": ["Read", "Write", "Edit", "Bash", "Glob", "Grep"],
           "ui_evidence": true,
           "_comment": "ui_evidence: true appends 'python {plugin}/tools/pipeline/ui_evidence.py --task {task}' to the exit gate at onboarding, so UI-touching tasks require real-browser evidence in .agentry/state/evidence/<task>.json. Set false for API-only projects.",
-          "exit_gate": { "cmd": "python -m unittest discover -s plugin/tools && python scripts/dashboard_gate.py test && python {plugin}/tools/pipeline/ui_evidence.py --task {task}", "expect_exit": 0 }
+          "exit_gate": { "cmd": "python scripts/run_suite.py && python scripts/dashboard_gate.py test && python {plugin}/tools/pipeline/ui_evidence.py --task {task}", "expect_exit": 0 }
         },
         {
           "name": "review",

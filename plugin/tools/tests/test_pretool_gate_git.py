@@ -108,6 +108,12 @@ def denial_reason(command: str, cwd: str, orch: bool = True) -> tuple:
     return code, err.getvalue()
 
 
+def build_template_repo(path: Path) -> None:
+    """An empty repository on `main` with the test user, built once per process and copied into
+    every TempRepo (task-0157)."""
+    tmproot.git_template(path, {}, ("qa@example.com", "QA"))
+
+
 class TempRepo:
     """A throwaway git repo, deleted on exit. The initial branch is always
     named 'main' regardless of the host's git config, so tests are
@@ -123,9 +129,7 @@ class TempRepo:
     def __enter__(self):
         self._dir = tmproot.mkdtemp("gate_repo_")
         self.path = str(self._dir)
-        run_git(["init", "-q", "-b", "main"], self.path)
-        run_git(["config", "user.email", "qa@example.com"], self.path)
-        run_git(["config", "user.name", "QA"], self.path)
+        tmproot.template_copy("gate-repo", build_template_repo, self._dir)
         return self
 
     def __exit__(self, *exc) -> None:

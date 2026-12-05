@@ -161,12 +161,16 @@ class LaneValidationTest(unittest.TestCase):
     def test_a_lane_typo_refuses_the_commit_instead_of_allowing_it(self):
         # A valid-but-wrong lane: its store has no row for this task, so the
         # approval cannot be verified. Fails closed, like check_merge_source.
+        # The gate creates the lane's store in the LIVE state directory, so the
+        # name carries the pid: two suites running at once (modules in parallel,
+        # or an agent beside the gate) must not create and delete the same file.
+        lane = f"nosuchlane{os.getpid()}"
         with self._task_branch_repo() as repo:
-            code, err = self._run_gate("nosuchlane", self.COMMIT, cwd=repo)
+            code, err = self._run_gate(lane, self.COMMIT, cwd=repo)
         # Registered BEFORE the assertions: the gate really does create the
         # lane's store, and a trailing unlink leaves it behind on any failure,
         # polluting every later run.
-        stray = state.STATE_DIR / "run.nosuchlane.db"
+        stray = state.STATE_DIR / f"run.{lane}.db"
         self.addCleanup(lambda: stray.unlink(missing_ok=True))
         self.assertEqual(2, code)
         # Reached through the RUN-ROW check, not the branch-name check: the
@@ -174,7 +178,7 @@ class LaneValidationTest(unittest.TestCase):
         # names the LANE's store rather than the default one.
         self.assertIn("no row in the run store", err)
         self.assertIn(self.TASK, err)
-        self.assertIn("run.nosuchlane.db", err)
+        self.assertIn(f"run.{lane}.db", err)
         self.assertIn("PIPELINE_LANE", err)
 
     def test_the_default_lane_is_unchanged(self):
@@ -188,7 +192,7 @@ class LaneValidationTest(unittest.TestCase):
         self.assertEqual(2, code)
         self.assertIn("no row in the run store", err)
         self.assertIn("run.db)", err)
-        self.assertNotIn("run.nosuchlane.db", err)
+        self.assertNotIn("run.nosuchlane", err)
         self.assertIn("PIPELINE_LANE is unset", err)
 
 

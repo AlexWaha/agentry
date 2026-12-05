@@ -34,15 +34,16 @@ OLD = "task-9199"
 EPIC = "epic-0001"
 
 
+def build_template_repo(path: Path) -> None:
+    """`main` with one commit, built once per process and copied into every test (task-0157)."""
+    tmproot.git_template(path, {"log.txt": "first\n"}, ("test@example.com", "Test"), commit="first")
+
+
 class ReconcilerForgeryTest(unittest.TestCase):
     def setUp(self):
         self.root = tmproot.sandbox(self, "reconciler_forgery_").resolve()
         self.repo = self.root / "app"
-        self.repo.mkdir()
-        self.git("init", "-b", "main")
-        self.git("config", "user.email", "test@example.com")
-        self.git("config", "user.name", "Test")
-        self.commit("first")
+        tmproot.template_copy("reconciler-forgery-repo", build_template_repo, self.repo)
 
         (self.root / ".agentry").mkdir()
         config = self.root / ".agentry" / "pipeline.json"

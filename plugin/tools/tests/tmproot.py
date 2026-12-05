@@ -15,7 +15,7 @@ project cannot be reported by any of them, so the leak was invisible rather
 than known and tolerated - agents reported clean trees for a day while the
 locks piled up.
 
-Four layers, so the next test cannot get this wrong by copying an older one:
+Five layers, so the next test cannot get this wrong by copying an older one:
 
 1. `TMP_ROOT` below is the ONE place the location is decided. Tests ask for a
    sandbox with `sandbox(self, prefix)` and never name a path themselves.
@@ -27,9 +27,15 @@ Four layers, so the next test cannot get this wrong by copying an older one:
    outside the project, into `ESCAPES`. This is the only layer that observes
    rather than prescribes, and the only one that would have caught the original
    leak on the day it started.
-4. `test_zz_tmp_policy.py` asserts the invariants: `ESCAPES` is empty, the run
-   directory is empty when the suite ends, nothing new appeared in the host temp
-   directory, and no test file touches `tempfile` at all.
+4. `test_zz_tmp_policy.py` asserts the invariants for its own process: `ESCAPES`
+   is empty, the run directory is empty when the process ends, nothing
+   distinctive appeared in the host temp directory, and no test file touches
+   `tempfile` at all.
+5. At exit every process that imported this module prints `LEAK_MARK` and what it
+   leaked when its run directory is not empty or `ESCAPES` is not. The parallel
+   runner (scripts/run_suite.py, one process per test module) reads that line and
+   fails the module, which is how layer 4's checks cover every module and not only
+   the one that holds them.
 
 Importing this module is what arms layer 2, so every test module that needs a
 temporary path imports it - and after layer 3 that is every test module which
@@ -42,6 +48,7 @@ import atexit
 import os
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 import time
@@ -193,6 +200,9 @@ def inside_project(path) -> bool:
 # than as reasoned about. See _watch() below.
 ESCAPES: list[str] = []
 
+# First words of the line a process prints at exit when it leaked; the parallel runner greps for it.
+LEAK_MARK = "TMPROOT-LEAK:"
+
 # The audit events that create something on disk, all three verified on this
 # interpreter (3.12.4) rather than read off the docs:
 #   os.mkdir          - every directory. Fires for Path.mkdir, os.makedirs,
@@ -237,12 +247,73 @@ def _watch(event: str, args) -> None:
 sys.addaudithook(_watch)
 
 
+# Process-wide fixtures built once and copied per test (task-0157): a template git repository costs
+# six git spawns to build and a directory copy to use, where building it in every setUp cost the six
+# spawns thousands of times. It lives BESIDE the run directory, not in it, because the policy test
+# asserts the run directory is empty when the suite ends; the atexit hook below removes it.
+SHARED_ROOT = TMP_ROOT / f"shared-{os.getpid()}"
+# A pid can be reused by a later run after this one was killed before its atexit hook; start clean.
+if SHARED_ROOT.exists():
+    shutil.rmtree(SHARED_ROOT, onexc=_clear_readonly)
+
+
+def template_copy(name: str, build, dest) -> None:
+    """Copy the once-per-process template `name` into `dest`, building it first with
+    `build(path)` the first time. `dest` may exist already (a sandbox does).
+
+    Only for a template that holds no absolute path. A plain git repository qualifies (its
+    `.git` stores none, so the copy is a working repository wherever it lands); a repository
+    that has had `git worktree add` run on it does not (`.git/worktrees/*/gitdir` is absolute).
+    The template is built beside its final name and renamed into place, so a build that dies
+    halfway never leaves a half-built template that the next test would copy."""
+    source = SHARED_ROOT / name
+    if not source.exists():
+        part = SHARED_ROOT / (name + ".part")
+        if part.exists():
+            shutil.rmtree(part, onexc=_clear_readonly)
+        part.mkdir(parents=True)
+        build(part)
+        part.rename(source)
+    shutil.copytree(source, dest, dirs_exist_ok=True)
+
+
+def git_template(path, files: dict[str, str], user: tuple[str, str], commit: str | None = None) -> None:
+    """The build function behind the git fixtures: `git init` on `main`, a configured
+    user, `files` written, and one commit named `commit` when it is given."""
+    root = Path(path)
+    steps = [["init", "-q", "-b", "main"], ["config", "user.email", user[0]],
+             ["config", "user.name", user[1]]]
+    for rel, text in files.items():
+        target = root / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+    if commit is not None:
+        steps += [["add", "-A"], ["commit", "-q", "-m", commit]]
+    for args in steps:
+        subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=True)
+
+
+@atexit.register
+def _drop_shared_root() -> None:
+    if SHARED_ROOT.exists():
+        rmtree(SHARED_ROOT)
+
+
 @atexit.register
 def _drop_run_root() -> None:
     """Take the per-run directory itself away when the run ends, so a green run
     leaves TMP_ROOT as it found it. Only when it is empty: a run that leaked has
     already failed the assertion in test_zz_tmp_policy.py, and the evidence is
-    worth more than the tidiness."""
+    worth more than the tidiness.
+
+    Also reports the leak. test_zz_tmp_policy.py asserts the same two things, but only for the
+    process it runs in; with one process per test module (the parallel runner, task-0157) it
+    cannot see another module's leak, so every process says its own on stderr, under LEAK_MARK,
+    where the runner reads it and fails the module."""
+    leftovers = sorted(p.name for p in RUN_ROOT.iterdir()) if RUN_ROOT.is_dir() else []
+    if leftovers or ESCAPES:
+        print(f"{LEAK_MARK} left in {RUN_ROOT}: {leftovers[:20]}; "
+              f"{len(ESCAPES)} creations outside the project: {ESCAPES[:5]}", file=sys.stderr)
     try:
         RUN_ROOT.rmdir()
     except OSError:

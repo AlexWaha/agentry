@@ -142,6 +142,18 @@ class ShippedSuiteCommandIsDevForbiddenTest(unittest.TestCase):
             "dev_forbidden_commands"]
         self.assertIn(self.SUITE, forbidden)
 
+    def test_the_shipped_list_denies_the_parallel_runner_and_only_the_runner(self):
+        # task-0157: the gate runs the parallel runner script, which is the whole suite, so a dev
+        # agent must not run it either. Naming a module does not narrow it (only `python -m
+        # unittest <module>` does); a command that merely mentions the script is not a run of it.
+        shipped = Path(__file__).resolve().parents[3] / ".agentry" / "pipeline.json"
+        runner = "scripts/run_suite.py"
+        with unittest.mock.patch.object(state, "PIPELINE_PATH", shipped):
+            self.assertEqual(2, self._dev_bash(f"python {runner}"))
+            self.assertEqual(2, self._dev_bash(f"python {runner} test_x"))
+            self.assertEqual(0, self._dev_bash(f"ruff check {runner}"))
+            self.assertEqual(0, self._dev_bash(f"git diff {runner}"))
+
     def test_a_dev_agent_may_write_the_swarm_board(self):
         with unittest.mock.patch.object(agent_gate.pretool_gate, "handle_edit",
                                         return_value=0), \

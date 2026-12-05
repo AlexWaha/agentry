@@ -1038,6 +1038,13 @@ class MergeEvidenceTest(unittest.TestCase):
             self.assertNotIn(absent, out["message"])
 
 
+def build_template_repo(path: Path) -> None:
+    """The repository every LocalMergeDetectionTest starts from, built once per process and
+    copied (task-0157): `main` with one commit that is the first line of log.txt."""
+    tmproot.git_template(path, {"log.txt": "first\n"}, ("test@example.com", "Test"),
+                         commit="first")
+
+
 class LocalMergeDetectionTest(unittest.TestCase):
     """task-0048: merge detection read only remote refs, so in `solo` mode - the
     mode whose whole point is that the trunk is not pushed - no task could ever
@@ -1055,12 +1062,7 @@ class LocalMergeDetectionTest(unittest.TestCase):
         # its delete clears the read-only bit instead of ignoring the failure.
         self.tmp = tmproot.sandbox(self, "conveyor_repo_")
         self.repo = self.tmp / "work"
-        self.repo.mkdir()
-
-        self.git("init", "-b", "main")
-        self.git("config", "user.email", "test@example.com")
-        self.git("config", "user.name", "Test")
-        self.commit("first")
+        tmproot.template_copy("conveyor-gaps-repo", build_template_repo, self.repo)
 
         p = unittest.mock.patch.object(git_state, "repos", return_value=[self.repo])
         p.start()

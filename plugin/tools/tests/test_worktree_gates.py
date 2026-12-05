@@ -72,6 +72,11 @@ def edit_payload(path: str, cwd: str, tool: str = "Write", **extra) -> dict:
 SUBAGENT = {"agent_type": "senior-backend-dev", "agent_id": "a1"}
 
 
+def build_template_repo(path: Path) -> None:
+    """The `src` repo of every WorkspaceCase here, built once per process and copied (task-0157)."""
+    tmproot.git_template(path, {"app/main.py": "x = 1\n"}, ("qa@example.com", "QA"), commit="first")
+
+
 class WorkspaceCase(unittest.TestCase):
     """A workspace root with a `src` repo on main, a pipeline.json and an empty run.db."""
 
@@ -81,13 +86,7 @@ class WorkspaceCase(unittest.TestCase):
     def setUp(self):
         self.root = tmproot.sandbox(self, "wt_gates_").resolve()
         self.src = self.root / "src"
-        self.src.mkdir()
-        self.git(self.src, "init", "-q", "-b", "main")
-        self.git(self.src, "config", "user.email", "qa@example.com")
-        self.git(self.src, "config", "user.name", "QA")
-        self.write(self.src / "app" / "main.py", "x = 1\n")
-        self.git(self.src, "add", "-A")
-        self.git(self.src, "commit", "-q", "-m", "first")
+        tmproot.template_copy("gates-workspace-repo", build_template_repo, self.src)
         (self.root / ".agentry").mkdir()
         self.config = self.root / ".agentry" / "pipeline.json"
         self.set_config(self.ENABLED)
