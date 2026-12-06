@@ -91,7 +91,7 @@ The plugin is installed once and updated on its own schedule. Everything project
 
 ## Status and contributing
 
-Current release: 0.2.1. See [CHANGELOG.md](CHANGELOG.md) and the Releases page. Found a bug or a gap in the docs? Open an issue on GitHub.
+Current release: 0.2.2. See [CHANGELOG.md](CHANGELOG.md) and the Releases page. Found a bug or a gap in the docs? Open an issue on GitHub.
 
 ## License
 

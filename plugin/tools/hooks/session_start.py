@@ -358,6 +358,7 @@ def swarm_resume_notes() -> None:
 
 
 def main() -> int:
+    paths.utf8_stdout()
     buf = io.StringIO()
     notice = ""
     NOTICES.clear()
