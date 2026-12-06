@@ -999,6 +999,7 @@ def _main() -> int:
     parser.add_argument("--show", action="store_true", help="dump all runs as JSON")
     parser.add_argument("--resume", action="store_true", help="print resume summary for SessionStart")
     args = parser.parse_args()
+    paths.utf8_stdout()
     conn = connect()
     if args.show:
         print(json.dumps(all_runs(conn), indent=2))

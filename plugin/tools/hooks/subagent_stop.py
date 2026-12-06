@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import sys
+from pathlib import Path
 
 
 def agent_name(payload: dict) -> str:
@@ -28,6 +29,10 @@ def agent_name(payload: dict) -> str:
 
 
 def main() -> int:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    import paths
+
+    paths.utf8_stdout()
     try:
         payload = json.load(sys.stdin)
     except (ValueError, OSError):

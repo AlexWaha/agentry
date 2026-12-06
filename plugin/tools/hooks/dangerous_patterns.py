@@ -65,6 +65,10 @@ def is_dev_agent(payload: dict) -> bool:
 
 
 def main() -> int:
+    sys.path.insert(0, str(PIPELINE_DIR.parent))
+    import paths
+
+    paths.utf8_stdout()
     try:
         payload = json.load(sys.stdin)
     except (ValueError, OSError):

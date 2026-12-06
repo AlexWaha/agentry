@@ -1,4 +1,4 @@
-"""The two roots of the harness, defined once.
+"""The two roots of the harness, defined once (and the one stdout helper hooks share).
 
 A plugin install splits the tree in two (spec-0001 FR-65):
 
@@ -59,6 +59,28 @@ def project_root() -> Path:
         sys.stderr.write(UNSET_MESSAGE + "\n")
         raise SystemExit(2)
     return Path(raw).resolve()
+
+
+def utf8_stdout() -> None:
+    """Make print() write UTF-8, whatever codec the platform gave stdout.
+
+    A hook's stdout is read by Claude Code as UTF-8, but on Windows, where a hook's stdout is a
+    pipe and neither PYTHONUTF8 nor PYTHONIOENCODING is set, Python opens it as cp1252. print()
+    of a character that codec lacks (an arrow, a box-drawing character) then raises
+    UnicodeEncodeError, the hook still exits 0, and nothing reaches the session.
+
+    Called first by the hooks that print plain text from data they do not control:
+    session_start, dangerous_patterns, subagent_stop, `state.py --resume` and
+    `supervisor.py --ensure-running`. The other hooks emit json.dumps (ASCII-escaped) or write
+    bytes. A stdout that cannot be reconfigured (a StringIO under test) or is closed is left
+    alone."""
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if reconfigure is None:
+        return
+    try:
+        reconfigure(encoding="utf-8", errors="replace")
+    except (ValueError, OSError):
+        pass
 
 
 def __getattr__(name: str):

@@ -2201,6 +2201,7 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.ensure_running:
+        state.paths.utf8_stdout()
         # FAIL OPEN, unlike everything else in this file: the session starts
         # whatever happened here, and it says so exactly once. Silence on the
         # happy path is deliberate - stdout is injected into the session's
