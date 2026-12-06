@@ -1702,7 +1702,7 @@ def main() -> int:
     # same state, which is what an untrusted input deserves.
     STOP_HOOK_ACTIVE = False
     try:
-        payload = json.load(sys.stdin)
+        payload = json.loads(state.paths.read_stdin_text())
         STOP_HOOK_ACTIVE = bool(payload.get("stop_hook_active"))
     except Exception:
         # Unreadable payload -> disarmed -> every branch reports as it did before

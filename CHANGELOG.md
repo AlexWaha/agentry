@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-06
+
+### Fixed
+
+- Hooks decode their stdin payload as UTF-8 on Windows. A hook's stdin is a pipe that Python
+  opens with the ANSI code page (cp1252), so `json.load(sys.stdin)` raised on payloads that
+  carry Cyrillic (bytes 0x81, 0x8D, 0x8F, 0x90) and each hook's fail-open handler turned that
+  into "no payload": the dangerous-patterns warning, the SubagentStop lesson reminder, the Stop
+  hook's repeat backstop, and the agent-rules injection (an unread payload meant no agent type,
+  so no rules) silently did nothing. They now read the bytes through `paths.read_stdin_text()`,
+  the one reader the pre-tool gate already used in its own copy (task-0161).
+
 ## [0.2.2] - 2026-12-05
 
 ### Fixed
@@ -140,7 +152,8 @@ The LICENSE holder, the plugin author in `plugin.json` and the marketplace owner
 - The dashboard stepper of an abandoned run read "Merged" and "Approved"; it now reads
   "Abandoned" and claims neither (task-0152).
 
-[Unreleased]: https://github.com/AlexWaha/agentry/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/AlexWaha/agentry/compare/v0.2.3...HEAD
+[0.2.3]: https://github.com/AlexWaha/agentry/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/AlexWaha/agentry/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/AlexWaha/agentry/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/AlexWaha/agentry/releases/tag/v0.2.0

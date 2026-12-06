@@ -256,7 +256,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        raw = sys.stdin.read() if not sys.stdin.isatty() else ""
+        raw = paths.read_stdin_text() if not sys.stdin.isatty() else ""
     except Exception:
         raw = ""
     try:

@@ -4644,10 +4644,7 @@ def read_payload() -> dict:
 
     The text fallback covers a stdin with no binary buffer (test doubles, some
     embedded runtimes) - it is the same JSON, not a bypass."""
-    raw = sys.stdin.buffer.read() if hasattr(sys.stdin, "buffer") else sys.stdin.read()
-    if isinstance(raw, bytes):
-        raw = raw.decode("utf-8")
-    return json.loads(raw)
+    return json.loads(state.paths.read_stdin_text())
 
 
 # The hook's own timeout is 20 s in settings.json and a hook that times out is an
