@@ -1,4 +1,4 @@
-"""The two roots of the harness, defined once (and the one stdout helper hooks share).
+"""The two roots of the harness, defined once (and the stdin and stdout helpers hooks share).
 
 A plugin install splits the tree in two (spec-0001 FR-65):
 
@@ -81,6 +81,21 @@ def utf8_stdout() -> None:
         reconfigure(encoding="utf-8", errors="replace")
     except (ValueError, OSError):
         pass
+
+
+def read_stdin_text() -> str:
+    """The hook payload on stdin, decoded as UTF-8 whatever the code page is.
+
+    Claude Code writes UTF-8, but on Windows sys.stdin decodes with the ANSI code page (cp1252):
+    json.load(sys.stdin) then raises UnicodeDecodeError on the bytes 0x81, 0x8D, 0x8F, 0x90
+    (continuation bytes of Cyrillic, among others), and it turns byte 0x97 into an em dash the
+    payload never held. Reading the binary buffer fixes the decode. A stdin with no buffer (a
+    StringIO under test) is read as text. Bytes that are not UTF-8 raise UnicodeDecodeError, a
+    ValueError, which every caller's fail-open handler already covers.
+
+    The stdin twin of utf8_stdout(); every hook that parses its payload reads it through here."""
+    raw = sys.stdin.buffer.read() if hasattr(sys.stdin, "buffer") else sys.stdin.read()
+    return raw.decode("utf-8") if isinstance(raw, bytes) else raw
 
 
 def __getattr__(name: str):

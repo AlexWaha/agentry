@@ -34,7 +34,7 @@ def main() -> int:
 
     paths.utf8_stdout()
     try:
-        payload = json.load(sys.stdin)
+        payload = json.loads(paths.read_stdin_text())
     except (ValueError, OSError):
         return 0
     try:
