@@ -17,7 +17,6 @@ from __future__ import annotations
 import contextlib
 import io
 import json
-import os
 import subprocess
 import sys
 import unittest
@@ -1170,58 +1169,6 @@ class StdinDecodeTest(unittest.TestCase):
         self.assertEqual(proc.returncode, 2)
 
 
-class UnattendedPullTest(unittest.TestCase):
-    """task-0090 review: the unattended refusal resolved only `sub == "merge"`,
-    so an unwatched session could integrate a branch with `git pull` - the one
-    step whose whole point is that a human reads the trunk first."""
-
-    def test_an_unattended_pull_is_denied_and_the_reason_names_the_pull(self):
-        with TempRepo() as repo:
-            repo.commit()
-            with unittest.mock.patch.dict(
-                    os.environ, {pretool_gate.UNATTENDED_ENV: "1"}):
-                code, err = denial_reason("git pull . bugfix/task-0090", repo.path)
-        self.assertEqual(code, 2)
-        self.assertIn("UNATTENDED", err)
-        self.assertIn("a pull", err)
-
-    def test_the_same_pull_is_not_denied_by_the_mark_when_unmarked(self):
-        env = {k: v for k, v in os.environ.items()
-               if k != pretool_gate.UNATTENDED_ENV}
-        with unittest.mock.patch.dict(os.environ, env, clear=True):
-            self.assertEqual(
-                0, pretool_gate.check_unattended("git pull . bugfix/task-0090"))
-
-
-class EnvironmentHermeticityTest(unittest.TestCase):
-    """The suite must give the same verdict whoever ran it.
-
-    It did not: a supervisor-spawned session exports AGENTRY_UNATTENDED=1, which
-    makes pretool_gate refuse a merge, a push and approve.py, and 26 tests in
-    this file then read that refusal instead of the one they assert on
-    (task-0090). Since the `test` exit gate IS this suite and inherits the
-    session environment, a relaunched task would have parked blocked on failures
-    that say nothing about the code. tests/__init__.py clears the mark; this
-    drives the suite in a child process WITH the mark set to prove it stays
-    cleared."""
-
-    ROOT = Path(__file__).resolve().parents[3]
-    # One of the 26 that turned red, run by name: enough to detect the leak, and
-    # cheap enough that the guard costs a couple of seconds.
-    CANARY = "test_solo_mode_allows_merge_of_an_approved_task_branch"
-
-    def test_the_suite_ignores_an_inherited_unattended_mark(self):
-        proc = subprocess.run(
-            [sys.executable, "-m", "unittest", "discover", "-s", "plugin/tools",
-             "-p", "test_pretool_gate_git.py", "-k", self.CANARY],
-            cwd=str(self.ROOT), capture_output=True, text=True, timeout=120,
-            env={**os.environ, pretool_gate.UNATTENDED_ENV: "1"})
-        err = proc.stdout + proc.stderr
-        self.assertIn("Ran 1 test", err, err)
-        self.assertEqual(0, proc.returncode, err)
-        self.assertNotIn("UNATTENDED", err, err)
-
-
 class TrunkPushApprovalTest(unittest.TestCase):
     """task-0092: in solo mode the trunk is written only by the gated local
     merge, so a push OF the trunk is the only way its commits reach the remote.
@@ -1274,16 +1221,6 @@ class TrunkPushApprovalTest(unittest.TestCase):
                     code, err = denial_reason("git push origin main", path)
                 self.assertEqual(2, code)
                 self.assertIn("Push to protected branch 'main' is forbidden", err)
-
-    def test_an_unattended_session_is_refused_whatever_the_marker_says(self):
-        with self.on_trunk() as path, gate_state(mode="solo"):
-            self.approve()
-            with unittest.mock.patch.dict(
-                    os.environ, {pretool_gate.UNATTENDED_ENV: "1"}):
-                code, err = denial_reason("git push origin main", path)
-            self.assertTrue(pretool_gate.trunk_push_marker_path().exists())
-        self.assertEqual(2, code)
-        self.assertIn("UNATTENDED", err)
 
     def test_a_marker_naming_another_trunk_or_a_malformed_one_is_ignored(self):
         for payload in ('{"trunk": "master"}', "not json", "[]"):

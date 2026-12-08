@@ -218,7 +218,8 @@ Meaning:
   required. Export `CLAUDE_PROJECT_DIR` too, because an env-file export is the
   only thing that beat a stale inherited value in (e).
 - The supervisor `spawn_cmd` must set `CLAUDE_PROJECT_DIR` explicitly in the
-  child environment rather than inherit it.
+  child environment rather than inherit it. (Removed in task-0162: `spawn_cmd` and
+  the headless relaunch no longer exist.)
 - A script must not assume `CLAUDE_PLUGIN_ROOT` in a settings.json hook or in
   Bash. `plugin_root()` stays script-relative (C4).
 - Only the plugin's own SessionStart hook should export `AGENTRY_ROOT`.
@@ -366,7 +367,7 @@ injection survive the move to `hooks.json`.
 1. Nothing in P0: agents stay project-side. D6 not triggered.
 2. S3: export `CLAUDE_PROJECT_DIR` (as well as `AGENTRY_ROOT`) from the plugin
    `session_start` to `$CLAUDE_ENV_FILE`; give `spawn_cmd` an explicit child
-   environment. Without the export no Bash-launched script has a project root.
+   environment (removed in task-0162: no `spawn_cmd` any more). Without the export no Bash-launched script has a project root.
 3. S4: the `profile:` key is safe. Plugin-level `agent_gate` also fires where
    frontmatter hooks would be skipped (untrusted folder), a net gain.
 4. S5: quote `${CLAUDE_PLUGIN_ROOT}` in all 45 commands; add `claude plugin

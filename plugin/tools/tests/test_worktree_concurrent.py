@@ -121,7 +121,7 @@ class WorkspaceCase(unittest.TestCase):
         (self.src / "README.md").write_text("hello\n", encoding="utf-8")
         self.git(self.src, "add", ".")
         self.git(self.src, "commit", "-m", "first")
-        self.env = {k: v for k, v in os.environ.items() if k not in ("PIPELINE_LANE", "AGENTRY_UNATTENDED")}
+        self.env = {k: v for k, v in os.environ.items() if k != "PIPELINE_LANE"}
         self.env["CLAUDE_PROJECT_DIR"] = str(self.root)
         self.env["AGENTRY_NO_CONSOLE_INJECT"] = "1"
         self.write_config(barrier=False)

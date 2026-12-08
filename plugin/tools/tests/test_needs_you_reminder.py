@@ -109,20 +109,10 @@ class ScriptTest(unittest.TestCase):
         self.assertEqual((0, ""), (done.returncode, done.stderr))
         self.assertIn("task-0128", json.loads(done.stdout)["hookSpecificOutput"]["additionalContext"])
 
-    def test_a_supervisor_session_gets_no_reminder(self):
-        self.add_run("run.db", "task-0128", awaiting="plan")
-        done, _ = self.invoke(env_extra={needs_you_reminder.UNATTENDED_ENV: "1"})
-        self.assertEqual((0, "", ""), (done.returncode, done.stdout, done.stderr))
-
     def test_an_unset_project_dir_is_exit_zero_with_one_stderr_line_never_exit_two(self):
         done, _ = self.invoke(drop=("CLAUDE_PROJECT_DIR",))
         self.assertEqual((0, ""), (done.returncode, done.stdout))
         self.assertIn("[needs-you-reminder] SystemExit", done.stderr)
-
-    def test_the_unattended_variable_name_is_the_pretool_gates(self):
-        import pretool_gate
-
-        self.assertEqual(pretool_gate.UNATTENDED_ENV, needs_you_reminder.UNATTENDED_ENV)
 
     def test_a_waiting_run_in_any_lane_is_delivered_in_the_envelope_within_the_time_bound(self):
         self.add_run("run.db", "task-0100", stage="implement")

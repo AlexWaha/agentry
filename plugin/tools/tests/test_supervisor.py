@@ -1,29 +1,25 @@
-"""The external supervisor: its detector, its two hard caps, and its refusals.
+"""The external supervisor: its detector, its one action, and its refusals.
 
 The supervisor is the one piece of this harness that acts with nobody watching,
 so the tests are weighted towards what it must NOT do:
 
-1. the five classifications (HUNG also has a clock, but only reports), each
-   from the fact it is supposed to be derived from (and the precedence between
-   them, which is what keeps a loop out of the relaunch path);
-2. DEAD detected by process liveness with no timeout elapsed - the criterion
-   from task-0058 verbatim: start a run, kill the owning process, watch the
-   classification flip;
-3. LOOPING never relaunched, pinned by a test that also proves the guard is
-   load-bearing: with RELAUNCHABLE widened to include LOOPING the spawn DOES
-   happen, so the assertion in the test above it is not vacuous;
-4. both caps, and that exceeding either STOPS the supervisor rather than
-   skipping the action and polling on;
-5. fail-safe direction - the opposite of every hook in this tree. A failure in
+1. the four classifications (HUNG also has a clock, but only reports), each
+   from the fact it is supposed to be derived from, and the precedence that keeps
+   a loop LOOPING;
+2. LOOPING is the one label acted on, and the action is a park (blocked), never
+   a process start: no code path in the file can launch `claude` (task-0162);
+3. the daemon is bound to the session that started it: it leaves, releasing its
+   lock, on the first poll after that session exits, and a new session's launcher
+   takes over a lock whose session is gone;
+4. fail-safe direction - the opposite of every hook in this tree. A failure in
    the supervisor must leave pipeline state byte-identical;
-6. no push, no merge, no approval, by source inspection and by running a real
-   relaunch pass against a real run row and reading the row back.
+5. no push, no merge, no approval, by source inspection and by running a real
+   park pass against a real run row and reading the row back.
 """
 
 from __future__ import annotations
 
 import ctypes
-import io
 import json
 import os
 import re
@@ -47,7 +43,6 @@ import approvals
 import busy
 import events
 import git_state
-import pretool_gate
 import state
 import stop_gate
 import supervisor
@@ -122,7 +117,7 @@ def aged(seconds: float) -> str:
 
 def spawn_child() -> subprocess.Popen:
     """A real, long-lived child process to own a run. Real rather than a fake
-    pid because the whole point of the DEAD test is that liveness is observed
+    pid because the whole point of the liveness tests is that it is observed
     from the operating system."""
     proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)"],
                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -147,10 +142,8 @@ class Sandbox(unittest.TestCase):
             patcher = unittest.mock.patch.object(state, attr, value)
             patcher.start()
             self.addCleanup(patcher.stop)
-        supervisor._SPAWNED.clear()
-        self.addCleanup(supervisor._SPAWNED.clear)
         # main() records the running session as the daemon's owner, and this
-        # suite runs inside one: a leaked owner would defer every later relaunch.
+        # suite runs inside one: a leaked owner would end every later daemon loop.
         supervisor._OWNER_SESSION = None
         self.addCleanup(setattr, supervisor, "_OWNER_SESSION", None)
         self.notices: list[str] = []
@@ -189,7 +182,7 @@ class Sandbox(unittest.TestCase):
 
 
 class ClassificationTest(Sandbox):
-    """The five labels, and the order they are checked in."""
+    """The four labels, and the order they are checked in."""
 
     def test_healthy_when_the_row_changed_recently(self):
         label, why = supervisor.classify(row(), {}, cfg(), time.time())
@@ -198,7 +191,7 @@ class ClassificationTest(Sandbox):
 
     def test_healthy_when_parked_on_a_human_however_old(self):
         # A task waiting for the User's commit approval is correct, not stalled.
-        # Getting this wrong would relaunch a session while the User reads the diff.
+        # Getting this wrong would report a stall while the User reads the diff.
         for awaiting in ("commit", "push", "merge"):
             with self.subTest(awaiting_human=awaiting):
                 label, why = supervisor.classify(
@@ -278,35 +271,11 @@ class ClassificationTest(Sandbox):
                                        cfg(), time.time())
         self.assertEqual(supervisor.LOOPING, label)
 
-    def test_looping_wins_over_dead(self):
-        # The precedence that matters most: a looping run whose owner also died
-        # must not be labelled DEAD, because DEAD is relaunchable and LOOPING is
-        # the one thing a relaunch must never touch.
-        proc = spawn_child()
-        proc.terminate()
-        proc.wait(timeout=30)
-        entry = {"stage": "implement", "continuations": 30,
-                 "pid": proc.pid, "spawn_stage": "implement"}
-        label, _ = supervisor.classify(looping_row(), entry, cfg(), time.time())
-        self.assertEqual(supervisor.LOOPING, label)
-
-    def test_a_run_with_no_recorded_owner_pid_is_never_dead(self):
-        # Honest limitation, pinned so nobody assumes otherwise: the supervisor
-        # only knows the pids it spawned itself, so an externally started
-        # session can only ever be STALLED.
+    def test_an_old_row_with_no_dispatch_record_is_stalled_and_nothing_more(self):
+        # A session started outside Claude Code records no owner, so the only
+        # thing to say about its frozen stage is STALLED, which is a report.
         label, _ = supervisor.classify(row(updated=aged(99999)), {}, cfg(), time.time())
         self.assertEqual(supervisor.STALLED, label)
-
-    def test_dead_needs_the_run_to_still_be_at_the_stage_it_was_spawned_for(self):
-        proc = spawn_child()
-        proc.terminate()
-        proc.wait(timeout=30)
-        entry = {"pid": proc.pid, "spawn_stage": "implement", "stage": "test",
-                 "continuations": 0}
-        # The spawned session finished 'implement' and the run moved on, so its
-        # exit is a completed job, not a death.
-        label, _ = supervisor.classify(row(stage="test"), entry, cfg(), time.time())
-        self.assertEqual(supervisor.HEALTHY, label)
 
     def test_classify_only_ever_returns_one_of_the_four(self):
         cases = [
@@ -324,32 +293,9 @@ class ClassificationTest(Sandbox):
                 self.assertIn(label, supervisor.CLASSIFICATIONS)
 
 
-class DeadSessionTest(Sandbox):
+class PidAliveProbeTest(Sandbox):
     """The task-0058 criterion: start a run, kill the owning process, assert the
     classification flips WITHOUT a timeout elapsing."""
-
-    def test_killing_the_owning_process_flips_healthy_to_dead(self):
-        proc = spawn_child()
-        self.addCleanup(lambda: proc.poll() is None and proc.kill())
-        conf = cfg(stall_seconds=99999)  # no timeout can possibly elapse
-        r = row()
-        entry = {"pid": proc.pid, "spawn_stage": "implement", "stage": "implement",
-                 "continuations": 0}
-
-        label, why = supervisor.classify(r, entry, conf, time.time())
-        self.assertEqual(supervisor.HEALTHY, label, why)
-        self.assertIn("alive", why)
-
-        proc.terminate()
-        proc.wait(timeout=30)
-
-        label, why = supervisor.classify(r, entry, conf, time.time())
-        self.assertEqual(supervisor.DEAD, label, why)
-        self.assertIn("exited", why)
-        # Proof that no clock was involved: the row is younger than the stall
-        # threshold by four orders of magnitude, and the row never changed
-        # between the two calls.
-        self.assertLess(supervisor.idle_seconds(r, time.time()), conf["stall_seconds"])
 
     def test_pid_alive_is_true_for_this_process_and_false_for_a_reaped_child(self):
         self.assertTrue(supervisor.pid_alive(os.getpid()))
@@ -376,8 +322,8 @@ class DeadSessionTest(Sandbox):
         # THE reason the Windows branch uses kernel32: a process the caller does
         # not own cannot be opened for inspection (measured GetLastError 5,
         # ERROR_ACCESS_DENIED, for pid 4 and for services.exe), and reading that
-        # refusal as "no such process" would report a live session DEAD - which
-        # for the supervisor means relaunching over it. pid 4 is the System
+        # refusal as "no such process" would report a live session gone - which
+        # for the supervisor's owner means ending the daemon early. pid 4 is the System
         # process: always running, never ours.
         self.assertNotEqual(supervisor._ERROR_ACCESS_DENIED,
                             supervisor._ERROR_INVALID_PARAMETER)
@@ -388,7 +334,7 @@ class DeadSessionTest(Sandbox):
     def test_a_pid_that_never_existed_reads_dead(self):
         # The other side of the same branch: ERROR_INVALID_PARAMETER (measured
         # 87) is the only OpenProcess failure that means dead. Without the
-        # distinction this returns True and no DEAD run is ever detected.
+        # distinction this returns True and no dead session is ever detected.
         self.assertFalse(supervisor.pid_alive(999999))
 
     def test_the_windows_branch_goes_through_kernel32_not_os_kill(self):
@@ -472,51 +418,18 @@ class ObserveTest(Sandbox):
         self.assertEqual(1, entry["loop_ticks"])
 
 
-class LoopingIsNeverRelaunchedTest(Sandbox):
-    """The non-negotiable guard, and proof that the guard is load-bearing."""
+class LoopingIsParkedTest(Sandbox):
+    """LOOPING is the one label the supervisor acts on, and the action is a park."""
 
-    def test_looping_is_not_in_the_relaunchable_set(self):
-        self.assertNotIn(supervisor.LOOPING, supervisor.RELAUNCHABLE)
-        # Control: the set is not simply empty.
-        self.assertEqual({supervisor.STALLED, supervisor.DEAD}, set(supervisor.RELAUNCHABLE))
-
-    def test_relaunch_refuses_looping_without_spawning_anything(self):
-        with unittest.mock.patch.object(supervisor.subprocess, "Popen") as popen:
-            spawned, argv, pid, _log = supervisor.relaunch(
-                supervisor.LOOPING, "task-0001", "implement", "loop", cfg())
-        self.assertFalse(spawned)
-        self.assertEqual([], argv)
-        self.assertEqual(0, pid)
-        popen.assert_not_called()
-        self.assertTrue(any("refused to relaunch" in n for n in self.notices))
-
-    def test_the_guard_is_load_bearing(self):
-        # Break it and the spawn happens. This is what makes the test above a
-        # real assertion rather than a description: widening RELAUNCHABLE to
-        # include LOOPING is the only change made, and Popen is then called.
-        with unittest.mock.patch.object(
-                supervisor, "RELAUNCHABLE",
-                frozenset({supervisor.STALLED, supervisor.DEAD, supervisor.LOOPING})), \
-                unittest.mock.patch.object(supervisor.subprocess, "Popen") as popen:
-            popen.return_value = unittest.mock.Mock(pid=4242)
-            spawned, _, pid, _log = supervisor.relaunch(
-                supervisor.LOOPING, "task-0001", "implement", "loop", cfg())
-        self.assertTrue(spawned)
-        self.assertEqual(4242, pid)
-        popen.assert_called_once()
-
-    def test_handle_run_parks_a_looping_run_and_spawns_nothing(self):
+    def test_handle_run_parks_a_looping_run(self):
         self.make_row("task-0001", continuations=30)
         reg = supervisor.empty_registry()
         entry = supervisor.entry_for(reg, "task-0001")
         entry.update({"stage": "implement", "continuations": 29})
         r = looping_row()
 
-        with unittest.mock.patch.object(supervisor.subprocess, "Popen") as popen, \
-                unittest.mock.patch.object(state, "task_dir", return_value="active"):
-            event = supervisor.handle_run(r, reg, cfg(), time.time(), act=True)
+        event = supervisor.handle_run(r, reg, cfg(), time.time(), act=True)
 
-        popen.assert_not_called()
         self.assertEqual(supervisor.LOOPING, event["classification"])
         self.assertEqual(supervisor.ACTION_PARK, event["action"])
         self.assertEqual(state.ST_BLOCKED, self.read_row()["stage_status"])
@@ -524,353 +437,19 @@ class LoopingIsNeverRelaunchedTest(Sandbox):
         self.assertEqual("implement", self.read_row()["stage"])
 
 
-class RelaunchTest(Sandbox):
-    """What a relaunch actually does, and what it refuses to do."""
+class PassStopTest(Sandbox):
+    """A pass that reports a stop reason ends the daemon."""
 
-    def test_a_stalled_run_is_relaunched_with_a_logged_command(self):
-        self.make_row("task-0001")
-        reg = supervisor.empty_registry()
-        with unittest.mock.patch.object(supervisor.subprocess, "Popen") as popen, \
-                unittest.mock.patch.object(state, "task_dir", return_value="active"):
-            popen.return_value = unittest.mock.Mock(pid=777)
-            event = supervisor.handle_run(row(updated=aged(99999)), reg, cfg(),
-                                          time.time(), act=True)
-        self.assertEqual(supervisor.STALLED, event["classification"])
-        self.assertEqual(supervisor.ACTION_RELAUNCH, event["action"])
-        self.assertEqual(777, event["pid"])
-        argv = popen.call_args[0][0]
-        self.assertEqual(event["argv"], argv)
-        self.assertEqual(["claude", "-p"], argv[:2])
-        self.assertIn("task-0001", argv[-1])
-        # Logged exactly, not summarised.
-        self.assertTrue(any(str(argv) in n for n in self.notices))
-        # The spawned pid is remembered, which is what makes DEAD detectable next
-        # poll instead of another blind relaunch.
-        self.assertEqual(777, reg["tasks"]["task-0001"]["pid"])
-        self.assertEqual("implement", reg["tasks"]["task-0001"]["spawn_stage"])
-
-    def test_never_a_shell(self):
-        self.make_row("task-0001")
-        with unittest.mock.patch.object(supervisor.subprocess, "Popen") as popen, \
-                unittest.mock.patch.object(state, "task_dir", return_value="active"):
-            popen.return_value = unittest.mock.Mock(pid=1)
-            supervisor.handle_run(row(updated=aged(99999)), supervisor.empty_registry(),
-                                  cfg(), time.time(), act=True)
-        self.assertIs(False, popen.call_args[1]["shell"])
-
-    def test_the_spawn_command_is_configurable(self):
-        argv = supervisor.spawn_argv(cfg(spawn_cmd=["mytool", "--task", "{task}", "{stage}"]),
-                                     "task-0042", "review", "why")
-        self.assertEqual(["mytool", "--task", "task-0042", "review"], argv)
-
-    def test_a_task_whose_file_left_active_is_not_relaunched(self):
-        for where in ("done", "backlog", None):
-            with self.subTest(folder=where):
-                with unittest.mock.patch.object(supervisor.subprocess, "Popen") as popen, \
-                        unittest.mock.patch.object(state, "task_dir", return_value=where):
-                    event = supervisor.handle_run(row(updated=aged(99999)),
-                                                  supervisor.empty_registry(), cfg(),
-                                                  time.time(), act=True)
-                popen.assert_not_called()
-                self.assertIn("skipped", event["action"])
-
-    def test_a_non_acting_pass_takes_no_action(self):
-        # The --status path: it reports the action it would have taken and takes
-        # none. (This was `test_dry_run_takes_no_action` until --dry-run was
-        # deleted - it never had its own behaviour, only its own flag.)
-        self.make_row("task-0001")
-        reg = supervisor.empty_registry()
-        with unittest.mock.patch.object(supervisor.subprocess, "Popen") as popen, \
-                unittest.mock.patch.object(state, "task_dir", return_value="active"):
-            event = supervisor.handle_run(row(updated=aged(99999)), reg, cfg(),
-                                          time.time(), act=False)
-        popen.assert_not_called()
-        self.assertIn("would", event["action"])
-        self.assertEqual(state.ST_IN_PROGRESS, self.read_row()["stage_status"])
-        self.assertEqual([], reg["actions"])
-
-
-class RelaunchSpawnShapeAndOwnerTest(Sandbox):
-    """task-0103: the relaunch opens no console window, and a daemon does not
-    relaunch anything while the session that started it is still alive."""
-
-    def setUp(self):
-        super().setUp()
-        self.make_row("task-0001")
-
-    def stalled_pass(self, popen, reg=None):
-        popen.return_value = unittest.mock.Mock(pid=777)
-        with unittest.mock.patch.object(supervisor.subprocess, "Popen", popen), \
-                unittest.mock.patch.object(state, "task_dir", return_value="active"):
-            return supervisor.handle_run(row(updated=aged(99999)),
-                                         supervisor.empty_registry() if reg is None else reg,
-                                         cfg(), time.time(), act=True)
-
-    def start_session(self):
-        """A live child standing in for the interactive session, claimed as the
-        owner the way main() does it: from CLAUDE_PID in the environment."""
-        session = spawn_child()
-        self.addCleanup(session.wait)
-        self.addCleanup(session.kill)
-        with unittest.mock.patch.dict(os.environ, {busy.SESSION_PID_ENV: str(session.pid)}):
-            self.assertEqual(session.pid, supervisor.claim_owner_session())
-        return session
-
-    def test_the_relaunch_spawn_passes_create_no_window_and_still_logs_to_a_file(self):
-        popen = unittest.mock.Mock()
-        event = self.stalled_pass(popen)
-        self.assertEqual(supervisor.ACTION_RELAUNCH, event["action"])
-        kwargs = popen.call_args.kwargs
-        self.assertEqual(getattr(subprocess, "CREATE_NO_WINDOW", 0), kwargs["creationflags"])
-        if os.name == "nt":
-            self.assertNotEqual(0, kwargs["creationflags"])
-        self.assertEqual(subprocess.STDOUT, kwargs["stderr"])
-        log_file = Path(kwargs["stdout"].name)
-        self.assertEqual(supervisor.run_log_dir(), log_file.parent)
-        self.assertTrue(log_file.name.startswith("task-0001-") and log_file.suffix == ".log")
-
-    def test_no_relaunch_while_the_starting_session_is_alive(self):
-        self.start_session()
-        popen = unittest.mock.Mock()
-        event = self.stalled_pass(popen)
-        popen.assert_not_called()
-        self.assertEqual(supervisor.STALLED, event["classification"])
-        self.assertIn("skipped", event["action"])
-
-    def test_relaunch_resumes_after_the_starting_session_is_gone(self):
-        session = self.start_session()
-        session.kill()
-        session.wait()
-        popen = unittest.mock.Mock()
-        event = self.stalled_pass(popen)
-        popen.assert_called_once()
-        self.assertEqual(supervisor.ACTION_RELAUNCH, event["action"])
-        self.assertIsNone(supervisor._OWNER_SESSION)
-
-    def test_the_first_deferral_is_noted_once_naming_the_task_and_the_owner(self):
-        session = self.start_session()
-        popen = unittest.mock.Mock()
-        reg = supervisor.empty_registry()
-        self.stalled_pass(popen, reg)
-        self.stalled_pass(popen, reg)
-        noted = [n for n in self.notices if "task-0001" in n and str(session.pid) in n]
-        self.assertEqual(1, len(noted), self.notices)
-
-    def test_a_looping_run_is_still_parked_while_the_starting_session_is_alive(self):
-        self.start_session()
-        self.make_row("task-0002", continuations=30)
-        reg = supervisor.empty_registry()
-        supervisor.entry_for(reg, "task-0002").update({"stage": "implement", "continuations": 29})
-        with unittest.mock.patch.object(supervisor.subprocess, "Popen") as popen, \
-                unittest.mock.patch.object(state, "task_dir", return_value="active"):
-            event = supervisor.handle_run(looping_row("task-0002"), reg, cfg(), time.time(),
-                                          act=True)
-        popen.assert_not_called()
-        self.assertEqual(supervisor.ACTION_PARK, event["action"])
-
-    @unittest.skipUnless(os.name == "nt", "pid_alive() reads creation time on Windows only")
-    def test_an_owner_pid_that_started_after_the_daemon_is_a_recycled_pid(self):
-        # The recorded owner start (60s ago) is BEFORE this process was created, so
-        # the pid cannot be the session that started the daemon: it was recycled.
-        live = spawn_child()
-        self.addCleanup(live.wait)
-        self.addCleanup(live.kill)
-        supervisor._OWNER_SESSION = (live.pid, time.time() - 60)
-        self.assertEqual(0, supervisor.owner_session_alive())
-        popen = unittest.mock.Mock()
-        event = self.stalled_pass(popen)
-        popen.assert_called_once()
-        self.assertEqual(supervisor.ACTION_RELAUNCH, event["action"])
-
-    def test_a_daemon_with_no_known_starting_session_relaunches_as_before(self):
-        with unittest.mock.patch.dict(os.environ):
-            os.environ.pop(busy.SESSION_PID_ENV, None)
-            self.assertEqual(0, supervisor.claim_owner_session())
-        popen = unittest.mock.Mock()
-        event = self.stalled_pass(popen)
-        popen.assert_called_once()
-        self.assertEqual(supervisor.ACTION_RELAUNCH, event["action"])
-
-
-class SpawnSettlementTest(Sandbox):
-    """task-0079. A relaunch used to be reported as a success the instant Popen
-    returned, and charged a per-task action for it. Three spawns that did nothing
-    therefore stopped the supervisor outright, on a live pipeline, silently.
-
-    A relaunch is now successful only if the session exited 0 AND left evidence
-    of work. Nothing here is a clock: the measured startup of `claude -p` on this
-    host is about 6s to first byte (see the note above _SPAWNED), so a timer
-    cannot separate a failed spawn from a working one."""
-
-    def spawn(self, reg, pid=901, code=1):
-        """One relaunch, then one further poll with the child gone. Returns the
-        settling event. The second poll does not act, so the settlement is
-        measured on its own rather than through a fresh relaunch."""
-        proc = unittest.mock.Mock(pid=pid)
-        proc.poll.return_value = code
-        run = row(updated=aged(99999))
-        with unittest.mock.patch.object(supervisor.subprocess, "Popen", return_value=proc), \
-                unittest.mock.patch.object(state, "task_dir", return_value="active"):
-            supervisor.handle_run(run, reg, cfg(), time.time(), act=True)
-        with unittest.mock.patch.object(supervisor, "pid_alive", return_value=False):
-            return supervisor.handle_run(run, reg, cfg(), time.time(), act=False)
-
-    def test_a_spawn_that_died_with_nothing_to_show_is_a_failed_relaunch(self):
-        self.make_row("task-0001")
-        reg = supervisor.empty_registry()
-        event = self.spawn(reg, code=1)
-        self.assertEqual("failed", event["spawn"])
-        failure = [n for n in self.notices if "relaunch FAILED" in n]
-        self.assertEqual(1, len(failure), self.notices)
-        # The exit code is IN the line: it is the one fact that explains the
-        # death and it was previously discarded at the moment it was readable.
-        self.assertIn("code 1", failure[0])
-
-    def test_three_failed_relaunches_leave_the_per_task_budget_intact(self):
-        self.make_row("task-0001")
-        reg = supervisor.empty_registry()
-        for pid in (901, 902, 903):
-            self.spawn(reg, pid=pid, code=1)
-        self.assertEqual(0, reg["tasks"]["task-0001"]["actions"])
-        self.assertEqual("", supervisor.caps_exceeded(reg, "task-0001", cfg(), time.time()))
-        # The hourly record keeps all three, so a mechanism that only fails
-        # cannot retry for free - it hits the hourly cap instead.
-        self.assertEqual(3, len(reg["actions"]))
-
-    def test_a_spawn_that_exited_zero_but_did_nothing_is_still_a_failed_relaunch(self):
-        # The three real relaunches on record (task-0079) left logs of 0 and 1
-        # bytes and moved no stage. A clean exit code alone is not work done.
-        self.make_row("task-0001")
-        reg = supervisor.empty_registry()
-        event = self.spawn(reg, pid=907, code=0)
-        self.assertEqual("failed", event["spawn"])
-        self.assertEqual(0, reg["tasks"]["task-0001"]["actions"])
-        self.assertTrue(any("no stage change and no output" in n for n in self.notices),
-                        self.notices)
-
-    def test_a_spawn_that_exited_zero_and_did_work_stays_charged(self):
-        self.make_row("task-0001")
-        reg = supervisor.empty_registry()
-        proc = unittest.mock.Mock(pid=904)
-        proc.poll.return_value = 0
-        run = row(updated=aged(99999))
-        with unittest.mock.patch.object(supervisor.subprocess, "Popen", return_value=proc), \
-                unittest.mock.patch.object(state, "task_dir", return_value="active"):
-            supervisor.handle_run(run, reg, cfg(), time.time(), act=True)
-        Path(reg["tasks"]["task-0001"]["spawn_log"]).write_text("worked", encoding="utf-8")
-        with unittest.mock.patch.object(supervisor, "pid_alive", return_value=False):
-            event = supervisor.handle_run(run, reg, cfg(), time.time(), act=False)
-        self.assertEqual("ok", event["spawn"])
-        self.assertEqual(1, reg["tasks"]["task-0001"]["actions"])
-        self.assertEqual([], [n for n in self.notices if "relaunch FAILED" in n])
-
-    def test_an_unreadable_exit_code_never_turns_a_working_relaunch_into_a_failure(self):
-        # None (the handle was lost to a daemon restart) and a junk value (a
-        # hand-edited registry, a mock) are both UNKNOWN, and unknown decides
-        # nothing on its own: the evidence decides, which is the old behaviour.
-        self.make_row("task-0001")
-        for code in (None, "junk"):
-            with self.subTest(code=code):
-                reg = supervisor.empty_registry()
-                proc = unittest.mock.Mock(pid=905)
-                proc.poll.return_value = code
-                run = row(updated=aged(99999))
-                with unittest.mock.patch.object(supervisor.subprocess, "Popen",
-                                                return_value=proc), \
-                        unittest.mock.patch.object(state, "task_dir", return_value="active"):
-                    supervisor.handle_run(run, reg, cfg(), time.time(), act=True)
-                Path(reg["tasks"]["task-0001"]["spawn_log"]).write_text("x", encoding="utf-8")
-                with unittest.mock.patch.object(supervisor, "pid_alive", return_value=False):
-                    event = supervisor.handle_run(run, reg, cfg(), time.time(), act=False)
-                self.assertEqual("ok", event["spawn"])
-                self.assertEqual(1, reg["tasks"]["task-0001"]["actions"])
-
-    def test_a_live_spawn_is_never_waited_on_and_settles_nothing(self):
-        # The poll loop must not block on a healthy long-running session: the
-        # only liveness question asked is pid_alive(), and poll() is never
-        # reached while the child is up.
-        self.make_row("task-0001")
-        reg = supervisor.empty_registry()
-        proc = unittest.mock.Mock(pid=906)
-        run = row(updated=aged(99999))
-        with unittest.mock.patch.object(supervisor.subprocess, "Popen", return_value=proc), \
-                unittest.mock.patch.object(state, "task_dir", return_value="active"):
-            supervisor.handle_run(run, reg, cfg(), time.time(), act=True)
-        with unittest.mock.patch.object(supervisor, "pid_alive", return_value=True):
-            event = supervisor.handle_run(run, reg, cfg(), time.time(), act=False)
-        self.assertEqual("", event["spawn"])
-        proc.wait.assert_not_called()
-        proc.poll.assert_not_called()
-        self.assertEqual(1, reg["tasks"]["task-0001"]["actions"])
-
-
-class CapsTest(Sandbox):
-    """Two hard caps. Exceeding either STOPS the supervisor."""
-
-    def test_per_task_cap(self):
-        reg = supervisor.empty_registry()
-        conf = cfg(max_actions_per_task=3)
-        for done in range(3):
-            supervisor.entry_for(reg, "task-0001")["actions"] = done
-            with self.subTest(actions=done):
-                self.assertEqual("", supervisor.caps_exceeded(reg, "task-0001", conf,
-                                                              time.time()))
-        supervisor.entry_for(reg, "task-0001")["actions"] = 3
-        reason = supervisor.caps_exceeded(reg, "task-0001", conf, time.time())
-        self.assertIn("per-task action cap", reason)
-        # Per TASK, so another task is unaffected by this one's budget.
-        self.assertEqual("", supervisor.caps_exceeded(reg, "task-0002", conf, time.time()))
-
-    def test_global_hourly_cap(self):
-        now_ts = time.time()
-        conf = cfg(max_actions_per_hour=2)
-        reg = supervisor.empty_registry()
-        reg["actions"] = [{"at": now_ts - 10, "task": "task-0001", "kind": "relaunch"},
-                          {"at": now_ts - 20, "task": "task-0002", "kind": "relaunch"}]
-        reason = supervisor.caps_exceeded(reg, "task-0003", conf, now_ts)
-        self.assertIn("hourly action cap", reason)
-
-    def test_the_hourly_window_rolls(self):
-        now_ts = time.time()
-        conf = cfg(max_actions_per_hour=2)
-        reg = supervisor.empty_registry()
-        reg["actions"] = [{"at": now_ts - 3601, "task": "task-0001", "kind": "relaunch"},
-                          {"at": now_ts - 7200, "task": "task-0002", "kind": "relaunch"}]
-        self.assertEqual("", supervisor.caps_exceeded(reg, "task-0003", conf, now_ts))
-
-    def test_a_cap_stops_the_pass_instead_of_skipping_the_action(self):
-        runs = [row("task-0001", updated=aged(99999)), row("task-0002", updated=aged(99999))]
-        reg = supervisor.empty_registry()
-        supervisor.entry_for(reg, "task-0001")["actions"] = 99
-        with unittest.mock.patch.object(supervisor, "load_registry", return_value=reg), \
-                unittest.mock.patch.object(state, "all_runs", return_value=runs), \
-                unittest.mock.patch.object(state, "task_dir", return_value="active"), \
-                unittest.mock.patch.object(supervisor.subprocess, "Popen") as popen:
-            result = supervisor.poll_once(cfg(), act=True)
-        popen.assert_not_called()
-        self.assertIn("per-task action cap", result["stop"])
-        # Stopped, so the SECOND run was never even looked at. That is the point:
-        # it does not carry on past its budget.
-        self.assertEqual(1, len(result["events"]))
-
-    def test_main_exits_three_when_a_cap_stops_it(self):
+    def test_main_exits_three_when_a_pass_reports_a_stop(self):
         # conveyor_runs is patched rather than read: a test that reads the
         # ambient mode file passes or fails by what the session happens to be
         # set to, which has bitten this suite before.
         with unittest.mock.patch.object(supervisor.mode, "conveyor_runs", return_value=True), \
                 unittest.mock.patch.object(supervisor, "poll_once",
-                                           return_value={"events": [], "stop": "cap reached"}), \
+                                           return_value={"events": [], "stop": "store gone"}), \
                 unittest.mock.patch.object(sys, "argv", ["supervisor.py", "--once"]):
             self.assertEqual(3, supervisor.main())
         self.assertTrue(any("STOPPING" in n for n in self.notices))
-
-    def test_actions_are_recorded_against_both_caps(self):
-        reg = supervisor.empty_registry()
-        now_ts = time.time()
-        supervisor.record_action(reg, "task-0001", supervisor.ACTION_RELAUNCH, now_ts)
-        self.assertEqual(1, reg["tasks"]["task-0001"]["actions"])
-        self.assertEqual(1, len(reg["actions"]))
-        self.assertEqual(now_ts, reg["actions"][0]["at"])
 
 
 class NeverPushMergeOrApproveTest(Sandbox):
@@ -896,79 +475,46 @@ class NeverPushMergeOrApproveTest(Sandbox):
         self.assertEqual(1, len(writes), writes)
         self.assertIn("stage_status=state.ST_BLOCKED", writes[0])
 
-    # The three steps a spawned session must never take, as commands a session
-    # would really run. Named here so both tests below drive the same list.
-    UNATTENDED_COMMANDS = (
-        ("merge", "git merge feature/task-0001"),
-        ("push", "git push -u origin feature/task-0001"),
-        ("approval",
-         "python \"$AGENTRY_ROOT/tools/pipeline/approve.py\" --task task-0001 --gate commit"),
-    )
+    def test_no_code_path_can_start_a_claude_process(self):
+        # task-0162: the headless relaunch is deleted. The one process this file
+        # starts is its own daemon (spawn_detached), whose argv is this script.
+        src = (PIPELINE_DIR / "supervisor.py").read_text(encoding="utf-8")
+        code = "\n".join(line for line in src.splitlines()
+                         if not line.lstrip().startswith("#"))
+        code = code[code.index("from __future__"):]
+        for token in ('"claude"', "bypassPermissions", "spawn_cmd", "max_actions",
+                      "RELAUNCH", "UNATTENDED", "supervisor-runs"):
+            with self.subTest(token=token):
+                self.assertNotIn(token, code)
+        self.assertEqual(1, code.count("subprocess.Popen("))
+        self.assertEqual([sys.executable, str(PIPELINE_DIR / "supervisor.py")],
+                         supervisor.daemon_argv())
 
-    def test_the_spawn_carries_the_unattended_mark(self):
-        # What relaunch() starts is a new MAIN session, which no agent profile
-        # governs, so the refusal has to travel with the child. This reads the
-        # real Popen call rather than the prompt text.
-        with unittest.mock.patch.object(supervisor.subprocess, "Popen") as popen:
-            popen.return_value = unittest.mock.Mock(pid=99)
-            spawned, _argv, _pid, _log = supervisor.relaunch(
-                supervisor.STALLED, "task-0001", "implement", "stalled", cfg())
-        self.assertTrue(spawned)
-        env = popen.call_args.kwargs["env"]
-        self.assertEqual("1", env.get(supervisor.UNATTENDED_ENV))
-        # The gate reads its own copy of the name. A rename on one side alone
-        # would unmark every spawn while both files still looked right.
-        self.assertEqual(supervisor.UNATTENDED_ENV, pretool_gate.UNATTENDED_ENV)
+    def test_no_plugin_tool_names_a_claude_executable_or_a_permission_mode_argument(self):
+        # task-0162, whole tree: the ban is not only about supervisor.py. A tool that
+        # builds an argv for `claude` (a quoted executable name) or passes
+        # --permission-mode could start an unattended session from anywhere.
+        tools = PIPELINE_DIR.parent
+        pattern = re.compile(r"[\"']claude(?:\.exe|\.cmd)?[\"']|--permission-mode")
+        offenders = []
+        for path in sorted(tools.rglob("*.py")):
+            if "tests" in path.relative_to(tools).parts or "__pycache__" in path.parts:
+                continue
+            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                if not line.lstrip().startswith("#") and pattern.search(line):
+                    offenders.append(f"{path.relative_to(tools)}:{number}: {line.strip()}")
+        self.assertEqual([], offenders)
 
-    def test_the_spawned_environment_is_denied_all_three_steps(self):
-        # THE CRITERION, tested on what is actually spawned. The version this
-        # replaced asserted that approvals.py never grants PUSH - true, and a
-        # property of a neighbouring module: it constructed no spawned session,
-        # so it was not evidence about one. Here the marked environment is built
-        # and the REAL gate is driven, end to end, for each of the three.
-        with unittest.mock.patch.dict(os.environ, {supervisor.UNATTENDED_ENV: "1"}):
-            for step, command in self.UNATTENDED_COMMANDS:
-                err = io.StringIO()
-                with self.subTest(step=step), \
-                        unittest.mock.patch.object(sys, "stderr", err):
-                    code = pretool_gate.handle_bash(command, cwd=str(self.tmp))
-                self.assertEqual(2, code, f"{step} was allowed: {command}")
-                self.assertIn("UNATTENDED", err.getvalue())
-
-    def test_without_the_mark_this_gate_allows_the_same_three(self):
-        # The control, so the test above measures the mark rather than some
-        # other gate that would have refused anyway.
-        env = {k: v for k, v in os.environ.items() if k != supervisor.UNATTENDED_ENV}
-        with unittest.mock.patch.dict(os.environ, env, clear=True):
-            for step, command in self.UNATTENDED_COMMANDS:
-                with self.subTest(step=step):
-                    self.assertEqual(0, pretool_gate.check_unattended(command))
-
-    def test_the_read_only_base_check_is_not_read_as_a_merge(self):
-        # `git merge-base --is-ancestor` is the branch-base check every task
-        # runs. A substring match on "git merge" would refuse it inside a
-        # spawned session and leave the session unable to verify its own base.
-        with unittest.mock.patch.dict(os.environ, {supervisor.UNATTENDED_ENV: "1"}):
-            self.assertEqual(0, pretool_gate.check_unattended(
-                "git merge-base --is-ancestor origin/main HEAD"))
-
-    def test_a_real_relaunch_pass_leaves_every_approval_flag_at_zero(self):
-        before = self.make_row("task-0001")
-        reg = supervisor.empty_registry()
-        with unittest.mock.patch.object(supervisor, "load_registry", return_value=reg), \
-                unittest.mock.patch.object(state, "all_runs",
-                                           return_value=[row(updated=aged(99999))]), \
-                unittest.mock.patch.object(state, "task_dir", return_value="active"), \
-                unittest.mock.patch.object(supervisor.subprocess, "Popen") as popen:
-            popen.return_value = unittest.mock.Mock(pid=99)
+    def test_a_looping_park_pass_leaves_every_approval_flag_at_zero(self):
+        before = self.make_row("task-0001", continuations=30)
+        with unittest.mock.patch.object(state, "task_dir", return_value="active"):
             result = supervisor.poll_once(cfg(), act=True)
-        self.assertEqual(supervisor.ACTION_RELAUNCH, result["events"][0]["action"])
+        self.assertEqual(supervisor.ACTION_PARK, result["events"][0]["action"])
         after = self.read_row()
         self.assertEqual(0, after["commit_approved"])
         self.assertEqual(0, after["push_approved"])
         self.assertEqual(before["stage"], after["stage"])
-        self.assertEqual(before["stage_status"], after["stage_status"])
-        self.assertEqual("", after["awaiting_human"])
+        self.assertEqual(state.ST_BLOCKED, after["stage_status"])
 
 
 class FailSafeTest(Sandbox):
@@ -981,10 +527,8 @@ class FailSafeTest(Sandbox):
         with unittest.mock.patch.object(supervisor, "load_registry", return_value=reg), \
                 unittest.mock.patch.object(state, "all_runs", return_value=[row()]), \
                 unittest.mock.patch.object(supervisor, "classify",
-                                           side_effect=RuntimeError("boom")), \
-                unittest.mock.patch.object(supervisor.subprocess, "Popen") as popen:
+                                           side_effect=RuntimeError("boom")):
             result = supervisor.poll_once(cfg(), act=True)
-        popen.assert_not_called()
         self.assertEqual(before, self.read_row())
         self.assertIn("supervisor error", result["events"][0]["why"])
         self.assertIn("untouched", result["events"][0]["action"])
@@ -1013,7 +557,7 @@ class FailSafeTest(Sandbox):
         # reported as a supervisor error instead of being classified at all.
         supervisor.registry_path().write_text(json.dumps(
             {"tasks": {"task-0001": "not an entry", "task-0002": ["nor this"],
-                       "task-0003": {"stage": "implement"}}, "actions": []}),
+                       "task-0003": {"stage": "implement"}}}),
             encoding="utf-8")
         tasks = supervisor.load_registry()["tasks"]
         self.assertEqual(["task-0003"], list(tasks))
@@ -1038,17 +582,9 @@ class FailSafeTest(Sandbox):
 
     def test_the_registry_round_trips(self):
         reg = supervisor.empty_registry()
-        supervisor.entry_for(reg, "task-0001").update({"pid": 5, "loop_ticks": 2})
-        supervisor.record_action(reg, "task-0001", supervisor.ACTION_PARK, time.time())
+        supervisor.entry_for(reg, "task-0001").update({"loop_ticks": 2})
         self.assertTrue(supervisor.save_registry(reg))
         self.assertEqual(reg, supervisor.load_registry())
-
-    def test_the_action_log_stays_bounded(self):
-        reg = supervisor.empty_registry()
-        for _ in range(600):
-            supervisor.record_action(reg, "task-0001", supervisor.ACTION_PARK, time.time())
-        supervisor.save_registry(reg)
-        self.assertEqual(500, len(supervisor.load_registry()["actions"]))
 
     def test_an_unparseable_timestamp_yields_no_age_rather_than_a_stall(self):
         self.assertIsNone(supervisor.parse_updated("yesterday"))
@@ -1086,14 +622,26 @@ class ConfigAndLaneTest(Sandbox):
 
     def test_config_reads_the_block_and_the_continuation_ceiling(self):
         fake = {"continuation_ceiling": 7, "supervisor": {"poll_seconds": 5,
-                                                          "max_actions_per_task": 1}}
+                                                          "stall_seconds": 99}}
         with unittest.mock.patch.object(state, "load_pipeline", return_value=fake):
             conf = supervisor.config()
         self.assertEqual(7, conf["continuation_ceiling"])
         self.assertEqual(5, conf["poll_seconds"])
-        self.assertEqual(1, conf["max_actions_per_task"])
+        self.assertEqual(99, conf["stall_seconds"])
         # Unset keys keep their default rather than vanishing.
-        self.assertEqual(supervisor.DEFAULTS["stall_seconds"], conf["stall_seconds"])
+        self.assertEqual(supervisor.DEFAULTS["hung_seconds"], conf["hung_seconds"])
+
+    def test_the_keys_of_the_deleted_relaunch_are_ignored_not_fatal(self):
+        # An old project's pipeline.json still carries them (task-0162).
+        fake = {"supervisor": {"spawn_cmd": ["claude", "-p", "{prompt}"],
+                               "max_actions_per_task": 3, "max_actions_per_hour": 6,
+                               "poll_seconds": 5}}
+        with unittest.mock.patch.object(state, "load_pipeline", return_value=fake):
+            conf = supervisor.config()
+        self.assertEqual(5, conf["poll_seconds"])
+        for key in ("spawn_cmd", "max_actions_per_task", "max_actions_per_hour"):
+            with self.subTest(key=key):
+                self.assertNotIn(key, conf)
 
     def test_an_unreadable_config_yields_the_defaults(self):
         with unittest.mock.patch.object(state, "load_pipeline", side_effect=OSError):
@@ -1109,85 +657,19 @@ class ConfigAndLaneTest(Sandbox):
                     self.assertEqual(f"supervisor{suffix}.json",
                                      supervisor.registry_path().name)
                     self.assertEqual(f"supervisor{suffix}.log", supervisor.log_path().name)
-                    self.assertEqual(f"supervisor-runs{suffix}", supervisor.run_log_dir().name)
+                    self.assertEqual(f"supervisor{suffix}.lock", supervisor.lock_path().name)
 
     def test_the_lane_is_resolved_only_through_state(self):
         # state.py is the single reader of the PIPELINE_LANE environment
         # variable, and it validates the value. Reading the environment here
         # would be a second, unvalidated answer to which lane we are in.
-        #
-        # The probes are the LOOKUP forms rather than the bare name `os.environ`,
-        # which this test used to ban outright. relaunch() has to hand the
-        # spawned session an environment to inherit - passing `env=` replaces the
-        # child's environment wholesale, so without the copy the child would lose
-        # PATH, and PIPELINE_LANE with it, and the spawn would land in the wrong
-        # lane or not run at all. A bulk copy resolves nothing; a lookup does.
-        # The count assertion below keeps the copy from becoming cover for one.
         src = (PIPELINE_DIR / "supervisor.py").read_text(encoding="utf-8")
         for probe in ("os.environ.get", "os.environ[", "os.environ.copy", "getenv"):
             with self.subTest(probe=probe):
                 self.assertNotIn(probe, src, f"{probe} in supervisor.py: the lane must come "
                                              f"from state.py, not from the environment")
-        mentions = [line.strip() for line in src.splitlines()
-                    if "os.environ" in line and not line.strip().startswith("#")]
-        self.assertEqual(1, len(mentions), f"os.environ appears {len(mentions)} times: "
-                                           f"{mentions}. The only legitimate use is the "
-                                           f"inherited environment of the spawned session.")
-        self.assertIn("{**os.environ", mentions[0])
-        self.assertIn(supervisor.UNATTENDED_ENV, src)
+        self.assertNotIn("os.environ", src)
         self.assertIn("state.LANE_SUFFIX", src)
-
-
-class CheckOrderTest(Sandbox):
-    """The order of the checks, which is load-bearing rather than cosmetic.
-
-    classify() runs LOOPING, then liveness (DEAD), then the clock (STALLED).
-    Swapping any pair is a realistic future edit, so each pair gets a run that
-    satisfies BOTH conditions and asserts which label wins."""
-
-    def test_looping_wins_when_a_run_matches_all_three_conditions_at_once(self):
-        # Loop evidence, a dead owner, and an ancient row. Only the LOOPING
-        # branch being first keeps this out of the relaunch path: DEAD and
-        # STALLED are both in RELAUNCHABLE.
-        proc = spawn_child()
-        proc.terminate()
-        proc.wait(timeout=30)
-        entry = {"stage": "implement", "continuations": 30,
-                 "pid": proc.pid, "spawn_stage": "implement"}
-        label, why = supervisor.classify(looping_row(updated=aged(99999)),
-                                         entry, cfg(), time.time())
-        self.assertEqual(supervisor.LOOPING, label, why)
-        self.assertIn(label, supervisor.CLASSIFICATIONS)
-        self.assertNotIn(label, supervisor.RELAUNCHABLE)
-
-    def test_dead_wins_over_stalled(self):
-        # Liveness is observed fact, the clock is an inference, so an owner
-        # known to have exited must be reported as DEAD even when the row is
-        # also old enough to be a stall. Both are relaunchable, so what this
-        # protects is the accuracy of the reason a human reads, not the action.
-        proc = spawn_child()
-        proc.terminate()
-        proc.wait(timeout=30)
-        entry = {"pid": proc.pid, "spawn_stage": "implement", "stage": "implement",
-                 "continuations": 0}
-        label, why = supervisor.classify(row(updated=aged(99999)), entry,
-                                         cfg(stall_seconds=1200), time.time())
-        self.assertEqual(supervisor.DEAD, label, why)
-        self.assertIn("exited", why)
-
-    def test_a_live_spawned_session_keeps_an_ancient_row_healthy(self):
-        # The stall clock must not fire underneath a session that is demonstrably
-        # still working. Without liveness ahead of the clock, a spawned session
-        # running a long gate gets a second session spawned on top of it.
-        proc = spawn_child()
-        self.addCleanup(proc.wait, 30)
-        self.addCleanup(proc.kill)
-        entry = {"pid": proc.pid, "spawn_stage": "implement", "stage": "implement",
-                 "continuations": 0}
-        label, why = supervisor.classify(row(updated=aged(99999)), entry,
-                                         cfg(stall_seconds=1200), time.time())
-        self.assertEqual(supervisor.HEALTHY, label, why)
-        self.assertIn("alive", why)
 
 
 class StallClockSemanticsTest(Sandbox):
@@ -1327,7 +809,7 @@ class StallClockSemanticsTest(Sandbox):
         stop_gate.py's nag counter, so an hour at one stage with a nag every five
         minutes is a live session being driven, and parking it `blocked` is the
         false positive that nearly took task-0067 itself out mid-implement. What
-        must still never happen here is a RELAUNCH, and that is asserted.
+        must still never happen here is a park or a stalled report, and that is asserted.
         """
         conf = cfg(stall_seconds=1200)
         entry = {}
@@ -1346,7 +828,6 @@ class StallClockSemanticsTest(Sandbox):
                 seeded = entry["stage_since"]
         self.assertEqual(supervisor.HEALTHY, label,
                          f"an hour of climbing continuations at one stage read as {label}: {why}")
-        self.assertNotIn(label, supervisor.RELAUNCHABLE, why)
         self.assertIn("still driving this run", why)
         # The clock never moved off the value seeded at first sight, an hour ago.
         self.assertEqual(seeded, entry["stage_since"])
@@ -1356,8 +837,8 @@ class StallClockSemanticsTest(Sandbox):
         # The registry is the supervisor's own file and can be lost. First sight
         # of a task then has no observed transition, so it uses the row's last
         # write - a lower bound, which under-states the age and errs towards
-        # HEALTHY. That is the fail-safe direction: a missed relaunch costs one
-        # poll interval, a wrong one costs a duplicate session.
+        # HEALTHY. That is the fail-safe direction: a missed report costs one
+        # poll interval, a wrong one a false alarm.
         entry = {}
         now_ts = time.time()
         r = row(updated=stamp(now_ts - 60))
@@ -1592,9 +1073,9 @@ class RegistryPersistenceTest(Sandbox):
 class PidAliveBranchTest(Sandbox):
     """pid_alive has three outcomes, not two: alive, dead, and cannot-tell.
 
-    Cannot-tell must report ALIVE, because for this process dead means relaunch
-    and a wrong relaunch puts a second writer on the tree. The real-pid tests in
-    DeadSessionTest cover alive and dead; these pin the mapping itself, with the
+    Cannot-tell must report ALIVE, because a wrong "dead" ends the daemon while
+    its session is still open. The real-pid tests in PidAliveProbeTest cover
+    alive and dead; these pin the mapping itself, with the
     kernel32 answer faked so the branch is exercised deterministically rather
     than depending on which pids this host happens to own."""
 
@@ -1639,168 +1120,6 @@ class PidAliveBranchTest(Sandbox):
                                                    side_effect=exc) as kill:
                     self.assertEqual(expected, supervisor.pid_alive(4242))
                 kill.assert_called_once_with(4242, 0)
-
-
-class CapBoundaryTest(Sandbox):
-    """Both caps at their edges: one below, exactly at, one over. A cap tested
-    only in the middle would not notice an off-by-one that acts once too often."""
-
-    def test_the_per_task_cap_at_its_edges(self):
-        conf = cfg(max_actions_per_task=3)
-        reg = supervisor.empty_registry()
-        for done, allowed in ((2, True), (3, False), (4, False)):
-            with self.subTest(actions_already_taken=done):
-                supervisor.entry_for(reg, "task-0001")["actions"] = done
-                reason = supervisor.caps_exceeded(reg, "task-0001", conf, time.time())
-                self.assertEqual(allowed, reason == "", reason)
-
-    def test_the_hourly_cap_at_its_edges(self):
-        now_ts = time.time()
-        conf = cfg(max_actions_per_hour=2)
-        for count, allowed in ((1, True), (2, False), (3, False)):
-            with self.subTest(actions_in_the_last_hour=count):
-                reg = supervisor.empty_registry()
-                reg["actions"] = [{"at": now_ts - 10, "task": "task-0001",
-                                   "kind": "relaunch"} for _ in range(count)]
-                reason = supervisor.caps_exceeded(reg, "task-0009", conf, now_ts)
-                self.assertEqual(allowed, reason == "", reason)
-
-    def test_the_hourly_window_edge_is_exactly_one_hour(self):
-        now_ts = time.time()
-        conf = cfg(max_actions_per_hour=1)
-        for age, counted in ((3599, True), (3600, False), (3601, False)):
-            with self.subTest(action_age_seconds=age):
-                reg = supervisor.empty_registry()
-                reg["actions"] = [{"at": now_ts - age, "task": "task-0001",
-                                   "kind": "relaunch"}]
-                reason = supervisor.caps_exceeded(reg, "task-0002", conf, now_ts)
-                self.assertEqual(counted, reason != "", reason)
-
-    def test_the_hourly_cap_also_stops_the_pass(self):
-        # The per-task cap stopping the pass is covered above; the hourly one is
-        # a different branch and must stop it too, not skip one task and go on.
-        runs = [row("task-0001", updated=aged(99999)), row("task-0002", updated=aged(99999))]
-        reg = supervisor.empty_registry()
-        reg["actions"] = [{"at": time.time() - 5, "task": "task-0007", "kind": "relaunch"}]
-        with unittest.mock.patch.object(supervisor, "load_registry", return_value=reg), \
-                unittest.mock.patch.object(state, "all_runs", return_value=runs), \
-                unittest.mock.patch.object(state, "task_dir", return_value="active"), \
-                unittest.mock.patch.object(supervisor.subprocess, "Popen") as popen:
-            result = supervisor.poll_once(cfg(max_actions_per_hour=1), act=True)
-        popen.assert_not_called()
-        self.assertIn("hourly action cap", result["stop"])
-        self.assertEqual(1, len(result["events"]))
-
-    def test_a_capped_looping_run_is_not_even_parked(self):
-        # The cap is checked before the action, so a LOOPING run at its budget is
-        # left exactly as it was rather than written to. Parking is the gentlest
-        # thing the supervisor does, and it is still an action.
-        before = self.make_row("task-0001", continuations=30)
-        reg = supervisor.empty_registry()
-        supervisor.entry_for(reg, "task-0001").update(
-            {"stage": "implement", "continuations": 30, "actions": 3})
-        event = supervisor.handle_run(looping_row(), reg, cfg(max_actions_per_task=3),
-                                      time.time(), act=True)
-        self.assertEqual(supervisor.LOOPING, event["classification"])
-        self.assertIn("per-task action cap", event["stop"])
-        self.assertEqual("", event["action"])
-        self.assertEqual(before, self.read_row())
-
-
-class SpawnCommandTest(Sandbox):
-    """WHAT gets spawned, asserted exactly. A test that accepts any command
-    would pass while the supervisor launched the wrong thing."""
-
-    def relaunch_pass(self, conf=None, popen_effect=None):
-        self.make_row("task-0001")
-        reg = supervisor.empty_registry()
-        with unittest.mock.patch.object(supervisor.subprocess, "Popen") as popen, \
-                unittest.mock.patch.object(state, "task_dir", return_value="active"):
-            if popen_effect is not None:
-                popen.side_effect = popen_effect
-            else:
-                popen.return_value = unittest.mock.Mock(pid=4321)
-            event = supervisor.handle_run(row(updated=aged(99999)), reg,
-                                          conf or cfg(), time.time(), act=True)
-        return event, popen, reg
-
-    def test_the_spawned_argv_is_exactly_the_one_spawn_argv_builds(self):
-        event, popen, _ = self.relaunch_pass()
-        expected = supervisor.spawn_argv(cfg(), "task-0001", "implement", event["why"])
-        self.assertEqual(expected, popen.call_args[0][0])
-        self.assertEqual(expected, event["argv"])
-        # Element by element, so a reordering or an extra flag cannot slip in.
-        self.assertEqual(5, len(expected))
-        self.assertEqual("claude", expected[0])
-        self.assertEqual("-p", expected[1])
-        self.assertEqual("--permission-mode", expected[2])
-        self.assertEqual("bypassPermissions", expected[3])
-        # And the prompt spelled out independently of spawn_argv, so this
-        # cannot pass by comparing the code against itself.
-        self.assertEqual(supervisor.RELAUNCH_PROMPT.format(
-            task="task-0001", stage="implement", why=event["why"]), popen.call_args[0][0][-1])
-
-    def test_the_spawn_grants_the_headless_session_a_usable_permission_mode(self):
-        # A spawned `claude -p` reports permissionMode "default" whatever
-        # settings.local.json says, and it cannot answer a prompt: stdin is
-        # DEVNULL and --permission-prompts has no SDK host behind it, so every
-        # tool call outside the allow list is auto-denied and the relaunch does
-        # nothing. Measured: tmp/task-0090-relaunch-1.log, 16 permission_denied
-        # records, the first on the session's first tool call.
-        argv = supervisor.spawn_argv(cfg(), "task-0042", "implement", "why")
-        self.assertIn("--permission-mode", argv)
-        self.assertEqual("bypassPermissions", argv[argv.index("--permission-mode") + 1])
-        # The shipped config overrides DEFAULTS, so a fix in the Python constant
-        # alone would change nothing on this machine. What must hold is the
-        # invariant, not equality with DEFAULTS: an adopter who points spawn_cmd
-        # at another claude binary or pins a model stays green, and only a
-        # spawn_cmd that drops the mode goes red.
-        shipped = json.loads((state.ROOT / ".agentry" / "pipeline.json")
-                             .read_text(encoding="utf-8"))
-        shipped_cmd = shipped["supervisor"]["spawn_cmd"]
-        self.assertIn("--permission-mode", shipped_cmd)
-        self.assertEqual("bypassPermissions",
-                         shipped_cmd[shipped_cmd.index("--permission-mode") + 1])
-        # And the mode is granted only because the gate, not the prompt dialog,
-        # is what restrains the spawn: pretool_gate.check_unattended() refuses
-        # the irreversible three while the mark is set, whatever the mode.
-        self.assertEqual(supervisor.UNATTENDED_ENV, pretool_gate.UNATTENDED_ENV)
-
-    def test_the_prompt_carries_the_task_the_stage_and_the_refusals(self):
-        argv = supervisor.spawn_argv(cfg(), "task-0042", "review", "owner exited")
-        prompt = argv[-1]
-        for fragment in ("task-0042", "review", "owner exited",
-                         ".agentry/tasks/active/task-0042.md",
-                         "advance.py\" --task task-0042"):
-            with self.subTest(fragment=fragment):
-                self.assertIn(fragment, prompt)
-        # The spawned session is told the three things the supervisor itself may
-        # never do, so a relaunch cannot become a back door to them.
-        for forbidden in ("Do not commit without", "merge a branch", "record any"):
-            with self.subTest(instruction=forbidden):
-                self.assertIn(forbidden, prompt)
-
-    def test_the_spawn_is_detached_from_this_process_and_logged_to_a_file(self):
-        _, popen, _ = self.relaunch_pass()
-        kwargs = popen.call_args[1]
-        self.assertIs(False, kwargs["shell"])
-        self.assertEqual(subprocess.DEVNULL, kwargs["stdin"])
-        self.assertEqual(subprocess.STDOUT, kwargs["stderr"])
-        self.assertEqual(str(state.ROOT), kwargs["cwd"])
-        # stdout is a real open file in the lane's run-log directory, so the
-        # spawned session's output survives the supervisor.
-        self.assertEqual(str(supervisor.run_log_dir()),
-                         str(Path(kwargs["stdout"].name).parent))
-        self.assertTrue(Path(kwargs["stdout"].name).name.startswith("task-0001-"))
-
-    def test_a_spawn_that_fails_changes_nothing_and_counts_nothing(self):
-        event, popen, reg = self.relaunch_pass(popen_effect=OSError("no claude on PATH"))
-        popen.assert_called_once()
-        self.assertIn("refused or failed", event["action"])
-        self.assertEqual([], reg["actions"], "a failed spawn must not spend the budget")
-        self.assertNotIn("pid", reg["tasks"]["task-0001"])
-        self.assertEqual(state.ST_IN_PROGRESS, self.read_row()["stage_status"])
-        self.assertTrue(any("spawn FAILED" in n and "untouched" in n for n in self.notices))
 
 
 class LaneIsolationTest(Sandbox):
@@ -1871,17 +1190,17 @@ class LanePathTest(unittest.TestCase):
     than the real resolution and passes under the default lane whatever the code
     does. Caught exactly that way while mutation-testing with PIPELINE_LANE set."""
 
-    def test_the_supervisors_own_four_files_really_live_under_agentry_state(self):
+    def test_the_supervisors_own_three_files_really_live_under_agentry_state(self):
         # DetachedStartTest asserts log_path().parent == state.STATE_DIR, and it
         # runs inside Sandbox, where STATE_DIR is repointed at a temporary
         # directory - so that assertion reads the patch and would hold for any
         # location at all. This one runs unpatched, which is the only way to
-        # check the real answer: all four files sit in the gitignored
+        # check the real answer: all three files sit in the gitignored
         # .agentry/state, so nothing the supervisor writes can reach git.
         real = state.ROOT / ".agentry" / "state"
         self.assertEqual(real, state.STATE_DIR)
         for path in (supervisor.log_path(), supervisor.registry_path(),
-                     supervisor.lock_path(), supervisor.run_log_dir()):
+                     supervisor.lock_path()):
             with self.subTest(path=path.name):
                 self.assertEqual(real, path.parent)
         self.assertIn(".agentry/state/",
@@ -1949,10 +1268,8 @@ class PollLoopTest(Sandbox):
 
     def test_a_mode_switch_mid_flight_stops_the_daemon(self):
         # The mode is re-read every poll, beside the lock check, and for the same
-        # reason: the daemon is DETACHED, so it outlives the session that started
-        # it and a mode read once at startup is stale the moment the lane is
-        # switched to 'talk' or 'plan'. Before this, such a daemon kept
-        # relaunching build work for a lane that no longer runs any.
+        # reason: a mode read once at startup is stale the moment the lane is
+        # switched to 'talk' or 'plan'.
         supervisor.write_lock(os.getpid(), time.time())
         with unittest.mock.patch.object(supervisor.mode, "conveyor_runs",
                                         side_effect=[True, False]), \
@@ -1982,10 +1299,8 @@ class LoopDetectionEndToEndTest(Sandbox):
             state.set_fields(conn, "task-0001", continuations=continuations)
         finally:
             conn.close()
-        with unittest.mock.patch.object(supervisor.subprocess, "Popen") as popen, \
-                unittest.mock.patch.object(state, "task_dir", return_value="active"):
+        with unittest.mock.patch.object(state, "task_dir", return_value="active"):
             result = supervisor.poll_once(cfg(), act=True)
-            popen.assert_not_called()
         return result["events"][0]
 
     def test_the_run_parks_when_the_continuation_budget_is_spent(self):
@@ -2011,28 +1326,20 @@ class LoopDetectionEndToEndTest(Sandbox):
         fourth = self.poll(31)
         self.assertEqual(supervisor.HEALTHY, fourth["classification"])
         self.assertIn("already parked", fourth["why"])
-        self.assertEqual(1, supervisor.load_registry()["tasks"]["task-0001"]["actions"])
 
 
 class SlowLoopBoundaryTest(Sandbox):
     """A frozen stage WITH growth behind it, against a frozen stage with nothing
-    moving at all. Both look identical to the stall clock, and only one of them
-    may be relaunched.
+    moving at all. Both look identical to the stall clock, and only the second is
+    STALLED; neither is acted on.
 
     MEASURED REGRESSION (task-0058, fourth round). Making loop_ticks consecutive
-    - which is correct, and stays - routed the slow loop into the relaunch path.
+    - which is correct, and stays - routed the slow loop onto the stalled label.
     With the shipped defaults, a frozen stage and continuations climbing every
-    other poll (a nag cycle of about 90s against a 60s poll):
-
-        poll 16 cont= 9 ticks=1 -> HEALTHY  action=-
-        poll 20 cont=11 ticks=1 -> STALLED  action=relaunch
-        poll 23: STOPPED - per-task action cap reached: 3/3 on task-0001
-        sessions spawned for this looping run: 3
-
-    loop_ticks oscillated 0/1 and never reached 2; the ceiling, named in the code
-    as the backstop, needs 60 polls to reach 30 and never got them, because
-    STALLED fires at poll 20 and STALLED is in RELAUNCHABLE. Three sessions were
-    spawned onto a loop - the one outcome the module docstring forbids."""
+    other poll (a nag cycle of about 90s against a 60s poll) read STALLED at poll
+    20, and at the time STALLED was relaunched: three sessions were spawned onto a
+    loop. Relaunching is gone (task-0162); the boundary stays, because a live
+    session is on a run that is climbing and it must not be reported stalled."""
 
     def drive(self, climb_every: int, polls: int = 25):
         """Poll one run whose stage never changes, bumping `continuations` every
@@ -2041,27 +1348,21 @@ class SlowLoopBoundaryTest(Sandbox):
         column is not the stall clock (see stage_age), and pinning it keeps this
         about the loop evidence.
 
-        Returns (popen, events, reg) - popen is the patched spawner, so its call
-        count IS the number of sessions started."""
+        Returns (events, reg)."""
         self.make_row("task-0001")
         reg = supervisor.empty_registry()
         base = time.time()
         events = []
-        with unittest.mock.patch.object(supervisor.subprocess, "Popen") as popen, \
-                unittest.mock.patch.object(state, "task_dir", return_value="active"):
-            # A live pid (our own), so a relaunched run reads HEALTHY next poll
-            # instead of DEAD: this measures spawns caused by the label under
-            # test, not spawns caused by a fake pid being absent.
-            popen.return_value = unittest.mock.Mock(pid=os.getpid())
+        with unittest.mock.patch.object(state, "task_dir", return_value="active"):
             for i in range(polls):
                 now_ts = base + i * 60
                 cont = (i // climb_every) if climb_every else 0
                 r = row(continuations=cont, updated=stamp(base))
                 events.append(supervisor.handle_run(r, reg, cfg(), now_ts, act=True))
-        return popen, events, reg
+        return events, reg
 
-    def test_a_run_climbing_on_alternate_polls_is_never_relaunched(self):
-        """Zero sessions spawned, which is the regression this class exists for.
+    def test_a_run_climbing_on_alternate_polls_is_never_stalled_or_parked(self):
+        """Never STALLED and never acted on, which is the regression this class exists for.
 
         The ACTION assertion at poll 20 changed in task-0067, and the reason is
         the whole of that task's first half: this series is indistinguishable
@@ -2072,9 +1373,9 @@ class SlowLoopBoundaryTest(Sandbox):
         after its busy marker was dropped and was ~18 minutes from being parked
         `blocked` by the code it was fixing.
 
-        So the park became no action at all. Nothing was weakened: the three
-        assertions that carry this class - no spawn, no relaunch action, never
-        STALLED - are unchanged and still fail if the boundary is removed.
+        So the park became no action at all. Nothing was weakened: the
+        assertions that carry this class - no action, never STALLED - still fail
+        if the boundary is removed.
 
         What this series is NOT evidence of: that loop detection is sound
         afterwards. It is not. The reading that fires on two ADJACENT nags is
@@ -2083,13 +1384,11 @@ class SlowLoopBoundaryTest(Sandbox):
         change it in this task are recorded in supervisor.py under NOTHING HERE
         DISTINGUISHES A LOOP FROM A NAGGED LIVE STAGE. This test covers one
         cadence (alternate polls), and one cadence is not the property."""
-        popen, events, reg = self.drive(climb_every=2)
+        events, reg = self.drive(climb_every=2)
         labels = [e["classification"] for e in events]
         actions = [e["action"] for e in events]
 
-        # The assertion the regression trace failed: zero sessions spawned.
-        popen.assert_not_called()
-        self.assertNotIn(supervisor.ACTION_RELAUNCH, actions)
+        self.assertEqual([""] * len(events), actions)
         self.assertNotIn(supervisor.STALLED, labels,
                          f"a run with growth behind a frozen stage read as STALLED: {labels}")
 
@@ -2100,103 +1399,25 @@ class SlowLoopBoundaryTest(Sandbox):
         self.assertEqual(1, reg["tasks"]["task-0001"]["loop_ticks"],
                          "the consecutive count must still be oscillating, not accumulating")
 
-        # Poll 20, where the trace relaunched and the fourth round parked: no
+        # Poll 20, where the trace was stalled and the fourth round parked: no
         # action either way, and the reason says which number is which.
         self.assertEqual(supervisor.HEALTHY, labels[20], events[20]["why"])
         self.assertEqual("", events[20]["action"])
         self.assertIn("still driving this run", events[20]["why"])
-        # Pipeline state untouched: not relaunched AND not parked.
+        # Pipeline state untouched: not parked.
         self.assertEqual(state.ST_IN_PROGRESS, self.read_row()["stage_status"])
         self.assertEqual("implement", self.read_row()["stage"])
 
-    def dead_owner_entry(self, **over) -> tuple[dict, dict]:
-        """(entry, cfg) for a run whose supervisor-spawned session really has
-        exited. A real killed child, because the whole point of DEAD is that
-        liveness is observed from the operating system.
-
-        `stall_seconds` is the SHIPPED value here, not a number put out of reach.
-        The version of this fixture that preceded task-0067 set 99999 to keep
-        the clock out of the way, which was right when the branch read `climbs
-        and dead` - and wrong the moment it read `driven`, because that window IS
-        stall_seconds: a climb 1500s old counts as recent against 99999 and the
-        'stale climb' case silently tested the recent one. The caller keeps the
-        ROW young instead, so `stalled` stays false and the dead owner remains
-        the only relaunchable evidence."""
-        proc = spawn_child()
-        self.addCleanup(lambda: proc.poll() is None and proc.kill())
-        proc.terminate()
-        proc.wait(timeout=30)
-        entry = {"pid": proc.pid, "spawn_stage": "implement", "stage": "implement",
-                 "continuations": 11, "loop_ticks": 1, "stage_climbs": 5}
-        entry.update(over)
-        return entry, cfg()
-
-    def test_a_dead_owner_with_a_RECENT_climb_is_parked_not_relaunched(self):
-        """THE FOURTH PATH ONTO A LOOP, found in task-0058's fifth-round review:
-        DEAD is in RELAUNCHABLE and the pid branch used to answer before the
-        climbs were read, so a loop whose spawned session had exited was
-        relabelled DEAD and relaunched up to the per-task cap.
-
-        The evidence that keeps it out of the relaunch path is a climb that
-        happened AFTER we spawned the session that has since died - something is
-        writing `continuations` now, so a session is turning over and a second
-        one would amplify it. The recency is the whole of it; see the sibling
-        test for what a stale climb means, and supervisor.py's boundary comment
-        for why 'any climb' was wrong (task-0067, review H1)."""
-        entry, conf = self.dead_owner_entry(last_climb=time.time() - 30)
-        label, why = supervisor.classify(row(continuations=11), entry, conf, time.time())
-        self.assertEqual(supervisor.LOOPING, label, why)
-        self.assertNotIn(label, supervisor.RELAUNCHABLE)
-        self.assertIn("still turning over", why)
-        self.assertIn("exited", why)
-
-    def test_a_dead_owner_with_a_STALE_climb_is_relaunched_as_dead(self):
-        """The case the old condition got wrong, and it was the common one.
-
-        `climbs and dead` read ANY recorded climb as a loop. The Stop hook nags
-        every turn a task lacks a busy marker, so nearly every spawned session
-        that dies mid-stage carries at least one climb - which SHADOWED most of
-        the DEAD relaunch path and asserted 'a slow loop' about it. MEASURED
-        read-only by the reviewer: a dead pid with one nag 1500s old and
-        stage_climbs=1 returned LOOPING, while the identical entry with
-        stage_climbs=0 returned DEAD. A label decided by whether an hour-old nag
-        happens to be recorded is not a label.
-
-        Nothing has emitted a Stop for longer than we call a stall, so the climb
-        describes a moment that has passed: DEAD, and relaunched."""
-        entry, conf = self.dead_owner_entry(last_climb=time.time() - 1500)
-        label, why = supervisor.classify(row(continuations=11), entry, conf, time.time())
-        self.assertEqual(supervisor.DEAD, label, why)
-        self.assertIn(label, supervisor.RELAUNCHABLE)
-
-        # An entry with NO recorded climb time at all is the same situation -
-        # a registry written before last_climb existed, or a lost one.
-        entry.pop("last_climb")
-        label, why = supervisor.classify(row(continuations=11), entry, conf, time.time())
-        self.assertEqual(supervisor.DEAD, label, why)
-
-    def test_a_dead_owner_with_no_climbs_is_still_dead(self):
-        # The control that stops the pair above from being "never relaunch a
-        # dead owner": with nothing having climbed inside the stage the answer
-        # was always DEAD, and the fix must not have changed it.
-        entry, conf = self.dead_owner_entry(stage_climbs=0, loop_ticks=0,
-                                            last_climb=time.time() - 30)
-        label, why = supervisor.classify(row(continuations=11), entry, conf, time.time())
-        self.assertEqual(supervisor.DEAD, label, why)
-
-    def test_a_stall_with_no_loop_evidence_is_still_relaunched(self):
-        # The other side of the boundary, and the control that stops the fix
-        # above from being "never relaunch anything": nothing moving at all is a
-        # plain stall, which is what the relaunch exists for.
-        popen, events, _ = self.drive(climb_every=0)
+    def test_a_stall_with_no_loop_evidence_is_reported_and_nothing_is_done(self):
+        # The other side of the boundary: nothing moving at all is a plain stall.
+        # It is reported once, on the change of label, and never acted on.
+        events, _ = self.drive(climb_every=0)
         labels = [e["classification"] for e in events]
 
-        popen.assert_called_once()
         self.assertEqual(supervisor.STALLED, labels[20], events[20]["why"])
-        self.assertEqual(supervisor.ACTION_RELAUNCH, events[20]["action"])
+        self.assertEqual("reported only", events[20]["action"])
         self.assertIn("no continuations growth", events[20]["why"])
         self.assertNotIn(supervisor.LOOPING, labels)
-        # Not parked: a stalled run is restarted, not surfaced to the User.
         self.assertEqual(state.ST_IN_PROGRESS, self.read_row()["stage_status"])
 
 
@@ -2254,20 +1475,17 @@ class HungDispatchTest(Sandbox):
 
         label, why = supervisor.classify(row(), self.frozen(), cfg(), time.time())
         self.assertEqual(supervisor.HUNG, label, why)
-        self.assertIn("never relaunched", why)
+        self.assertIn("never parked or interrupted", why)
         progress.assert_called_once_with("task-0001")
 
         # Through the real handler: reported, and nothing else happens.
         before = self.read_row()
         reg = supervisor.empty_registry()
-        with unittest.mock.patch.object(state, "task_dir", return_value="active"), \
-                unittest.mock.patch.object(supervisor.subprocess, "Popen") as popen:
+        with unittest.mock.patch.object(state, "task_dir", return_value="active"):
             event = supervisor.handle_run(row(), reg, cfg(), time.time(), act=True)
-        popen.assert_not_called()
         self.assertEqual(supervisor.HUNG, event["classification"])
         self.assertEqual("reported only", event["action"])
         self.assertTrue(any("is HUNG" in n for n in self.notices), self.notices)
-        self.assertEqual([], reg["actions"], "a report is not an action and spends no cap")
         self.assertEqual(before, self.read_row(), "the run row must be untouched")
 
     def test_the_same_dispatch_with_recent_progress_is_a_slow_worker_not_a_hung_one(self):
@@ -2297,10 +1515,9 @@ class HungDispatchTest(Sandbox):
         label, why = supervisor.classify(row(), self.frozen(), cfg(), time.time())
         self.assertEqual(supervisor.HUNG, label, why)
 
-    def test_a_fresh_dispatch_on_a_long_frozen_stage_is_not_relaunched(self):
-        # The double-writer defect this task fixed: a record five minutes old on a
-        # stage twenty minutes old read as STALLED, so a healthy agent got a
-        # second session started on its tree.
+    def test_a_fresh_dispatch_on_a_long_frozen_stage_is_not_stalled(self):
+        # The defect this task fixed: a record five minutes old on a stage twenty
+        # minutes old read as STALLED although an agent was working on it.
         self.dispatch(age=300)
         self.seen(None)
         stale = row(updated=aged(5000))
@@ -2337,26 +1554,23 @@ class HungDispatchTest(Sandbox):
 
     # --- the dispatching session ----------------------------------------------
 
-    def test_a_dispatching_session_that_exited_is_dead_though_we_never_spawned_it(self):
+    def test_a_dispatching_session_that_exited_leaves_a_stalled_run(self):
         proc = self.dead_child()
         self.dispatch(age=60, owner=proc.pid)
         label, why = supervisor.classify(row(updated=aged(5000)), self.frozen(age=5000),
                                          cfg(), time.time())
-        self.assertEqual(supervisor.DEAD, label, why)
-        self.assertIn(str(proc.pid), why)
-        self.assertIn(label, supervisor.RELAUNCHABLE)
+        self.assertEqual(supervisor.STALLED, label, why)
 
-    def test_a_dead_dispatcher_gets_a_grace_window_before_it_is_relaunched(self):
-        # A restart 90 seconds ago is not a dead run. Only a session WE spawned is
-        # DEAD immediately; a dispatcher we did not spawn needs a frozen stage too.
+    def test_a_dead_dispatcher_gets_a_grace_window_before_it_is_reported_stalled(self):
+        # A restart 90 seconds ago is not a dead run: the stage must be frozen too.
         proc = self.dead_child()
         self.dispatch(age=60, owner=proc.pid)
         label, why = supervisor.classify(row(), self.frozen(age=90), cfg(), time.time())
         self.assertEqual(supervisor.HEALTHY, label, why)
         label, why = supervisor.classify(row(), self.frozen(age=5000), cfg(), time.time())
-        self.assertEqual(supervisor.DEAD, label, why)
+        self.assertEqual(supervisor.STALLED, label, why)
 
-    def test_a_live_dispatching_session_is_not_dead(self):
+    def test_a_live_dispatching_session_is_not_stalled(self):
         proc = spawn_child()
         self.addCleanup(lambda: (proc.kill(), proc.wait(timeout=30)))
         self.dispatch(age=60, owner=proc.pid)
@@ -2364,8 +1578,8 @@ class HungDispatchTest(Sandbox):
                                          cfg(), time.time())
         self.assertEqual(supervisor.HEALTHY, label, why)
 
-    def test_a_dead_dispatcher_with_a_recent_nag_is_not_relaunched_but_can_still_be_hung(self):
-        # A nag means a session is on the run again, so no relaunch - but that
+    def test_a_dead_dispatcher_with_a_recent_nag_is_not_stalled_but_can_still_be_hung(self):
+        # A nag means a session is on the run again, so not stalled - but that
         # session may be the idle orchestrator, so it must reach the HUNG check
         # rather than being answered HEALTHY on the spot.
         proc = self.dead_child()
@@ -2376,16 +1590,15 @@ class HungDispatchTest(Sandbox):
         label, why = supervisor.classify(row(continuations=1, updated=aged(5000)), entry,
                                          cfg(), time.time())
         self.assertEqual(supervisor.HUNG, label, why)
-        self.assertNotIn(label, supervisor.RELAUNCHABLE)
 
         self.seen(60)
         label, why = supervisor.classify(row(continuations=1, updated=aged(5000)), entry,
                                          cfg(), time.time())
         self.assertEqual(supervisor.HEALTHY, label, why)
 
-    def test_an_expired_record_naming_no_owner_and_no_progress_is_still_relaunched(self):
+    def test_an_expired_record_naming_no_owner_and_no_progress_is_still_stalled(self):
         # The regression: an EXPIRED record with no owner on record used to read HUNG
-        # forever and was never relaunched, where before this task it was STALLED.
+        # forever, where before this task it was STALLED.
         # Nobody is known to be on the run, so it stays STALLED - but only after the
         # progress evidence has been asked for and found nothing.
         self.dispatch(age=3000)  # the default 900s timeout: expired, no owner recorded
@@ -2395,7 +1608,6 @@ class HungDispatchTest(Sandbox):
                                          cfg(), time.time())
         self.assertEqual(supervisor.STALLED, label, why)
         self.assertIn("expired uncleared", why, "the stale record is named as the finding")
-        self.assertIn(label, supervisor.RELAUNCHABLE)
         progress.assert_called_once_with("task-0001")
 
     def test_an_expired_record_naming_no_owner_but_with_recent_progress_is_healthy(self):
@@ -2427,9 +1639,8 @@ class HungDispatchTest(Sandbox):
                                          cfg(), time.time())
         self.assertEqual(supervisor.HEALTHY, label, why)
         self.assertIn("progress seen 120s ago in the gate log", why)
-        self.assertNotIn(label, supervisor.RELAUNCHABLE)
 
-    def test_a_dispatch_past_its_marker_timeout_with_no_progress_is_hung_not_relaunched(self):
+    def test_a_dispatch_past_its_marker_timeout_with_no_progress_is_hung(self):
         self.make_row("task-0001")
         self.owned_expired_dispatch()
         progress = self.seen(None)
@@ -2438,15 +1649,13 @@ class HungDispatchTest(Sandbox):
         self.assertEqual(supervisor.HUNG, label, why)
         progress.assert_called_once_with("task-0001")
 
-        # Through the real handler: reported, no second session.
+        # Through the real handler: reported only.
         reg = supervisor.empty_registry()
         stale = dict(self.read_row(), updated=aged(5000))
-        with unittest.mock.patch.object(state, "task_dir", return_value="active"), \
-                unittest.mock.patch.object(supervisor.subprocess, "Popen") as popen:
+        with unittest.mock.patch.object(state, "task_dir", return_value="active"):
             event = supervisor.handle_run(stale, reg, cfg(), time.time(), act=True)
-        popen.assert_not_called()
         self.assertEqual(supervisor.HUNG, event["classification"], event["why"])
-        self.assertEqual([], reg["actions"])
+        self.assertEqual("reported only", event["action"])
 
     def test_a_dispatch_stamped_in_the_future_does_not_claim_the_hook_is_nagging(self):
         self.dispatch(age=-500)
@@ -2471,26 +1680,7 @@ class HungDispatchTest(Sandbox):
         self.assertEqual(busy.OWNER_GONE, marker.status)
         label, why = supervisor.classify(row(updated=aged(5000)), self.frozen(age=5000),
                                          cfg(), time.time())
-        self.assertEqual(supervisor.DEAD, label, why)
-
-    def test_a_relaunch_for_a_dead_dispatcher_is_marked_unattended_and_approves_nothing(self):
-        # The new route onto a relaunch must go through the one spawn that carries
-        # the refusal of push, merge and approval (task-0067, task-0090).
-        self.make_row("task-0001")
-        proc = self.dead_child()
-        self.dispatch(age=60, owner=proc.pid)
-        reg = supervisor.empty_registry()
-        stale = dict(self.read_row(), updated=aged(5000))
-        with unittest.mock.patch.object(state, "task_dir", return_value="active"), \
-                unittest.mock.patch.object(supervisor.subprocess, "Popen") as popen:
-            popen.return_value = unittest.mock.Mock(pid=99)
-            event = supervisor.handle_run(stale, reg, cfg(), time.time(), act=True)
-        self.assertEqual(supervisor.DEAD, event["classification"], event["why"])
-        self.assertEqual(supervisor.ACTION_RELAUNCH, event["action"])
-        self.assertEqual("1", popen.call_args.kwargs["env"].get(supervisor.UNATTENDED_ENV))
-        after = self.read_row()
-        self.assertEqual((0, 0), (after["commit_approved"], after["push_approved"]))
-        self.assertEqual("implement", after["stage"])
+        self.assertEqual(supervisor.STALLED, label, why)
 
     # --- reason wording (task-0101, M-A) ---------------------------------------
 
@@ -2546,104 +1736,8 @@ class HungDispatchTest(Sandbox):
         label, why = supervisor.classify(row(continuations=1, updated=aged(5000)), entry,
                                          cfg(), time.time())
         self.assertEqual(supervisor.HUNG, label, why)
-        self.assertNotIn(label, supervisor.RELAUNCHABLE)
-
-    # --- the busy marker outranks the spawn registry (task-0101, M-B) -----------
-
-    SPAWN_PID = 4242
-    OWNER_PID = 5151
-
-    def liveness(self, **alive):
-        """pid_alive answers per pid: `spawn=` for the supervisor-spawned pid and
-        `owner=` for the busy marker's owner."""
-        table = {self.SPAWN_PID: alive.get("spawn", False),
-                 self.OWNER_PID: alive.get("owner", False)}
-        patcher = unittest.mock.patch.object(
-            supervisor, "pid_alive", side_effect=lambda pid, since=None: table.get(pid, False))
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
-    def spawned(self, **over) -> dict:
-        return self.frozen(age=5000, pid=self.SPAWN_PID, spawn_stage="implement", **over)
-
-    def test_an_exited_spawn_with_a_live_owned_marker_and_recent_progress_is_healthy(self):
-        self.dispatch(age=3000, owner=self.OWNER_PID, timeout=state.BUSY_TIMEOUT)
-        self.liveness(spawn=False, owner=True)
-        self.assertEqual(busy.EXPIRED, busy.read("task-0001").status)
-        self.seen(60, "the gate log")
-        label, why = supervisor.classify(row(updated=aged(5000)), self.spawned(),
-                                         cfg(), time.time())
-        self.assertEqual(supervisor.HEALTHY, label, why)
-        self.assertIn("progress seen 60s ago in the gate log", why)
-        self.assertNotIn(label, supervisor.RELAUNCHABLE)
-
-        # The same run with nothing moving is reported, never relaunched.
-        self.seen(None)
-        label, why = supervisor.classify(row(updated=aged(5000)), self.spawned(),
-                                         cfg(), time.time())
-        self.assertEqual(supervisor.HUNG, label, why)
-        self.assertNotIn(label, supervisor.RELAUNCHABLE)
-
-    def test_an_exited_spawn_is_still_dead_when_no_live_marker_speaks_for_the_stage(self):
-        # The control for the test above: the marker is what changes the answer.
-        self.liveness(spawn=False, owner=True)
-        label, why = supervisor.classify(row(updated=aged(5000)), self.spawned(),
-                                         cfg(), time.time())
-        self.assertEqual(supervisor.DEAD, label, why)
-
-        # A record that names no owner cannot vouch for a live session either.
-        self.dispatch(age=60)
-        label, why = supervisor.classify(row(updated=aged(5000)), self.spawned(),
-                                         cfg(), time.time())
-        self.assertEqual(supervisor.DEAD, label, why)
-
-    def test_a_live_spawn_with_a_marker_and_no_progress_for_hung_seconds_is_hung(self):
-        self.make_row("task-0001")
-        self.dispatch(age=3000, owner=self.OWNER_PID, timeout=state.BUSY_TIMEOUT)
-        self.liveness(spawn=True, owner=True)
-        progress = self.seen(None)
-        label, why = supervisor.classify(row(updated=aged(5000)), self.spawned(),
-                                         cfg(), time.time())
-        self.assertEqual(supervisor.HUNG, label, why)
-        progress.assert_called_once_with("task-0001")
-
-        # Through the real handler: reported only, nothing spawned, no cap spent.
-        reg = supervisor.empty_registry()
-        stale = dict(self.read_row(), updated=aged(5000))
-        with unittest.mock.patch.object(state, "task_dir", return_value="active"), \
-                unittest.mock.patch.object(supervisor.subprocess, "Popen") as popen:
-            event = supervisor.handle_run(stale, reg, cfg(), time.time(), act=True)
-        popen.assert_not_called()
-        self.assertEqual(supervisor.HUNG, event["classification"], event["why"])
-        self.assertEqual("reported only", event["action"])
-        self.assertEqual([], reg["actions"])
-
-    def test_a_live_spawn_with_a_marker_and_recent_progress_is_healthy(self):
-        self.dispatch(age=3000, owner=self.OWNER_PID, timeout=state.BUSY_TIMEOUT)
-        self.liveness(spawn=True, owner=True)
-        self.seen(60, "the working tree")
-        label, why = supervisor.classify(row(updated=aged(5000)), self.spawned(),
-                                         cfg(), time.time())
-        self.assertEqual(supervisor.HEALTHY, label, why)
-        self.assertIn("progress seen 60s ago in the working tree", why)
-
-    def test_a_live_spawn_without_a_marker_is_healthy_and_asks_for_no_progress(self):
-        self.liveness(spawn=True)
-        progress = self.seen(None)
-        label, why = supervisor.classify(row(updated=aged(5000)), self.spawned(),
-                                         cfg(), time.time())
-        self.assertEqual(supervisor.HEALTHY, label, why)
-        self.assertIn(f"pid {self.SPAWN_PID} is alive", why)
-        progress.assert_not_called()
 
     # --- what HUNG may never do -------------------------------------------------
-
-    def test_hung_is_not_relaunchable_and_relaunch_refuses_it(self):
-        self.assertNotIn(supervisor.HUNG, supervisor.RELAUNCHABLE)
-        with unittest.mock.patch.object(supervisor.subprocess, "Popen") as popen:
-            result = supervisor.relaunch(supervisor.HUNG, "task-0001", "implement", "hung", cfg())
-        self.assertEqual((False, [], 0, ""), result)
-        popen.assert_not_called()
 
     def test_nothing_outside_stop_signals_a_process(self):
         # "Nothing it does can kill or interrupt a live agent." The one os.kill is
@@ -2816,17 +1910,14 @@ class DebtInputTest(Sandbox):
         debts = [["handoff:task-0057"], ["handoff:task-0057"], []]
         results = []
         with unittest.mock.patch.object(supervisor, "outstanding_debt", side_effect=debts), \
-                unittest.mock.patch.object(state, "all_runs", return_value=[row()]), \
-                unittest.mock.patch.object(supervisor.subprocess, "Popen") as popen:
+                unittest.mock.patch.object(state, "all_runs", return_value=[row()]):
             for _ in debts:
                 results.append(supervisor.poll_once(cfg(), act=True))
-        popen.assert_not_called()
         self.assertEqual([["handoff:task-0057"], ["handoff:task-0057"], []],
                          [r["debt"] for r in results])
         self.assertEqual(["outstanding debt: handoff:task-0057", "outstanding debt cleared"],
                          [n for n in self.notices if "debt" in n],
                          "once when it appears, nothing while it stands, once when it clears")
-        self.assertEqual([], supervisor.load_registry()["actions"])
 
     def test_a_debt_with_nothing_in_flight_is_still_reported(self):
         # The case the Stop hook cannot cover: no session at all.
@@ -2996,8 +2087,8 @@ class StaleClimbEvidenceTest(Sandbox):
         # Healed in the registry, so nobody has to clear a file by hand.
         self.assertEqual(0, entry["stage_climbs"])
         self.assertIsNone(entry.get("last_climb"))
-        # An eight-hour-old stage with nothing nagging is a plain stall, which is
-        # what the relaunch exists for: the heal must not switch that off.
+        # An eight-hour-old stage with nothing nagging is a plain stall: the heal
+        # must not switch that off.
         self.assertEqual(supervisor.STALLED, label, why)
 
     def test_the_heal_needs_no_visible_decrease(self):
@@ -3064,7 +2155,6 @@ class StaleClimbEvidenceTest(Sandbox):
         self.assertEqual(30, entry["stage_climbs"])
         self.assertEqual(30, entry["loop_ticks"])
         self.assertEqual(supervisor.LOOPING, label, why)
-        self.assertNotIn(label, supervisor.RELAUNCHABLE)
 
     def test_no_verdict_or_reason_string_rests_on_an_impossible_climb_count(self):
         """The second half of the criterion, and not cosmetic: the contradiction
@@ -3076,72 +2166,51 @@ class StaleClimbEvidenceTest(Sandbox):
         states a climb count at all, so a string scan alone would now pass
         vacuously:
 
-        1. the LABEL: an impossible count must not produce LOOPING. The count
-           still gates the dead-owner branch, so the clamp matters to the verdict
-           even when no number is printed.
+        1. the LABEL: an impossible count must not produce LOOPING, so the clamp
+           matters to the verdict even when no number is printed.
         2. the STRING, kept as a guard rather than as today's evidence: if any
            future reason line does print a climb count, it must not exceed the
-           `continuations` printed beside it.
-
-        The branch is counted, not assumed. An earlier version of this grid set
-        no `pid`, so the dead-owner branch was never visited while the docstring
-        claimed to cover every reason the classifier can produce."""
+           `continuations` printed beside it."""
         now_ts = time.time()
         claim = re.compile(r"climbed on (\d+) (?:consecutive )?polls")
         printed = re.compile(r"(?:now |stands at )(\d+)")
-        # A real dead pid, so the dead-owner branch is entered through the same
-        # liveness probe production uses.
-        proc = spawn_child()
-        self.addCleanup(lambda: proc.poll() is None and proc.kill())
-        proc.terminate()
-        proc.wait(timeout=30)
-
-        dead_owner_cases = 0
         for cont in (0, 1, 2):
             for climbs in (1, 3, 7):
                 for ticks in (0, 1, 3):
                     for stall, aged_by in ((1200, 30000), (99999, 60)):
-                        for owner in (None, proc.pid):
-                            entry = {"stage": "implement", "continuations": cont,
-                                     "loop_ticks": ticks, "stage_climbs": climbs,
-                                     "last_climb": now_ts - 30,
-                                     "stage_since": now_ts - aged_by,
-                                     "stage_since_observed": True}
-                            if owner:
-                                entry["pid"] = owner
-                                entry["spawn_stage"] = "implement"
-                                dead_owner_cases += 1
-                            label, why = supervisor.classify(
-                                row(continuations=cont, updated=stamp(now_ts - 60)),
-                                entry, cfg(stall_seconds=stall), now_ts)
-                            # THE LABEL CLAIM, and it took two wrong drafts to
-                            # state it correctly - worth recording, because both
-                            # drafts were the test lying rather than the code.
-                            # `coherent_climbs` CLAMPS, it does not zero: with
-                            # continuations at 2 and stage_climbs at 7 the
-                            # justifiable reading is 2 climbs, and a climb-based
-                            # LOOPING is then legitimate. What is impossible is a
-                            # climb when the counter stands at ZERO - nothing can
-                            # have climbed to nothing - and that is exactly the
-                            # live case (registry stage_climbs=2 against
-                            # continuations=0, parked as a slow loop).
-                            if cont == 0:
-                                self.assertNotEqual(
-                                    supervisor.LOOPING, label,
-                                    f"LOOPING with continuations at 0 and a "
-                                    f"recorded stage_climbs={climbs}: {why}")
-                            m = claim.search(why)
-                            if not m:
-                                continue
-                            n = printed.search(why)
-                            self.assertIsNotNone(
-                                n, f"a climb claim with no counter beside it: {why}")
-                            self.assertLessEqual(
-                                int(m.group(1)), int(n.group(1)),
-                                f"claimed more climbs than continuations: {why}")
-        self.assertTrue(dead_owner_cases,
-                        "the grid never built a dead-owner case, so the branch that "
-                        "consumes stage_climbs was not covered")
+                        entry = {"stage": "implement", "continuations": cont,
+                                 "loop_ticks": ticks, "stage_climbs": climbs,
+                                 "last_climb": now_ts - 30,
+                                 "stage_since": now_ts - aged_by,
+                                 "stage_since_observed": True}
+                        label, why = supervisor.classify(
+                            row(continuations=cont, updated=stamp(now_ts - 60)),
+                            entry, cfg(stall_seconds=stall), now_ts)
+                        # THE LABEL CLAIM, and it took two wrong drafts to
+                        # state it correctly - worth recording, because both
+                        # drafts were the test lying rather than the code.
+                        # `coherent_climbs` CLAMPS, it does not zero: with
+                        # continuations at 2 and stage_climbs at 7 the
+                        # justifiable reading is 2 climbs, and a climb-based
+                        # LOOPING is then legitimate. What is impossible is a
+                        # climb when the counter stands at ZERO - nothing can
+                        # have climbed to nothing - and that is exactly the
+                        # live case (registry stage_climbs=2 against
+                        # continuations=0, parked as a slow loop).
+                        if cont == 0:
+                            self.assertNotEqual(
+                                supervisor.LOOPING, label,
+                                f"LOOPING with continuations at 0 and a "
+                                f"recorded stage_climbs={climbs}: {why}")
+                        m = claim.search(why)
+                        if not m:
+                            continue
+                        n = printed.search(why)
+                        self.assertIsNotNone(
+                            n, f"a climb claim with no counter beside it: {why}")
+                        self.assertLessEqual(
+                            int(m.group(1)), int(n.group(1)),
+                            f"claimed more climbs than continuations: {why}")
 
     def test_the_liveness_reading_expires(self):
         """`continuations` growth is the Stop hook's nag, so it witnesses that a
@@ -3183,7 +2252,7 @@ class FailSafeInjectionTest(Sandbox):
     where an exception can land inside a poll gets an assertion that the run row
     came out byte-identical."""
 
-    POINTS = ("observe", "caps_exceeded", "record_action", "spawn_argv")
+    POINTS = ("observe", "classify", "park_blocked")
 
     def test_an_error_anywhere_in_the_poll_leaves_the_run_row_identical(self):
         for point in self.POINTS:
@@ -3193,12 +2262,9 @@ class FailSafeInjectionTest(Sandbox):
                 with unittest.mock.patch.object(supervisor, "load_registry",
                                                 return_value=reg), \
                         unittest.mock.patch.object(state, "all_runs",
-                                                   return_value=[row(updated=aged(99999))]), \
-                        unittest.mock.patch.object(state, "task_dir", return_value="active"), \
+                                                   return_value=[looping_row()]), \
                         unittest.mock.patch.object(supervisor, point,
-                                                   side_effect=RuntimeError("boom")), \
-                        unittest.mock.patch.object(supervisor.subprocess, "Popen") as popen:
-                    popen.return_value = unittest.mock.Mock(pid=1)
+                                                   side_effect=RuntimeError("boom")):
                     result = supervisor.poll_once(cfg(), act=True)
                 self.assertEqual(before, self.read_row())
                 self.assertIn("supervisor error", result["events"][0]["why"])
@@ -3212,35 +2278,18 @@ class FailSafeInjectionTest(Sandbox):
                     conn.close()
                 self.notices.clear()
 
-    def test_an_error_reading_the_task_folder_leaves_the_run_row_identical(self):
-        before = self.make_row("task-0001")
-        with unittest.mock.patch.object(supervisor, "load_registry",
-                                        return_value=supervisor.empty_registry()), \
-                unittest.mock.patch.object(state, "all_runs",
-                                           return_value=[row(updated=aged(99999))]), \
-                unittest.mock.patch.object(state, "task_dir",
-                                           side_effect=OSError("unreadable")), \
-                unittest.mock.patch.object(supervisor.subprocess, "Popen") as popen:
-            result = supervisor.poll_once(cfg(), act=True)
-        popen.assert_not_called()
-        self.assertEqual(before, self.read_row())
-        self.assertIn("untouched", result["events"][0]["action"])
-
-    def test_a_park_that_fails_records_no_action_and_leaves_the_row(self):
+    def test_a_park_that_fails_leaves_the_row(self):
         before = self.make_row("task-0001", continuations=30)
         reg = supervisor.empty_registry()
         supervisor.entry_for(reg, "task-0001").update(
             {"stage": "implement", "continuations": 29})
         with unittest.mock.patch.object(state, "set_fields",
-                                        side_effect=OSError("database is locked")), \
-                unittest.mock.patch.object(supervisor.subprocess, "Popen") as popen:
+                                        side_effect=OSError("database is locked")):
             event = supervisor.handle_run(looping_row(), reg, cfg(),
                                           time.time(), act=True)
-        popen.assert_not_called()
         self.assertIn("park failed", event["action"])
         self.assertIn("untouched", event["action"])
         self.assertEqual(before, self.read_row())
-        self.assertEqual([], reg["actions"])
 
     def test_the_push_checkpoint_refusal_is_specific_and_not_a_blanket_false(self):
         # Control for the withheld-checkpoint test above: granted() does answer
@@ -3373,7 +2422,7 @@ class SingletonLockTest(Sandbox):
 
     def test_liveness_comes_from_pid_alive_and_nothing_else(self):
         # "Reuse pid_alive() rather than adding a second liveness probe": the
-        # lock asks that one function, so the DEAD classification and the
+        # lock asks that one function, so the owner check and the
         # singleton can never disagree about whether a process is running.
         supervisor.write_lock(4242, time.time())
         with unittest.mock.patch.object(supervisor, "pid_alive",
@@ -3385,8 +2434,8 @@ class SingletonLockTest(Sandbox):
 
     def test_there_is_exactly_one_liveness_probe_in_the_file(self):
         # One probe, and everybody else asks it. Two probes would be two answers
-        # to "is that process running", and the singleton and the DEAD
-        # classification would eventually disagree about the same pid.
+        # to "is that process running", and the singleton and the owner
+        # check would eventually disagree about the same pid.
         src = (PIPELINE_DIR / "supervisor.py").read_text(encoding="utf-8")
         probe = src[src.index("def pid_alive"):src.index("def empty_registry")]
         outside = src.replace(probe, "")
@@ -3501,8 +2550,8 @@ class SingletonLockTest(Sandbox):
         lock: sometimes zero of them win a round. The dance is real - one takes
         the stale file, another creates a lock in the gap, a third takes THAT
         one and hands it back - and the outcome is that everybody declines. That
-        is the correct direction to fail: two supervisors relaunching work for
-        each other is the harm this lock exists to prevent, while nobody
+        is the correct direction to fail: two supervisors watching the same
+        conveyor is the harm this lock exists to prevent, while nobody
         starting one costs a session with no watcher, and the next session start
         steals the still-stale lock uncontended (pinned by the test above).
 
@@ -3613,7 +2662,7 @@ class SingletonLockTest(Sandbox):
 
 
 class DetachedStartTest(Sandbox):
-    """It has to outlive the session that started it, and its launcher has to
+    """It has to outlive the hook that launched it, and its launcher has to
     fail open. Both are proven by running them, not by reading them."""
 
     def test_the_daemon_survives_the_death_of_the_process_that_spawned_it(self):
@@ -3626,8 +2675,7 @@ class DetachedStartTest(Sandbox):
             "import sys, time",
             f"sys.path.insert(0, {str(PIPELINE_DIR)!r})",
             "import supervisor",
-            f"handle = open({str(self.tmp / 'grandchild.log')!r}, 'w')",
-            f"pid = supervisor.spawn_detached([sys.executable, '-c', {sleeper!r}], handle)",
+            f"pid = supervisor.spawn_detached([sys.executable, '-c', {sleeper!r}])",
             "print(pid, flush=True)",
             "time.sleep(120)",
         ])
@@ -3646,9 +2694,9 @@ class DetachedStartTest(Sandbox):
         parent.kill()
         parent.wait(timeout=30)
         self.assertFalse(supervisor.pid_alive(parent.pid))
-        # The whole point: the watcher is still there after its spawner is gone.
-        # Without that, DEAD is undetectable - the watcher dies with the session
-        # whose death it is supposed to report.
+        # The whole point: the daemon is still there after its spawner is gone.
+        # The spawner is the SessionStart hook, which exits as soon as it has
+        # launched it; the daemon's own end is its owner session (poll_loop).
         time.sleep(1.0)
         self.assertTrue(supervisor.pid_alive(grandchild),
                         "the detached daemon died with the process that spawned it")
@@ -3674,8 +2722,7 @@ class DetachedStartTest(Sandbox):
             "import sys, time",
             f"sys.path.insert(0, {str(PIPELINE_DIR)!r})",
             "import supervisor",
-            f"handle = open({str(self.tmp / 'signalled.log')!r}, 'w')",
-            f"pid = supervisor.spawn_detached([sys.executable, '-c', {sleeper!r}], handle)",
+            f"pid = supervisor.spawn_detached([sys.executable, '-c', {sleeper!r}])",
             "print(pid, flush=True)",
             "time.sleep(120)",
         ])
@@ -3712,7 +2759,7 @@ class DetachedStartTest(Sandbox):
         time.sleep(1.5)
         self.assertTrue(supervisor.pid_alive(grandchild),
                         "the signal that killed the spawner reached the daemon too, so a "
-                        "closed terminal would take the watchdog down with the session")
+                        "closed terminal would take the daemon down with the launching hook")
 
     def detached_kwargs(self, name):
         """spawn_detached's kwargs as they come out on a named platform. The
@@ -3723,7 +2770,7 @@ class DetachedStartTest(Sandbox):
         with unittest.mock.patch.object(supervisor.os, "name", name), \
                 unittest.mock.patch.object(supervisor.subprocess, "Popen") as popen:
             popen.return_value = unittest.mock.Mock(pid=11)
-            self.assertEqual(11, supervisor.spawn_detached(["x"], subprocess.DEVNULL))
+            self.assertEqual(11, supervisor.spawn_detached(["x"]))
         return popen.call_args[1]
 
     def test_the_spawn_is_detached_by_the_platforms_own_mechanism(self):
@@ -3740,6 +2787,8 @@ class DetachedStartTest(Sandbox):
             with self.subTest(platform=name):
                 self.assertIs(False, kwargs["shell"])
                 self.assertEqual(subprocess.DEVNULL, kwargs["stdin"])
+                self.assertEqual(subprocess.DEVNULL, kwargs["stdout"])
+                self.assertEqual(subprocess.DEVNULL, kwargs["stderr"])
                 self.assertIs(True, kwargs["close_fds"])
                 self.assertEqual(str(state.ROOT), kwargs["cwd"])
 
@@ -3941,6 +2990,78 @@ class StopTest(Sandbox):
         self.assertTrue(any("no supervisor is running" in n for n in self.notices))
 
 
+class NewSessionTakeoverTest(Sandbox):
+    """task-0162: a daemon whose session is gone leaves at its next poll, and a new
+    session that starts inside that window must not be left without a daemon."""
+
+    def setUp(self):
+        super().setUp()
+        self.holder = spawn_child()
+        self.addCleanup(self.holder.wait, 30)
+        self.addCleanup(lambda: self.holder.poll() is None and self.holder.kill())
+
+    def ensure(self):
+        with unittest.mock.patch.object(supervisor, "config", return_value=cfg()), \
+                unittest.mock.patch.object(supervisor, "spawn_detached", return_value=4242):
+            return supervisor.ensure_running()
+
+    def test_a_lock_held_by_a_daemon_whose_session_is_dead_is_taken_over(self):
+        gone = spawn_child()
+        gone.kill()
+        gone.wait(timeout=30)
+        supervisor.write_lock(self.holder.pid, time.time(), gone.pid)
+        started, message = self.ensure()
+        self.assertTrue(started, message)
+        self.assertEqual(4242, supervisor.read_lock()["pid"])
+
+    def test_a_lock_held_by_a_daemon_whose_session_is_alive_is_respected(self):
+        supervisor.write_lock(self.holder.pid, time.time(), os.getpid())
+        started, message = self.ensure()
+        self.assertFalse(started)
+        self.assertTrue(message.startswith(supervisor.ALREADY), message)
+        self.assertEqual(self.holder.pid, supervisor.read_lock()["pid"])
+
+    def test_a_lock_held_by_a_daemon_with_no_session_is_respected(self):
+        supervisor.write_lock(self.holder.pid, time.time())
+        started, message = self.ensure()
+        self.assertFalse(started)
+        self.assertTrue(message.startswith(supervisor.ALREADY), message)
+
+    def test_concurrent_new_sessions_never_both_take_over_a_dead_sessions_lock(self):
+        # Safety, not liveness (see the concurrent steal test): at most one launcher
+        # may spawn, or two daemons would watch one conveyor.
+        gone = spawn_child()
+        gone.kill()
+        gone.wait(timeout=30)
+        spawned = []
+        with unittest.mock.patch.object(supervisor, "config", return_value=cfg()), \
+                unittest.mock.patch.object(supervisor, "spawn_detached",
+                                           side_effect=lambda argv: spawned.append(1) or 4242):
+            for attempt in range(10):
+                with self.subTest(attempt=attempt):
+                    spawned.clear()
+                    supervisor.write_lock(self.holder.pid, time.time(), gone.pid)
+                    barrier = threading.Barrier(3)
+
+                    def racer():
+                        barrier.wait()
+                        supervisor.ensure_running()
+
+                    threads = [threading.Thread(target=racer) for _ in range(3)]
+                    for thread in threads:
+                        thread.start()
+                    for thread in threads:
+                        thread.join(30)
+                    self.assertLessEqual(len(spawned), 1,
+                                         "two launchers both took over the same lock")
+        self.assertEqual([], list(self.tmp.glob("*.stale-*")))
+
+    def test_the_lock_session_gone_check_rejects_junk(self):
+        for data in ({}, {"session": "x"}, {"session": 0, "at": 1.0}, {"session": None}):
+            with self.subTest(data=data):
+                self.assertFalse(supervisor.lock_session_gone(data))
+
+
 class DaemonLifecycleTest(Sandbox):
     """The daemon's own singleton behaviour and its idle exit."""
 
@@ -4002,9 +3123,9 @@ class DaemonLifecycleTest(Sandbox):
         real = supervisor.write_lock
         calls = []
 
-        def spy(pid, at):
+        def spy(pid, at, session=0):
             calls.append(pid)
-            return real(pid, at)
+            return real(pid, at, session)
 
         def sleeper(_seconds):
             if len(calls) >= 4:
@@ -4061,11 +3182,122 @@ class DaemonLifecycleTest(Sandbox):
             code, _ = self.run_daemon([], sleeper=sleeper)
             self.assertEqual(0, code)
             self.assertEqual(session.pid, owners[0][0])
-            self.assertTrue(any(f"starting session pid {session.pid}" in n for n in self.notices))
+            self.assertTrue(any(f"owner session pid {session.pid}" in n for n in self.notices))
             supervisor._OWNER_SESSION = None
             code, _ = self.run_daemon(["--once"])
             self.assertEqual(0, code)
             self.assertIsNone(supervisor._OWNER_SESSION)
+
+    def test_the_daemon_exits_and_releases_the_lock_when_its_session_is_gone(self):
+        session = spawn_child()
+        self.addCleanup(session.wait, 30)
+        self.addCleanup(lambda: session.poll() is None and session.kill())
+
+        def sleeper(_seconds):
+            session.kill()
+            session.wait(timeout=30)
+        with unittest.mock.patch.dict(os.environ, {busy.SESSION_PID_ENV: str(session.pid)}):
+            code, poll = self.run_daemon([], conf=cfg(poll_seconds=0), sleeper=sleeper)
+        self.assertEqual(0, code)
+        self.assertEqual(1, poll.call_count, "it must leave on the first poll after the session")
+        self.assertFalse(supervisor.lock_path().exists())
+        self.assertTrue(any(f"pid {session.pid}) has exited" in n for n in self.notices),
+                        self.notices)
+
+    def test_a_daemon_whose_session_is_gone_leaves_a_takeover_launchers_lock_alone(self):
+        # A new session's launcher took the lock over while this daemon was asleep.
+        # The old daemon must exit at its next poll WITHOUT polling and without
+        # releasing the newcomer's lock.
+        session = spawn_child()
+        self.addCleanup(session.wait, 30)
+        self.addCleanup(lambda: session.poll() is None and session.kill())
+        newcomer = spawn_child()
+        self.addCleanup(newcomer.wait, 30)
+        self.addCleanup(lambda: newcomer.poll() is None and newcomer.kill())
+
+        def sleeper(_seconds):
+            session.kill()
+            session.wait(timeout=30)
+            supervisor.write_lock(newcomer.pid, time.time(), os.getpid())
+        with unittest.mock.patch.dict(os.environ, {busy.SESSION_PID_ENV: str(session.pid)}):
+            code, poll = self.run_daemon([], conf=cfg(poll_seconds=0), sleeper=sleeper)
+        self.assertEqual(0, code)
+        self.assertEqual(1, poll.call_count)
+        self.assertEqual(newcomer.pid, supervisor.read_lock()["pid"])
+
+    def test_a_daemon_whose_session_died_before_it_started_never_polls(self):
+        session = spawn_child()
+        session.kill()
+        session.wait(timeout=30)
+        with unittest.mock.patch.dict(os.environ, {busy.SESSION_PID_ENV: str(session.pid)}):
+            code, poll = self.run_daemon([], conf=cfg(poll_seconds=0))
+        self.assertEqual(0, code)
+        poll.assert_not_called()
+        self.assertFalse(supervisor.lock_path().exists())
+
+    def test_a_probe_that_cannot_tell_still_leaves_the_daemon_bounded_by_idle_exit(self):
+        # pid_alive reads "cannot tell" as alive, so the owner never reads gone. With
+        # nothing in flight idle_exit_polls must still end the daemon.
+        with unittest.mock.patch.dict(os.environ, {busy.SESSION_PID_ENV: str(os.getpid())}), \
+                unittest.mock.patch.object(supervisor, "pid_alive", return_value=True):
+            code, poll = self.run_daemon([], conf=cfg(idle_exit_polls=3, poll_seconds=0),
+                                         sleeper=lambda _s: None)
+        self.assertEqual(0, code)
+        self.assertEqual(3, poll.call_count)
+        self.assertFalse(supervisor.lock_path().exists())
+
+    @unittest.skipUnless(os.name == "nt", "the creation-time guard is Windows-only")
+    def test_a_recycled_owner_pid_reads_as_gone_on_windows(self):
+        # The pid is alive, but the process was created long after the daemon recorded
+        # the owner, so it is a stranger that took the number over.
+        stranger = spawn_child()
+        self.addCleanup(stranger.wait, 30)
+        self.addCleanup(lambda: stranger.poll() is None and stranger.kill())
+        supervisor._OWNER_SESSION = (stranger.pid, time.time() - 3600)
+        self.assertEqual(stranger.pid, supervisor.owner_session_gone())
+        supervisor._OWNER_SESSION = (stranger.pid, time.time() + 60)
+        self.assertEqual(0, supervisor.owner_session_gone())
+
+    def test_the_daemon_keeps_polling_while_its_session_is_alive(self):
+        session = spawn_child()
+        self.addCleanup(session.wait, 30)
+        self.addCleanup(lambda: session.poll() is None and session.kill())
+        slept = []
+
+        def sleeper(_seconds):
+            slept.append(1)
+            if len(slept) == 3:
+                raise KeyboardInterrupt
+        with unittest.mock.patch.dict(os.environ, {busy.SESSION_PID_ENV: str(session.pid)}):
+            code, poll = self.run_daemon([], conf=cfg(poll_seconds=0, idle_exit_polls=0),
+                                         sleeper=sleeper)
+        self.assertEqual(0, code)
+        self.assertEqual(3, poll.call_count)
+        self.assertFalse(any("has exited" in n for n in self.notices))
+
+    def test_a_daemon_with_no_session_still_exits_on_idle_polls(self):
+        with unittest.mock.patch.dict(os.environ):
+            os.environ.pop(busy.SESSION_PID_ENV, None)
+            code, poll = self.run_daemon([], conf=cfg(idle_exit_polls=3, poll_seconds=0),
+                                         sleeper=lambda _s: None)
+        self.assertEqual(0, code)
+        self.assertEqual(3, poll.call_count)
+        self.assertFalse(supervisor.lock_path().exists())
+        self.assertFalse(any("has exited" in n for n in self.notices))
+        self.assertTrue(any("nothing in flight for 3" in n for n in self.notices))
+
+    def test_the_lock_carries_the_session_the_daemon_is_bound_to(self):
+        session = spawn_child()
+        self.addCleanup(session.wait, 30)
+        self.addCleanup(lambda: session.poll() is None and session.kill())
+        recorded = []
+
+        def sleeper(_seconds):
+            recorded.append(supervisor.read_lock())
+            raise KeyboardInterrupt
+        with unittest.mock.patch.dict(os.environ, {busy.SESSION_PID_ENV: str(session.pid)}):
+            self.run_daemon([], sleeper=sleeper)
+        self.assertEqual(session.pid, recorded[0]["session"])
 
     def test_a_single_pass_never_touches_the_lock(self):
         for flags in (["--once"], ["--status"]):

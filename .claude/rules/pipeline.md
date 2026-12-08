@@ -160,7 +160,7 @@ passes.
   reasons) and merges are journaled in `.agentry/state/events.db`; `gate_log` in
   `run.db` is retired. Read it with `python "$AGENTRY_ROOT/tools/pipeline/events.py"
   --task T` or `--summary [--since D]`. No gate reads the journal; only
-  `supervisor.progress_at` reads it, and only to veto a relaunch.
+  `supervisor.progress_at` reads it, and only to tell a hung dispatch from a slow one.
 - **Gate failure.** The owning agent fixes and re-runs; after the retry budget
   (`pipeline.json`), the task is parked `blocked` and surfaced to the User.
 - **Self-learning.** At each stage/session end, capture lessons per

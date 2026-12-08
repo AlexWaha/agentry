@@ -695,7 +695,7 @@ class DiffCheckpointTest(unittest.TestCase):
 
 
 class SupervisorTest(unittest.TestCase):
-    """F8 progress evidence and the relaunch prompt (2.10)."""
+    """F8 progress evidence."""
 
     def setUp(self):
         self.tree = tmproot.sandbox(self, "conveyor_progress_").resolve()
@@ -727,25 +727,6 @@ class SupervisorTest(unittest.TestCase):
         self.assertIsNone(at)
         self.assertEqual("", source)
         legacy.assert_not_called()
-
-    def test_the_relaunch_prompt_carries_the_dispatch_line(self):
-        with contract(lines={"task-0001": LINE.format(task="task-0001")}):
-            argv = supervisor.spawn_argv({}, "task-0001", "implement", "owner exited")
-        plain = supervisor.RELAUNCH_PROMPT.format(
-            task="task-0001", stage="implement", why="owner exited")
-        self.assertEqual(f"{plain} {LINE.format(task='task-0001')}", argv[-1])
-
-    def test_a_task_without_a_tree_gets_the_prompt_byte_for_byte(self):
-        with contract(lines={}):
-            argv = supervisor.spawn_argv({}, "task-0001", "implement", "owner exited")
-        self.assertEqual(supervisor.RELAUNCH_PROMPT.format(
-            task="task-0001", stage="implement", why="owner exited"), argv[-1])
-
-    def test_a_failing_line_reader_leaves_the_prompt_unchanged(self):
-        with unittest.mock.patch.object(worktree, "dispatch_line", side_effect=RuntimeError):
-            argv = supervisor.spawn_argv({}, "task-0001", "implement", "owner exited")
-        self.assertEqual(supervisor.RELAUNCH_PROMPT.format(
-            task="task-0001", stage="implement", why="owner exited"), argv[-1])
 
 
 # --- the same behaviour against the REAL worktree.py, a real run store and real trees ---
@@ -927,11 +908,6 @@ class RealReadersTest(RealWorkspaceCase):
         past = time.time() - 60
         os.utime(new, (past, past))
         self.assertEqual("the working tree", supervisor.progress_at(TASK)[1])
-
-    def test_the_relaunch_prompt_carries_the_real_dispatch_line(self):
-        prompt = supervisor.spawn_argv({}, TASK, "implement", "owner exited")[-1]
-        self.assertTrue(prompt.endswith(worktree.dispatch_line(TASK)), prompt)
-        self.assertIn(f"branch feature/{TASK}", prompt)
 
 
 if __name__ == "__main__":

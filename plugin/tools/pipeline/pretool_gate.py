@@ -17,10 +17,6 @@ Wired to Claude Code's `PreToolUse` event (matchers: Bash, Edit|Write|MultiEdit|
   - `git merge` or `git pull` runs while HEAD sits on a protected branch, unless
     the project is in `solo` workflow mode AND the source is an approved task
     branch - see check_trunk_merge();
-  - `git merge`, `git pull`, `git push` or an approve.py invocation runs in a session
-    the supervisor spawned unattended (env AGENTRY_UNATTENDED) - see
-    check_unattended(), which holds at every approvals level and in both
-    workflow modes;
   - a code file is edited while the active task sits in the read-only `review`
     stage (bookkeeping under .claude/, .agentry/ and docs/ is always allowed);
   - a code file is edited while handoff debt exists and no task is mid-stage
@@ -1744,8 +1740,6 @@ HUMAN_NOTICES = {
     "plan": "{task} tried to change code before you approved its plan, so nothing outside "
             ".agentry/ can be written yet. Once the plan is written, read it and approve "
             "or reject it.",
-    "unattended": "An unattended session stopped at {step}, which only you may do. Read the "
-                  "finished work and take that step yourself.",
 }
 
 # The sentence of the first deny of this run, awaiting emit_human(); "" when that
@@ -2706,8 +2700,8 @@ def check_branch_base(command: str, cwd: str, name: str, rest: list, main_branch
 #          LOCAL merge of an approved task branch into the trunk is allowed.
 # Pushing to a protected branch is refused in BOTH modes - that is the one
 # protection the mode must not touch. push_needs_approval is likewise
-# independent of the mode: "I work alone" says nothing about whether an
-# unattended run may write to the remote at four in the morning.
+# independent of the mode: "I work alone" says nothing about whether the
+# remote may be written without a human saying so.
 WORKFLOW_PR = "pr"
 WORKFLOW_SOLO = "solo"
 
@@ -3063,49 +3057,6 @@ def check_trunk_merge(command: str, trunk: str, cwd: str = "") -> int:
         if verdict != 0:
             return verdict
     return allow()
-
-
-# --- Unattended sessions (env: AGENTRY_UNATTENDED) --------------------------
-# supervisor.py's relaunch() starts `claude -p`, which is a new MAIN session:
-# agent_gate.py's profiles bind subagents, so none of them reach it. At
-# approvals level `auto` with workflow.mode `solo` every remaining link is
-# automatic - the spawned session drives the task, advance.py clears the commit
-# checkpoint itself, and check_trunk_merge() below asks only for a task-shaped
-# branch, a run row and that flag - so the trunk gets written by a process
-# nobody is watching. The push stays held by approvals.never_granted() (this
-# project lists it in approvals_never_granted), so nothing leaves the machine,
-# but the User reads the trunk before it moves and that is the point.
-#
-# The spawn therefore marks itself, and these steps are refused for as
-# long as the mark is set, at every approvals level and in every workflow mode.
-# A pull counts as a merge here: `git pull . <branch>` writes the trunk exactly
-# as `git merge <branch>` does, and carries no `merge` token to resolve.
-# The name must stay equal to supervisor.UNATTENDED_ENV (pinned by a test).
-UNATTENDED_ENV = "AGENTRY_UNATTENDED"
-
-
-def check_unattended(command: str) -> int:
-    """Deny the irreversible steps inside a supervisor-spawned session.
-
-    Not merge_invokes-by-substring: `git merge-base --is-ancestor` is the
-    read-only base check every task runs, so the merge question goes through
-    argv resolution exactly as handle_bash() does it."""
-    if not os.environ.get(UNATTENDED_ENV):
-        return allow()
-    step = ("a merge" if merge_invocations(command)
-            else "a pull" if git_invokes(command, "pull")
-            else "a push" if git_invokes(command, "push")
-            else "recording a checkpoint approval" if runs_approve_script(command)
-            else "")
-    if not step:
-        return allow()
-    return deny(
-        f"This session was started UNATTENDED by the supervisor ({UNATTENDED_ENV}=1), so "
-        f"{step} is refused - whatever the approvals level and workflow mode allow, there "
-        f"is no human here to approve it. Finish the stage work, run advance.py, and stop: "
-        f"the User reads the diff and takes this step. See "
-        f".claude/rules/orchestration.md and $AGENTRY_ROOT/tools/pipeline/supervisor.py.",
-        human=human_notice("unattended", step=step))
 
 
 def push_trunk_names() -> set:
@@ -4512,7 +4463,6 @@ def handle_bash(command: str, cwd: str = "", orch: bool = False) -> int:
             return deny(UNPARSEABLE_GIT_MSG)
 
         for check in (
-            check_unattended(command),                 # supervisor-spawned session
             check_branch_creation(command, cwd),      # 4 (naming) + C (base)
             check_destructive_and_repl(command, low),  # A + B + G
             check_bare_nul(command),                    # NUL is a real file

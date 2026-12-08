@@ -51,15 +51,15 @@ behavior, needs a measurement; **info** = good to know, no action.
 
 | Version | Change | Why it matters here | Status |
 |---|---|---|---|
-| 2.1.285 / 2.1.288 | Background Bash/PowerShell commands now stop at their `timeout` (default 30 min, max 2 h), but since 2.1.288 only in unattended sessions (`-p`, SDK, CI) | supervisor-spawned unattended sessions: a long gate or test run in the background will be killed at 30 min | check |
+| 2.1.285 / 2.1.288 | Background Bash/PowerShell commands now stop at their `timeout` (default 30 min, max 2 h), but since 2.1.288 only in unattended sessions (`-p`, SDK, CI) | supervisor-spawned unattended sessions: a long gate or test run in the background will be killed at 30 min (removed in task-0162: the supervisor no longer starts any session) | check |
 | 2.1.288 | Mid-response API timeouts: subagents and `-p` sessions continue from the partial response | fewer lost dispatches; the HUNG/SLOW logic in `supervisor.py` may see fewer stalls | info |
-| 2.1.288 | `CLAUDE_CODE_RETRY_WATCHDOG` unattended sessions give up after three stream timeouts instead of retrying for hours | supervisor relaunch logic should expect that exit | check |
+| 2.1.288 | `CLAUDE_CODE_RETRY_WATCHDOG` unattended sessions give up after three stream timeouts instead of retrying for hours | supervisor relaunch logic should expect that exit (removed in task-0162: the relaunch no longer exists) | check |
 | 2.1.288 | Dangerous `rm` inside `bash -c` / `sh -c` now prompts even in `bypassPermissions` | every agent runs `bypassPermissions`; such a prompt would surface to the User (see lesson `subagent-prompts-reach-the-ceo`) | check |
 | 2.1.287 | Whole-tool `Bash` allow rules and allowing hooks now prompt for shell writes to files the file tools refuse (credential store) | same channel: a prompt in a subagent reaches the User | info |
 | 2.1.285 | Synchronous hooks no longer hang while a background child holds their output open | related to the piped-suite hang family in `quality-standard.md`; that rule is about the test suite, still valid | info |
 | 2.1.285 | Fork subagents run under the parent's permission mode and cannot exit plan mode | relevant if forks are dispatched from plan mode | info |
 | 2.1.285 | In auto mode a subagent's run ends as soon as it hands its report back | fewer wasted turns per dispatch | info |
-| 2.1.285 | `claude -p` with no permission mode on third-party providers or telemetry off starts in auto mode | the supervisor should pass `--permission-mode` explicitly | check |
+| 2.1.285 | `claude -p` with no permission mode on third-party providers or telemetry off starts in auto mode | the supervisor should pass `--permission-mode` explicitly (removed in task-0162: the supervisor no longer launches `claude -p`) | check |
 | 2.1.280 | A finished subagent's report is no longer lost when the launching conversation compacts before it is read | removes one cause of "dispatch returned nothing" | info |
 | 2.1.277 | Subagent results reach the main agent under a header with the result indented | report-format rules in `communication.md` still apply | info |
 | 2.1.277 | SessionStart hook output no longer causes a full prompt-cache miss after `/clear` + resume | `main_thread_rules.py` chunks are cheaper on resume | info |

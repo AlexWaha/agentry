@@ -285,8 +285,9 @@ is global, the enablement is per project.
 
 ## C5 spawned-session proof
 
-Launch shape, the one `supervisor.py` builds (headless, `bypassPermissions` so only
-hooks can restrain, `cwd` = project, explicit `CLAUDE_PROJECT_DIR`). Record of what ran;
+Launch shape, the one `supervisor.py` built (headless, `bypassPermissions` so only
+hooks can restrain, `cwd` = project, explicit `CLAUDE_PROJECT_DIR`; removed in task-0162,
+the supervisor no longer launches any session). Record of what ran;
 not runnable now, because `<scratch>/proj` no longer exists:
 
 ```
@@ -591,7 +592,7 @@ and an upgrade across a real version bump from GitHub.
    do not need the version-bump step, and the C6(a) contingency does not fire. Superseded
    for the live harness by the GitHub route.
 3. **A refresh is live for hook scripts.** Because hooks run straight out of the folder, a
-   `git archive` into it while any session runs (the live one, a supervisor-spawned one)
+   `git archive` into it while any session runs (the live one, a supervisor-spawned one - removed in task-0162, the supervisor no longer spawns sessions)
    swaps the scripts under that session mid-flight; `hooks.json` itself is read at session
    start or `/reload-plugins`. Refresh only with the supervisor stopped and no other session
    open. `tar -x` over the folder also leaves files that were deleted upstream; the refresh

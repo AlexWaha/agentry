@@ -118,16 +118,14 @@ Probe P2 measured where each variable is visible on Claude Code 2.1.299.
 | Main-thread Bash | absent unless exported | absent | present (exported) |
 | Subagent Bash | absent unless exported | absent | present (exported) |
 | `shell=True` child of a Bash call | absent unless exported | absent | present (exported) |
-| Nested `claude -p` (supervisor) | inherited from the parent, possibly stale | absent | replaced by the child's own export |
+| Nested `claude -p` (a session started from inside another one) | inherited from the parent, possibly stale | absent | replaced by the child's own export |
 
 The plugin's `session_start` hook writes `export AGENTRY_ROOT=...` and
 `export CLAUDE_PROJECT_DIR=...` to `$CLAUDE_ENV_FILE`. Claude Code sources that
 file into every later Bash call, which is why prose and commands can say
 `$AGENTRY_ROOT`. Exporting `CLAUDE_PROJECT_DIR` as well matters: in a nested
 `claude -p` the env-file export was the only thing that beat a stale inherited
-value. The supervisor's `spawn_cmd` therefore sets `CLAUDE_PROJECT_DIR`
-explicitly in the child environment instead of inheriting it. Only the plugin's
-own `session_start` hook exports `AGENTRY_ROOT`.
+value. Only the plugin's own `session_start` hook exports `AGENTRY_ROOT`.
 
 Not yet measured: env-file behavior on `resume`, `compact` and `clear`. The
 task-0139 owns those checks (see Open items).
@@ -215,8 +213,8 @@ One visible behavior change: a built-in or foreign agent with no roster file
 (`general-purpose`, `Explore`) used to bypass `agent_gate` and now falls to
 `readonly`. This tightening is decision D3 of the plan.
 
-Chunked rule injection is wired as follows (counted in `hooks.json` on 2026-10-14):
-17 `main_thread_rules.py` chunks plus the `--index` entry at SessionStart, and 13
+Chunked rule injection is wired as follows (counted in `hooks.json` on 2026-12-08):
+18 `main_thread_rules.py` chunks plus the `--index` entry at SessionStart, and 13
 `inject_rules.py` chunks plus the `--index` entry at SubagentStart. A rule that changes size can change a chunk count, and the parity
 tests then fail until `hooks.json` is rewired.
 
