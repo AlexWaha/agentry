@@ -22,9 +22,9 @@ becomes an allow, least of all on a commit, a push or a plan. Every test below t
 says "keeps the deny" pins that for one gate.
 
 N of N: the table in DenySiteAccountingTest is every `deny(` call in pretool_gate.py
-(52) and agent_gate.py (27), classified. Five pretool_gate sites ask the User for
-something (a plan, a commit, a push, a merge's commit approval, a step left to the
-human by an unattended session); the rest are policy denies and say nothing to the User.
+(51) and agent_gate.py (27), classified. Four pretool_gate sites ask the User for
+something (a plan, a commit, a push, a merge's commit approval); the rest are policy
+denies and say nothing to the User.
 agent_gate asks nobody: its denies are role boundaries.
 """
 
@@ -38,6 +38,7 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import unittest
@@ -73,7 +74,7 @@ PRETOOL_DENIES = {
     "binding_deny": 1, "check_bare_nul": 1, "check_branch_base": 1, "check_branch_creation": 2,
     "check_commit_attribution": 1, "check_destructive_and_repl": 4,
     "check_merge_source": 5, "check_nul_redirect": 1, "check_piped_test_suite": 1,
-    "check_push_target": 4, "check_trunk_merge": 2, "check_unattended": 1,
+    "check_push_target": 4, "check_trunk_merge": 2,
     "evaluate": 1, "finish": 1,
     "handle_bash": 3, "handle_edit": 5, "judge_git": 9, "orch_check_bash": 4,
     "orch_check_edit": 1, "placement_deny": 1, "plan_deny": 1, "trunk_freeze_deny": 1,
@@ -83,8 +84,7 @@ PRETOOL_DENIES = {
 # handle_bash, run once per commit / merge / pull / push while worktrees are in play)
 # holds the commit and the push; plan_deny is the one plan site, called from handle_bash
 # and handle_edit.
-PRETOOL_ASKING = {"check_merge_source": 1, "check_unattended": 1, "judge_git": 2,
-                  "plan_deny": 1}
+PRETOOL_ASKING = {"check_merge_source": 1, "judge_git": 2, "plan_deny": 1}
 PLAN_DENY_CALLERS = {"handle_bash": 1, "handle_edit": 1}
 AGENT_DENIES = {"bash_prelude": 6, "check_program": 1, "evaluate": 2, "handle_dev": 7,
                 "handle_docs": 3, "handle_readonly": 1, "handle_web": 1,
@@ -160,19 +160,12 @@ def drive_plan(entry):
         return run_main(module, payload, argv)
 
 
-def drive_unattended(entry):
-    module, argv, extra = entry
-    with unittest.mock.patch.dict(os.environ, {pretool_gate.UNATTENDED_ENV: "1"}):
-        return run_main(module, bash("git push origin feature/task-0001", ".", **extra), argv)
-
-
 # kind -> (driver, a phrase the sentence must carry, a phrase the stderr reason carries)
 ASKING = {
     "commit": (drive_commit, f"{TASK} is ready to commit", f"Commit for {TASK} is not approved"),
     "push": (drive_push, f"{TASK} is ready to push", f"Push for {TASK} is not approved"),
     "merge": (drive_merge, f"{TASK} cannot be merged into main", "condition 3 of 3 failed"),
     "plan": (drive_plan, f"{TASK} tried to change code", "has not approved the plan"),
-    "unattended": (drive_unattended, "stopped at a push", "started UNATTENDED"),
 }
 # Templates that raise KeyError when formatted: a message that cannot be built.
 BROKEN = {kind: "{nothing_fills_this}" for kind in pretool_gate.HUMAN_NOTICES}
@@ -189,7 +182,7 @@ class DenySiteAccountingTest(unittest.TestCase):
                          "a deny() was added or removed in pretool_gate.py: decide whether "
                          "it asks the User for something (then give it human=) and update "
                          "this table")
-        self.assertEqual(52, sum(every.values()))
+        self.assertEqual(51, sum(every.values()))
         self.assertEqual(PRETOOL_ASKING, asking)
         self.assertEqual(PLAN_DENY_CALLERS, via_plan)
 
@@ -392,16 +385,20 @@ class RealProcessTest(unittest.TestCase):
     """The shipped script, as Claude Code starts it: exit code, stderr and stdout."""
 
     def test_pretool_gate_script_denies_on_stderr_and_speaks_on_stdout(self):
-        payload = json.dumps(bash("git push origin feature/task-0001", str(TOOLS_DIR)))
-        env = {**os.environ, pretool_gate.UNATTENDED_ENV: "1"}
-        done = subprocess.run([sys.executable, str(PIPELINE_DIR / "pretool_gate.py")],
-                              input=payload.encode("utf-8"), capture_output=True,
-                              env=env, timeout=120)
+        root = tmproot.sandbox(self, "real_gate_")
+        with task_branch_checked_out({TASK: {}}) as repo:
+            (root / ".agentry" / "state").mkdir(parents=True)
+            shutil.copy(state.DB_PATH, root / ".agentry" / "state" / "run.db")
+            payload = json.dumps(bash('git commit -m "x"', repo.path))
+            env = {**os.environ, "CLAUDE_PROJECT_DIR": str(root)}
+            done = subprocess.run([sys.executable, str(PIPELINE_DIR / "pretool_gate.py")],
+                                  input=payload.encode("utf-8"), capture_output=True,
+                                  env=env, timeout=120)
         self.assertEqual(2, done.returncode, done.stderr)
-        self.assertIn(b"started UNATTENDED", done.stderr)
+        self.assertIn(f"Commit for {TASK} is not approved".encode(), done.stderr)
         doc = json.loads(done.stdout.decode("utf-8"))
         self.assertEqual(["systemMessage"], list(doc))
-        self.assertIn("unattended session", doc["systemMessage"])
+        self.assertIn(f"{TASK} is ready to commit", doc["systemMessage"])
 
     def test_agent_gate_script_is_silent_on_stdout_for_a_role_boundary(self):
         payload = json.dumps(bash("python approve.py --task task-1 --gate commit", "."))

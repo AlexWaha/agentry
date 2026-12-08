@@ -27,7 +27,6 @@ import gate
 import pretool_gate
 import session_start
 import state
-import supervisor
 import tmproot
 
 sys.path.insert(0, str(TOOLS_DIR / "memory"))
@@ -149,14 +148,6 @@ class EnvironmentHandoffTest(unittest.TestCase):
         self.assertIn("Ran 1 test", out, out)
         self.assertEqual(0, proc.returncode, out)
         self.assertEqual(b"# host session env\n", target.read_bytes())
-
-    def test_the_supervisor_names_both_roots_for_a_child_it_starts(self):
-        self.assertEqual({"CLAUDE_PROJECT_DIR": str(state.ROOT),
-                          "AGENTRY_ROOT": state.paths.PLUGIN_ROOT.as_posix()},
-                         supervisor.child_env())
-
-    def test_the_relaunch_prompt_names_the_script_through_the_plugin_root(self):
-        self.assertIn('python "$AGENTRY_ROOT/tools/pipeline/advance.py"', supervisor.RELAUNCH_PROMPT)
 
 
 class GateRecognisesThePluginRootTest(unittest.TestCase):

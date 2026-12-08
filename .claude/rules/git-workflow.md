@@ -37,14 +37,12 @@ against merging unreviewed work, which has nothing to do with working alone, so
 they hold in both modes. The merge follows the commit approval, and the
 approvals LEVEL grants nothing about it: the approved commit does. At
 `assisted` and `auto` the level itself sets `commit_approved`, which is the
-third condition, so it reaches the merge only through that approval. A
-supervisor-spawned unattended session is refused the merge regardless
-(`check_unattended`).
+third condition, so it reaches the merge only through that approval.
 
 Publishing the trunk is the one push `solo` mode allows, since that merge is its
 only writer: `approve.py --trunk-push [--remote NAME]` records the User's chat
 approval and the next push of the trunk consumes it - one push per approval, never
-granted by an approvals level, refused in an unattended session and in `pr` mode.
+granted by an approvals level and refused in `pr` mode.
 The approval names the remote (default `origin`): the trunk sent to another remote
 name or a URL is refused and leaves the approval unspent, and a push that names no
 remote is judged by the remote git would use. The pushed ref must be spelled as a
@@ -52,9 +50,9 @@ branch: `main^0:main` or `HEAD~1:main` from the trunk checkout names no task and
 refused, fail closed - push `main`.
 
 `workflow.push_needs_approval` (default `true`) is independent of the mode.
-Working alone says nothing about whether an unattended run may write to the
-remote, and conflating the two is how something gets published at four in the
-morning.
+Working alone says nothing about whether the remote may be written without a
+human saying so, and conflating the two is how something gets published at four
+in the morning.
 
 **What applies in which mode:** everything in this document applies in both
 modes - branch naming, branch base, the pre-commit gates, commit message rules,

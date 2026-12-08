@@ -246,7 +246,7 @@ def _seed_child() -> int:
 
     if spec.get("supervisor"):
         import supervisor
-        supervisor.save_registry({"tasks": spec["supervisor"], "actions": [], "debt": []})
+        supervisor.save_registry({"tasks": spec["supervisor"], "debt": []})
     dials = spec.get("dials") or {}
     if dials:
         import approvals

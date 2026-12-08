@@ -721,7 +721,7 @@ class DiffCheckpointTest(StopCase):
 
 
 class SupervisorTest(StopCase):
-    """F8 progress evidence and the relaunch prompt."""
+    """F8 progress evidence."""
 
     def setUp(self):
         super().setUp()
@@ -750,25 +750,6 @@ class SupervisorTest(StopCase):
         self.sql("UPDATE runs SET worktree = '' WHERE task = ?", TASK)
         self.touch(self.src / "trunk.txt")
         self.assertEqual("the working tree", supervisor.progress_at(TASK)[1])
-
-    def prompt(self):
-        return supervisor.spawn_argv({}, TASK, "implement", "owner exited")[-1]
-
-    def plain(self):
-        return supervisor.RELAUNCH_PROMPT.format(task=TASK, stage="implement", why="owner exited")
-
-    def test_the_relaunch_prompt_ends_with_the_dispatch_line_for_a_tree_task(self):
-        self.assertEqual(f"{self.plain()} {worktree.dispatch_line(TASK)}", self.prompt())
-
-    def test_the_relaunch_prompt_names_a_missing_tree_and_how_to_repair_it(self):
-        self.git(self.src, "worktree", "remove", "--force", str(self.dir))
-        self.assertTrue(self.prompt().endswith(
-            f"Task worktree: MISSING for {TASK} - run python "
-            f"\"$AGENTRY_ROOT/tools/pipeline/worktree.py\" --repair --task {TASK}; do not edit."))
-
-    def test_the_relaunch_prompt_is_byte_identical_for_a_legacy_task(self):
-        self.sql("UPDATE runs SET worktree = '' WHERE task = ?", TASK)
-        self.assertEqual(self.plain(), self.prompt())
 
 
 class DispatchLineTest(StopCase):

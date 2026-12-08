@@ -113,10 +113,8 @@ to the context-absorption chain from `pipeline.md`.
   commit approved), so the approved commit authorizes it, not the level. At
   `assisted` and `auto` the level itself sets `commit_approved`
   (`approvals.py`, `advance.py`), which is the third of those conditions, so
-  the level reaches the merge only through the commit approval. A
-  supervisor-spawned unattended session is refused the merge regardless
-  (`check_unattended`). Nor does it grant moving a task to `done` or answering
-  planning questions.
+  the level reaches the merge only through the commit approval. Nor does it
+  grant moving a task to `done` or answering planning questions.
 - `PIPELINE_LANE` (environment variable, optional) - the name of an independent
   conveyor. It suffixes all three files above (`run.<lane>.db`, `mode.<lane>`,
   `approvals.<lane>`), so two parallel sessions do not share pipeline state.
@@ -499,11 +497,12 @@ left the budget reading, which claims only that the budget is spent. Separating 
 loop from a slow worker needs progress evidence from outside `continuations`.
 `task-0073` added it (the gate log, the working tree, the task file), but only to
 tell a hung dispatch from a slow one: the supervisor reports that as HUNG and
-never relaunches, parks or signals it (`supervisor.py`, HUNG and SLOW VERSUS
-HUNG, MEASURED). The dispatch record is the busy marker, and it counts past its
-900s timeout while its owner is on record and alive; an expired marker that
-names no owner and shows no progress for `hung_seconds` is STALLED and is
-relaunched, since nobody is known to be on the run.
+never parks or signals it (`supervisor.py`, HUNG and SLOW VERSUS HUNG, MEASURED). The
+dispatch record is the busy marker, and it counts past its 900s timeout while its
+owner is on record and alive; an expired marker that names no owner and shows no
+progress for `hung_seconds` is STALLED and is reported, since nobody is known to
+be on the run. The supervisor never starts a session of its own: it is bound to
+the session that started it and leaves on the first poll after it exits.
 
 **What to do meanwhile:** prefer the nagging. It is noise; the other is a halt,
 and a halt that reports nothing is the only failure mode this pipeline cannot
@@ -650,7 +649,7 @@ Its FIRST line is exactly `Task worktree: <task>`, alone on its line (a path, a
 second value or a mid-line mention is no identity; an agent without it cannot
 write into any tree and reports it, then you re-dispatch). Below it goes the
 guidance line, which `advance.py` (the `started` message), the Stop hook nags,
-the supervisor relaunch prompt and `state._resume_text` print byte-stable:
+and `state._resume_text` print byte-stable:
 
 ```
 Worktree: <abs path> (branch <type>/<task>). Begin every Bash call with cd "<abs path>", give Edit and Write absolute paths under it, and do not touch <repo path>/. Make the first line of the dispatch prompt exactly "Task worktree: <task>" (alone on that line), or the write gate refuses this agent's writes.
@@ -1157,8 +1156,9 @@ pause, resume, abandon, merge and close. Read it with
 
 `gate_log` in `run.db` is retired: nothing writes it, and an old store keeps its
 table and rows untouched (the journal copies them on its first creation). The
-journal is a report. Only `supervisor.progress_at` reads it, and only to veto a
-relaunch (recent gate evidence keeps a run HEALTHY); no gate reads it. A failed
+journal is a report. Only `supervisor.progress_at` reads it, and only to tell a
+slow dispatch from a hung one (recent gate evidence keeps a run HEALTHY); no gate
+reads it. A failed
 write prints `[event-skipped]` to stderr instead of failing the command that
 caused it.
 

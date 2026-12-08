@@ -571,7 +571,7 @@ class JournalNeverFeedsAGateTest(unittest.TestCase):
                 "state.py")
     # (module, enclosing function, read). The only readers of the journal:
     # state._journal_write de-duplicates `merged` and supervisor.progress_at uses
-    # the newest gate row to veto a relaunch. last_event_at is the accessor both
+    # the newest gate row as evidence of progress. last_event_at is the accessor both
     # go through, and the import is the writer's own.
     ALLOWED = frozenset({
         ("state.py", "<module>", "import events"),

@@ -47,7 +47,7 @@ The approval level (`manual`, `assisted`, `auto`) decides which checkpoints clea
 
 Subagent Write and Edit calls, and shell writes to an explicit path, are denied for `pipeline.json`, so an agent cannot edit the list. Shell writes that change directory first, and writes made by an interpreter, are not yet covered. Treat editing that file as something only you do.
 
-At `assisted` and `auto`, the level itself supplies the commit approval. In `solo` mode that means no human decides each merge at those levels. A session launched unattended by the supervisor is refused the merge regardless of level.
+At `assisted` and `auto`, the level itself supplies the commit approval. In `solo` mode that means no human decides each merge at those levels.
 
 ## Orchestrator write limit
 

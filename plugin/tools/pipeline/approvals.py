@@ -45,9 +45,7 @@ What is withheld from every level, whatever the table above says:
 
 Because of these, an overnight run is bounded by the dependency chain:
 independent tasks run all night, a chain of dependent ones advances by exactly
-one, since the next task needs its predecessor in the main branch. In `solo`
-mode an unattended session is refused the local merge (`check_unattended`), so
-the bound is the same.
+one, since the next task needs its predecessor in the main branch.
 
 A per-stage `auto_approve` list in pipeline.json is layered on top and wins for
 every checkpoint EXCEPT the withheld ones - listing `push` there does nothing

@@ -2,16 +2,19 @@
 """External supervisor - a process with its own clock, outside every session.
 
 `stop_gate.py` is a reactive GATE: it runs inside the session's lifecycle, on
-the `Stop` event, and only when the model emits a stop. Three failures are
+the `Stop` event, and only when the model emits a stop. Two failures are
 therefore invisible to it and unfixable inside it - a model stuck in a loop
-never emits a stop, a killed session never emits anything, and a hook has no
-clock between triggers. This script is the other half: it runs as its own
-process, polls `run.db` and the task folders on a wall clock, classifies every
-in-flight run from observed facts, and acts.
+never emits a stop, and a hook has no clock between triggers. This script is
+the other half: it runs as its own process, polls `run.db` and the task folders
+on a wall clock, classifies every in-flight run from observed facts, and
+reports. It acts on exactly one label (LOOPING, parked blocked).
 
-It complements the Stop hook and does not duplicate it. The hook decides what
-the LIVE session does next; the supervisor decides whether a session is still
-there at all.
+It lives and dies with the Claude Code session that started it (see HOW IT IS
+STARTED). It never starts a session of its own: nothing here launches `claude`,
+and the only process it starts is its own daemon. The daemon exits on the first
+poll after its session is gone, so closing the session ends it. Where the
+liveness probe cannot tell (a reused pid on POSIX reads as alive), only
+`idle_exit_polls` ends it.
 
 FAIL-SAFE, WHICH IS THE OPPOSITE OF THE HOOKS
 ---------------------------------------------
@@ -27,68 +30,42 @@ in tools/tests/test_supervisor.py, which pins that by reading this file.
 
 CLASSIFICATION (exactly one label per run, checked in this order)
 -----------------------------------------------------------------
-Five labels. HUNG is the fifth, added in task-0073, and it is the one label that
-is reported and never acted on - see HUNG below.
-LOOPING  two readings, both of `continuations` growing while `stage` does not:
-         reaching the pipeline's own continuation_ceiling (VOLUME), or having
-         climbed within a stage whose supervisor-spawned session has since
-         exited. Two things were REMOVED from that list in task-0067 and must not
-         come back without the evidence the first list lacked: climbing on
-         consecutive polls (FREQUENCY), and climbing within a stage the clock
-         calls stalled. Both fired on ordinary work - see FREQUENCY WAS RETIRED.
-         Parked `blocked` and surfaced. NEVER
-         relaunched: relaunching a looping session amplifies the exact failure
-         this process exists to catch. Enforced three ways and by construction -
-         classify() decides the label before EITHER relaunchable answer, LOOPING
-         is absent from RELAUNCHABLE, and relaunch() refuses any label outside
-         that set before it can spawn.
-DEAD     a session THIS supervisor spawned has exited while its run still sits
-         in the stage it was spawned for, or the session that recorded the
-         dispatch for this stage has exited. Process liveness, not a clock.
-         Exception (task-0101): an exited spawn whose busy marker is still owned
-         by a live session (an engaged dispatch) is not DEAD; it goes to the
-         HUNG check and answers HEALTHY or HUNG, so nothing is relaunched.
-         The second half is the one the registry alone could never see: a
-         session the supervisor did not spawn has no pid in it. The busy marker
-         WAS no help here - `advance.py --busy` recorded the pid of the
-         advance.py process itself, which had already exited by the time the
-         marker was read, so its pid was dead for every healthy run. Since
-         task-0057 it records the SESSION's pid, and classify() reads it through
-         busy.read(task).owner_pid (busy.py probes it with pid_alive, the one
-         liveness probe in this file, and reports OWNER_GONE). An owner that is
-         gone, on the stage the marker names, is DEAD only once the stage has
-         also been frozen for stall_seconds (a grace window: a human may be
-         restarting the session) and nothing has nagged within that time (a
-         recent nag means a new session is on the run, which then goes to the
-         HUNG check instead). Only a session THIS process spawned is DEAD
-         immediately. A reused pid cannot hide a dead owner on Windows: busy.py
-         hands the probe the marker's start time, and a process created after it
-         is not the owner. What it still cannot see: a session started outside
-         Claude Code records no owner pid, and on POSIX a reused pid reads as
-         alive.
-         A spawned session that has exited is SETTLED before anything else is
-         decided (settle_spawn): its exit code is read while it is still
-         readable, and the relaunch counts as successful only if that code was 0
-         AND the session left evidence of work. Anything else is refunded, so a
-         broken remedy cannot spend the budget of a working one. No clock is
-         involved anywhere in that - see the startup measurement above _SPAWNED
-         for why a clock cannot answer this question.
+Four labels. HUNG was added in task-0073, and it and STALLED are reported and
+never acted on.
+LOOPING  `continuations` has reached the pipeline's own continuation_ceiling
+         (VOLUME) at the stage. Two readings were REMOVED from this label in
+         task-0067 and must not come back without the evidence the first list
+         lacked: climbing on consecutive polls (FREQUENCY), and climbing within
+         a stage the clock calls stalled. Both fired on ordinary work - see
+         FREQUENCY WAS RETIRED. Parked `blocked` and surfaced, the one action
+         this process takes. The check comes before every other label, so no
+         loop can be relabelled into something softer.
 HUNG     the run has a dispatch record for its stage, or sits on a frozen stage
          that the Stop hook is still nagging, AND nothing has progressed (no gate
          log row, no changed file in the task's repo, no task file edit) for
-         `hung_seconds`. Reported only: never relaunched, parked or signalled.
+         `hung_seconds`. Reported only: never parked or signalled.
 STALLED  in flight, nothing above applies, the STAGE has not changed for
          `stall_seconds`, and nothing has written `continuations` for that long
          either - a stage frozen with a RECENT nag behind it is a live session,
-         answered HEALTHY with no action.
+         answered HEALTHY with no action. Reported only: nothing is relaunched.
          This is the one label whose clock decides it outright (HUNG has a clock
-         too, hung_seconds, but only reports), which is
-         why it is one of five rather than the whole detector. The clock reads
-         the supervisor's own record of when the stage changed, NOT the run
-         row's `updated` column - see stage_age() for the defect that
-         distinction fixes.
+         too, hung_seconds, but only reports). The clock reads the supervisor's
+         own record of when the stage changed, NOT the run row's `updated`
+         column - see stage_age() for the defect that distinction fixes.
+         A run whose dispatching session has exited (busy.read reports
+         OWNER_GONE, probed through pid_alive) lands here once its stage has been
+         frozen for stall_seconds: a grace window, since a human may be
+         restarting the session. What it cannot see: a session started outside
+         Claude Code records no owner pid, and on POSIX a reused pid reads as
+         alive.
 HEALTHY  anything else, including a run parked on a human by design (a task
          waiting for the User's commit approval is not stalled, it is correct).
+
+A relaunch of STALLED or dead work as a headless `claude -p` session existed
+until task-0162 and is deleted, config keys and caps included. It acted on the
+User's projects with nobody present and outlived the session that started it
+(production incident 2026-12-08: every session closed, tests kept running).
+Do not bring it back, behind a flag or otherwise.
 
 FREQUENCY WAS RETIRED: WHAT `continuations` CAN AND CANNOT SAY
 -------------------------------------------------------------
@@ -113,7 +90,7 @@ frozen `implement` stage, varying only how often a nag lands:
     nag every  120s : LOOPING at poll  60 (t+1.00h) cont=30     park (ceiling)
     nag every  300s : LOOPING at poll 150 (t+2.50h) cont=30     park (ceiling)
     nag every 1140s : LOOPING at poll 570 (t+9.50h) cont=30     park (ceiling)
-    nag every 1199s : STALLED at poll  19 (t+0.32h) cont= 0     relaunch
+    nag every 1199s : STALLED at poll  19 (t+0.32h) cont= 0     report
 
 The first two rows are the reason the reading is gone. A session whose turns take
 a minute was parked `blocked` after three minutes of ordinary work, and a turn
@@ -132,15 +109,13 @@ guess a cause.
 
 WHAT THIS DETECTOR NOW CLAIMS, AND NOTHING MORE
 -----------------------------------------------
-Three facts, none of which is "this session is looping rather than working":
+Two facts, none of which is "this session is looping rather than working":
 
-1. LIVENESS of a session this process spawned itself, from the operating system
-   (DEAD). It knows no other session's pid, and says so rather than guessing.
-2. AGE of the current stage, from its own record of the last observed transition
+1. AGE of the current stage, from its own record of the last observed transition
    (STALLED), plus whether anything wrote `continuations` recently - a heartbeat
-   for a session it did not spawn, which suppresses a relaunch but proves nothing
-   about progress.
-3. The pipeline's own CONTINUATION BUDGET being spent (LOOPING). This says the
+   for a live session, which keeps the stage HEALTHY but proves nothing about
+   progress.
+2. The pipeline's own CONTINUATION BUDGET being spent (LOOPING). This says the
    stage has consumed every continuation the pipeline allows it, which the
    pipeline itself already treats as stuck. It is not a claim about looping, and
    parking there is right whatever the cause - which is exactly why it never
@@ -178,27 +153,25 @@ began, from outside `continuations`? progress_at() reads the gate log, the
 working tree and the task file. Nothing for `hung_seconds` is HUNG; anything
 more recent is HEALTHY, and the reason says what moved and when.
 
-HUNG IS REPORTED AND NOTHING ELSE. It is not in RELAUNCHABLE, handle_run() never
-parks it, and nothing in this file signals an agent (the only os.kill is stop(),
-aimed at this lane's own daemon; pid_alive() only probes with signal 0, which
-delivers nothing). Why the one place this process does less than
-it could: a live owner or dispatch is, by definition, on the tree, so a relaunch
-is a second writer racing the first; parking costs a User intervention to
-surface something the evidence cannot prove is stuck; and killing is the failure
-this label exists to avoid - a watchdog that stops work to report that work had
-stopped. The report lands in the supervisor log and in `--status`. It does NOT
-reach the live session: a session blocked on its own agent emits no stop event,
+HUNG IS REPORTED AND NOTHING ELSE. handle_run() never parks it, and nothing in
+this file signals an agent (the only os.kill is stop(), aimed at this lane's own
+daemon; pid_alive() only probes with signal 0, which delivers nothing). Why the
+one place this process does less than it could: a live owner or dispatch is, by
+definition, on the tree; parking costs a User intervention to surface something
+the evidence cannot prove is stuck; and killing is the failure this label exists
+to avoid - a watchdog that stops work to report that work had stopped. The
+report lands in the supervisor log and in `--status`. It does NOT reach the live
+session: a session blocked on its own agent emits no stop event,
 and no external process can inject a turn into it.
 
 A BEHAVIOUR CHANGE, deliberately: before task-0073 a frozen stage with a
-dispatch record and no nags was STALLED and relaunched after stall_seconds. A
-record only five minutes old on a stage twenty minutes old qualified, so a
-healthy agent got a second session started on its tree. Now such a run, while the
-record is FRESH, or EXPIRED with an owner on record, is HEALTHY while progress is
-recent and HUNG (reported) when it is not, however old the dispatch (the 900s
-marker timeout does not end it). Relaunch stays for the runs where no live
-session is known to be on the tree: DEAD, and STALLED with no record, or with an
-EXPIRED record that names no owner and has shown no progress for hung_seconds.
+dispatch record and no nags was STALLED after stall_seconds, however young the
+record. Now such a run, while the record is FRESH, or EXPIRED with an owner on
+record, is HEALTHY while progress is recent and HUNG (reported) when it is not,
+however old the dispatch (the 900s marker timeout does not end it). STALLED is
+left for the runs where no live session is known to be on the tree: no record,
+or an EXPIRED record that names no owner and has shown no progress for
+hung_seconds.
 
 SLOW VERSUS HUNG, MEASURED
 --------------------------
@@ -239,7 +212,7 @@ it is the obvious next input if the false report rate turns out to matter.
 
 DEBT: REPORTED, NEVER ACTED ON
 ------------------------------
-"Never acted on" means this process never spawns, parks or approves because of a
+"Never acted on" means this process never parks or approves because of a
 debt. It does NOT mean the readers are pure, and two things about them are
 stated here rather than found later: they have side effects (the handoff reader
 drops a handoff scaffold marker once its doc validates, which is the cleanup the
@@ -253,14 +226,11 @@ memory review is unstamped) are read every poll through the Stop hook's own two
 readers and notified when the set CHANGES (outstanding_debt, report_debt), so
 this process and the hook cannot disagree about what is owed. Decision: REPORT
 ONLY. (1) Paying it is context absorption by the NEXT task's assignee, in its own
-words (rules/pipeline.md); a headless session started for it would do it blind,
-and nothing here knows which task that is. (2) relaunch() is bound to a run row
-and to the RELAUNCHABLE labels, and a debt has no run. (3) Where it matters it
-already enforces itself: advance.py refuses a registration and the Stop hook
-refuses to let a session end while it stands. What this process adds is the case
-those two cannot cover, which is no session at all - the daemon outlives
-sessions, so a debt left by a session that ended is otherwise visible to nobody
-until the next one starts.
+words (rules/pipeline.md), and nothing here knows which task that is. (2) The
+only action here is bound to a run row, and a debt has no run. (3) Where it
+matters it already enforces itself: advance.py refuses a registration and the
+Stop hook refuses to let a session end while it stands. What this process adds
+is a notice in the log when the set changes, for a session that has not looked.
 
 THE IDLE ORCHESTRATOR: DETECTED, NOT REMEDIED
 ---------------------------------------------
@@ -269,15 +239,13 @@ starting the next. DETECTED: the Stop hook is nagging (`continuations` written
 within stall_seconds) on a stage frozen for stall_seconds, and for hung_seconds
 nothing has moved - no gate log row, no changed file, no task file edit. That is
 HUNG and is reported. REMEDY IS OUT OF SCOPE, for a reason and not for want of
-time: the only levers an external process has are a headless session, a file read
-at SessionStart, and a notification. A headless session would be a second writer
-on a tree whose session is alive, which is what RELAUNCHABLE exists to prevent. A
-SessionStart file reaches a session only when it starts, and an idle orchestrator
-is mid-session. A notification lands in a log. The one actor that can speak to a
-live idle orchestrator is the Stop hook, and it does so on every stop it
-receives. What stays as it was: an idle orchestrator the hook is NOT nagging, on a
-stage with no dispatch record, is indistinguishable from a dead session, so it is
-STALLED and relaunched exactly as before task-0073. That is accepted.
+time: the only levers an external process has are a file read at SessionStart and
+a notification. A SessionStart file reaches a session only when it starts, and an
+idle orchestrator is mid-session. A notification lands in a log. The one actor
+that can speak to a live idle orchestrator is the Stop hook, and it does so on
+every stop it receives. An idle orchestrator the hook is NOT nagging, on a stage
+with no dispatch record, is indistinguishable from a dead session, so it is
+STALLED and reported.
 
 SURFACING A BLOCKED RUN: THE STOP HOOK OWNS IT, NOT THIS PROCESS
 ----------------------------------------------------------------
@@ -309,9 +277,14 @@ supervisor operates on one lane and never crosses lanes.
 HOW IT IS STARTED, AND THE ONE PLACE THAT FAILS OPEN INSTEAD OF SAFE
 --------------------------------------------------------------------
 The User never starts this by hand. A `SessionStart` hook runs
-`--ensure-running`, which spawns the poll loop DETACHED and as a singleton per
-lane. Detached is not a preference: a watcher that dies with the session cannot
-report that session's death, and DEAD is half of what this process is for.
+`--ensure-running`, which spawns the poll loop as a singleton per lane. It is
+detached from the hook (the hook exits at once) but BOUND TO THE SESSION: the
+daemon records the session's CLAUDE_PID at start (claim_owner_session) and leaves,
+releasing its lock, on the first poll after that session exits. The lock carries
+the session pid too, so a launcher from a new session that finds a lock whose
+session is gone takes it over instead of backing off (lock_session_gone). A
+daemon with no CLAUDE_PID (started by hand) has no session to wait for and leaves
+only on `idle_exit_polls`.
 
 Note the asymmetry, because it is deliberate and a future reader will assume one
 rule covers both. The supervisor's own internals fail SAFE (an error changes no
@@ -347,44 +320,14 @@ import git_state
 import mode
 import state
 
-# The five classifications. Exactly one is assigned per run.
+# The four classifications. Exactly one is assigned per run.
 HEALTHY = "HEALTHY"
 STALLED = "STALLED"
 LOOPING = "LOOPING"
-DEAD = "DEAD"
 HUNG = "HUNG"
-CLASSIFICATIONS = (HEALTHY, STALLED, LOOPING, DEAD, HUNG)
+CLASSIFICATIONS = (HEALTHY, STALLED, LOOPING, HUNG)
 
-# The ONLY labels a relaunch may ever act on. LOOPING and HUNG are absent on
-# purpose and must stay absent: they are the two classifications where another
-# session is the wrong answer (a loop is amplified by a second session, and a
-# hung run has a LIVE session or dispatch on it that a second one would race).
-# relaunch() checks membership here before doing anything, so the guard cannot be
-# bypassed by a caller that forgets it, and it is not a config key because no
-# project setting should be able to turn it off.
-RELAUNCHABLE = frozenset({STALLED, DEAD})
-
-# The mark every spawned session carries, set in its environment by relaunch().
-#
-# WHY A MARK AND NOT A SENTENCE. What relaunch() starts is `claude -p`, which is
-# a new MAIN session, so agent_gate.py's profiles - which bind subagents - never
-# apply to it. With approvals at `auto` and workflow.mode `solo` the rest of the
-# chain closes with no human in it: the spawned session drives the task,
-# advance.py clears the commit checkpoint by itself at that level, and the local
-# trunk write needs only a matching branch name, a run row and that flag. So the
-# trunk could be written overnight by a process the User never watches.
-#
-# The prompt in RELAUNCH_PROMPT asks the session not to do any of it, and a
-# request is not a control: the model is free to read it differently at three in
-# the morning. pretool_gate.py refuses the three irreversible steps outright
-# while this variable is set, which makes the property structural rather than
-# advisory. Keep the name in step with pretool_gate.UNATTENDED_ENV - the two are
-# pinned equal by a test, because a rename on one side alone would silently
-# unmark every spawn.
-UNATTENDED_ENV = "AGENTRY_UNATTENDED"
-
-# Actions the supervisor can take. Both are counted against both caps.
-ACTION_RELAUNCH = "relaunch"
+# The one action the supervisor can take.
 ACTION_PARK = "park_blocked"
 
 # Windows kernel32 constants for pid_alive(). STILL_ACTIVE is the exit code
@@ -461,7 +404,7 @@ DEFAULTS = {
     # legitimately long test run is not mistaken for a dead session.
     "stall_seconds": 1200,
     # A dispatch (or a nagged stage) with no progress evidence for this long is
-    # HUNG: reported, never relaunched or interrupted. 1800 is measured, not
+    # HUNG: reported, never acted on. 1800 is measured, not
     # chosen: see SLOW VERSUS HUNG, MEASURED in the module docstring.
     "hung_seconds": 1800,
     # NO `loop_ticks` KEY, deliberately, and it is gone from pipeline.json too.
@@ -469,9 +412,9 @@ DEFAULTS = {
     # RETIRED). A knob that quietly does nothing is worse than no knob: config()
     # only copies keys present here, so a project that still sets it gets
     # silence, which is why the key was removed from the shipped config rather
-    # than left to be ignored.
-    "max_actions_per_task": 3,
-    "max_actions_per_hour": 6,
+    # than left to be ignored. The same holds for the keys of the deleted relaunch
+    # (spawn_cmd, max_actions_per_task, max_actions_per_hour): an old project's
+    # pipeline.json may still carry them, and they are not read.
     # Consecutive polls with nothing in flight after which the daemon exits and
     # releases its lock, rather than sitting on a machine forever with no work.
     # "Nothing in flight" means every run is done or parked: blocked, paused or
@@ -480,34 +423,7 @@ DEFAULTS = {
     # every poll. The next SessionStart starts it again, so stopping costs
     # nothing. 0 means never exit on idle.
     "idle_exit_polls": 30,
-    # Argv, never a shell string: a shell here would be one string-interpolated
-    # task id away from command injection. Placeholders: {task} {stage} {prompt}
-    #
-    # --permission-mode bypassPermissions is NOT optional, however optional it
-    # looks. A headless session has nobody to answer a permission prompt: it
-    # starts in permissionMode "default" whatever settings.local.json says, its
-    # stdin is DEVNULL and --permission-prompts has no SDK host behind it, so
-    # every tool call is auto-denied and the relaunch does nothing (measured:
-    # tmp/task-0090-relaunch-1.log, 16 permission_denied records, the first on
-    # the session's very first tool call). Granting the mode is safe because the
-    # real guardrails are the hooks, not the prompt dialog - pretool_gate.py
-    # denies commit, push and the approval recorder, its check_unattended()
-    # refuses those three outright while AGENTRY_UNATTENDED is set, and
-    # orchestrator_gate bounds what a main thread may write - exactly as every
-    # subagent in this tree already runs with permissionMode: bypassPermissions.
-    "spawn_cmd": ["claude", "-p", "--permission-mode", "bypassPermissions", "{prompt}"],
 }
-
-RELAUNCH_PROMPT = (
-    "Resume {task}. Its pipeline run sits at stage '{stage}' and the session "
-    "that owned it ended without finishing ({why}). Read "
-    ".agentry/tasks/active/{task}.md, absorb context per rules/pipeline.md, "
-    "finish the stage work, then run: "
-    "python \"$AGENTRY_ROOT/tools/pipeline/advance.py\" --task {task}. Do not commit "
-    "without the User's approval, and do not "
-    "attempt to send work to the remote, merge a branch, or record any "
-    "approval - those are the User's, always."
-)
 
 
 # --- paths (functions, not constants: tests repoint state.STATE_DIR) --------
@@ -518,10 +434,6 @@ def registry_path():
 
 def log_path():
     return state.STATE_DIR / f"supervisor{state.LANE_SUFFIX}.log"
-
-
-def run_log_dir():
-    return state.STATE_DIR / f"supervisor-runs{state.LANE_SUFFIX}"
 
 
 def lock_path():
@@ -579,9 +491,8 @@ def pid_alive(pid: int, since: float | None = None) -> bool:
        a process the caller does not own - measured above, and messily: a
        SystemError, which is not even an OSError subclass, so an `except OSError`
        around the call does not catch it. Code that reads that failure as "no
-       such process" calls a LIVE session dead, and for a supervisor dead means
-       relaunch, so it would start a second writer on a tree that already has
-       one.
+       such process" calls a LIVE session dead, and for the supervisor's owner
+       that ends the daemon while its session is still open.
     2. GUARANTEE. Signal 0 being harmless is a CPython implementation detail
        with no documented promise. Betting on the one special case inside an API
        whose general path terminates processes is a bad bet at any price, and
@@ -596,17 +507,17 @@ def pid_alive(pid: int, since: float | None = None) -> bool:
     until the numbers above were taken, and it reported System and services.exe
     as dead. ERROR_INVALID_PARAMETER means the pid does not exist; anything
     else, ERROR_ACCESS_DENIED included, means we cannot tell, and cannot-tell
-    reports alive. The fail-safe direction is always "do less": a missed
-    relaunch costs one poll interval, a wrong one costs a duplicate session.
+    reports alive. The fail-safe direction is always "do less": a daemon that
+    stays one poll too long costs nothing, one that leaves early drops the
+    watcher from a live session.
 
     A recycled pid reads as alive UNLESS the caller passes `since`, the epoch time
     the pid was recorded as owning something (busy.py passes the marker's start).
     A process CREATED after that moment cannot be the one that recorded it, so on
     Windows (GetProcessTimes) it reads as gone. POSIX has no stdlib creation time,
-    so there a recycled pid still reads as alive; the window is one poll interval
-    and the consequence is a relaunch not happening. For the supervisor's owner
-    gate (_OWNER_SESSION) that window is not bounded: a recycled POSIX pid has no
-    timeout backstop there and can defer relaunch indefinitely."""
+    so there a recycled pid still reads as alive. For the supervisor's owner
+    (_OWNER_SESSION) that means a daemon whose session is gone can outlive it when
+    its pid is reused; only idle_exit_polls ends it then."""
     try:
         pid = int(pid)
     except (TypeError, ValueError):
@@ -639,7 +550,7 @@ def pid_alive(pid: int, since: float | None = None) -> bool:
             finally:
                 k32.CloseHandle(handle)
         except Exception:
-            # Cannot tell -> report alive, which suppresses a relaunch.
+            # Cannot tell -> report alive, the fail-safe answer (see above).
             return True
     # POSIX, where signal 0 is the documented liveness probe rather than an
     # implementation detail. PermissionError is the access case from reason 1
@@ -658,12 +569,12 @@ def pid_alive(pid: int, since: float | None = None) -> bool:
 # --- registry ---------------------------------------------------------------
 
 def empty_registry() -> dict:
-    return {"tasks": {}, "actions": [], "debt": []}
+    return {"tasks": {}, "debt": []}
 
 
 def load_registry() -> dict:
-    """The supervisor's own memory: per-task observations, the pids it spawned,
-    and the action log the caps are counted from. A missing or corrupt file
+    """The supervisor's own memory: per-task observations and the last debt
+    report. A missing or corrupt file
     yields an empty registry - worst case the supervisor forgets and observes
     the loop again, which costs one poll interval."""
     try:
@@ -673,7 +584,6 @@ def load_registry() -> dict:
     if not isinstance(data, dict):
         return empty_registry()
     tasks = data.get("tasks")
-    actions = data.get("actions")
     if isinstance(tasks, dict):
         # Per-ENTRY validation, not just the container: observe() and classify()
         # call .get() on an entry, so a string or a list in there raises and the
@@ -686,7 +596,6 @@ def load_registry() -> dict:
     debt = data.get("debt")
     return {
         "tasks": tasks,
-        "actions": actions if isinstance(actions, list) else [],
         "debt": debt if isinstance(debt, list) else [],
     }
 
@@ -697,7 +606,6 @@ def save_registry(reg: dict) -> bool:
     interrupt a poll, let alone touch pipeline state."""
     try:
         state.STATE_DIR.mkdir(parents=True, exist_ok=True)
-        reg["actions"] = reg.get("actions", [])[-500:]
         registry_path().write_text(json.dumps(reg, indent=2), encoding="utf-8")
         return True
     except Exception:
@@ -789,8 +697,8 @@ def stage_age(run: dict, entry: dict, now_ts: float) -> tuple[float | None, str]
     2. seeded - first sight of this task, so the transition was never observed;
        the row's last write is used as a lower bound. It UNDER-states the age
        (the stage may have been sat at for hours before the last write), which
-       errs towards HEALTHY, which is the fail-safe direction: a missed relaunch
-       costs one poll interval, a wrong one costs a duplicate session.
+       errs towards HEALTHY, which is the fail-safe direction: a missed report
+       costs one poll interval, a wrong one a false alarm.
     3. unknown - no parseable timestamp at all, so no stall can be claimed.
 
     A FUTURE `stage_since` is discarded rather than clamped to zero, and this is
@@ -907,9 +815,10 @@ def observe(entry: dict, run: dict, now_ts: float) -> dict:
     the stage last changed, adjacent or not. It is the CUMULATIVE reading of the
     same evidence, and what it actually witnesses is LIVENESS rather than a loop:
     only a live session makes the Stop hook write `continuations`, so a recent
-    climb is the heartbeat of a session this supervisor never spawned and could
-    otherwise not observe. `last_climb` records WHEN, because a heartbeat from an
-    hour ago says nothing about now. classify()'s stall branch reads both.
+    climb is the heartbeat of a session this supervisor cannot otherwise
+    observe. `last_climb` records WHEN, because a heartbeat from an
+    hour ago says nothing about now. classify() reads `last_climb` only; the count
+    is recorded and, like `loop_ticks`, read by no verdict.
 
     `last_climb` - the poll time of the most recent climb, or absent. Cleared
     wherever the counts are cleared, so it can never outlive them.
@@ -1057,8 +966,8 @@ def progress_at(task: str) -> tuple[float | None, str]:
 
     try:
         # The event journal (events.py) holds the gate runs now. Evidence only: a
-        # forged row can make a run look alive (HEALTHY instead of STALLED, which
-        # vetoes a relaunch) or HUNG-silent (a report), and a missing row changes
+        # forged row can make a run look alive (HEALTHY instead of STALLED)
+        # or HUNG-silent (a report), and a missing row changes
         # nothing. It can never trigger an action.
         newer(parse_updated(state.last_event_at(task, "gate")), "the gate log")
     except Exception:
@@ -1097,7 +1006,7 @@ def progress_at(task: str) -> tuple[float | None, str]:
 # --- classification ---------------------------------------------------------
 
 def classify(run: dict, entry: dict, cfg: dict, now_ts: float) -> tuple[str, str]:
-    """Exactly one of the five labels, plus the fact it was derived from.
+    """Exactly one of the four labels, plus the fact it was derived from.
 
     Call observe() first: this reads the climb counts off the entry rather than
     recomputing them, so the evidence is accumulated in one place."""
@@ -1122,43 +1031,15 @@ def classify(run: dict, entry: dict, cfg: dict, now_ts: float) -> tuple[str, str
     if run.get("awaiting_human"):
         return HEALTHY, f"parked on a human by design (awaiting_human={run['awaiting_human']})"
 
-    # LOOPING is checked BEFORE anything relaunchable, so no loop can ever be
-    # relabelled into something a relaunch would act on. This ordering is the
-    # first of the two guards; relaunch()'s RELAUNCHABLE check is the second.
-    # Both counts come through coherent_climbs(), which is what makes a reason
-    # string below unable to assert a climb count that the `continuations` value
-    # printed next to it cannot support. `_ticks` is deliberately unread: the
-    # adjacency verdict was retired (see FREQUENCY WAS RETIRED), the observation
-    # is still recorded, and unpacking it here keeps the two counts coherent in
-    # one place.
-    _ticks, climbs = coherent_climbs(entry, cont)
+    # LOOPING is checked before every other label, so no loop can ever be
+    # relabelled into something softer.
     if cont >= ceiling:
         return LOOPING, (f"continuations {cont} reached the pipeline's continuation_ceiling "
                          f"({ceiling}) at stage '{stage}'")
 
-    # Every remaining fact is gathered BEFORE any of them is answered, because
-    # the order the answers used to be returned in was itself the defect.
-    #
-    # MEASURED DEFECT THIS SHAPE FIXES (task-0058, fifth round, found in
-    # review). The pid branch used to return DEAD before `stage_climbs` was ever
-    # read, so entry={loop_ticks:1, stage_climbs:5, pid:<dead>,
-    # spawn_stage=='implement'} classified DEAD - which IS in RELAUNCHABLE. That
-    # is the fourth path onto a loop, and it is reached by an ordinary sequence:
-    # the supervisor relaunches a stall, the spawned session loops while
-    # stop_gate.py bumps `continuations`, the session exits, and every later poll
-    # reads DEAD and relaunches again to the per-task cap.
-    #
-    # Two rounds had certified "no fourth path" from the fact that relaunch()
-    # has one call site and one RELAUNCHABLE check. That verified the structure
-    # of the decision and not the ORDER of the classifier feeding it: a loop
-    # relabelled DEAD needs no second call site to be relaunched.
-    #
     # `age` is the clock, and the ONLY clock. It measures time since the stage
     # changed, not since the row was touched - `source` says which of the two
     # ways that was established, so the reason string can never overclaim.
-    pid = int(entry.get("pid") or 0)
-    alive = pid_alive(pid) if pid else False
-    dead = bool(pid) and not alive and stage == entry.get("spawn_stage")
     age, source = stage_age(run, entry, now_ts)
     stall = float(cfg.get("stall_seconds", 1200))
     stalled = age is not None and age >= stall
@@ -1171,7 +1052,6 @@ def classify(run: dict, entry: dict, cfg: dict, now_ts: float) -> tuple[str, str
     # on a stage the run has left) is about something else.
     marker = busy.read(run.get("task") or "")
     on_stage = marker.stage == stage
-    owner_gone = marker.status == busy.OWNER_GONE and on_stage
     # FRESH or EXPIRED. Every record the harness writes expires at 900s, well
     # inside the longest dispatches (task-0073 review, C1), so an EXPIRED record
     # whose owner busy.read() did not find gone is still a dispatch that may be
@@ -1183,68 +1063,6 @@ def classify(run: dict, entry: dict, cfg: dict, now_ts: float) -> tuple[str, str
     dispatched = (marker.status == busy.FRESH and on_stage) or expired
     abandoned = expired and not marker.owner_pid and not driven
 
-    # THE BOUNDARY between a loop and a plain stall, and the third guard on
-    # LOOPING (RELAUNCHABLE and handle_run's park branch are the other two; all
-    # three agree because this one answers with the LABEL rather than with an
-    # action of its own). It sits above BOTH relaunchable answers, so a dead
-    # owner cannot be relabelled into something a relaunch would act on.
-    #
-    # THE CLIMB MUST BE RECENT, not merely present (task-0067, review H1). The
-    # condition was `climbs and dead`, and that is the same nag contamination
-    # FREQUENCY had: the Stop hook nags every turn a task lacks a busy marker, so
-    # nearly every spawned session that dies mid-stage carries at least one
-    # climb, and the branch SHADOWED most of the DEAD relaunch path. Measured
-    # read-only: a dead pid with one nag 1500s old and stage_climbs=1 returned
-    # LOOPING and asserted "a slow loop", while the identical entry with
-    # stage_climbs=0 returned DEAD. A label decided by whether an hour-old nag
-    # happens to be recorded is not a label.
-    #
-    # With `driven` the two cases separate on their own evidence:
-    #   - recent climb: something wrote `continuations` AFTER the session we
-    #     spawned ended, so a session is turning over now. Parking is right and
-    #     a second session onto it would be the amplification this file exists
-    #     to prevent.
-    #   - stale climb: nothing has emitted a Stop for longer than we call a
-    #     stall, so the climb describes a moment that has passed. It falls
-    #     through to DEAD and is relaunched, which is what DEAD is for.
-    # Nothing moving at all is still a plain stall, still relaunchable: this
-    # must not become a switch that turns relaunching off.
-    if climbs and driven and dead:
-        return LOOPING, (f"stage '{stage}' would otherwise be relaunched (its "
-                         f"supervisor-spawned session pid {pid} exited), but continuations "
-                         f"was written {int(climb_age)}s ago and now stands at {cont}: "
-                         f"something is still turning over after the session we spawned "
-                         f"ended, so it is parked rather than relaunched")
-    # A busy marker for THIS stage outranks the spawn registry when it speaks
-    # for a live dispatch (task-0101, M-B). `dead` and `alive` are read from the
-    # pid this process spawned, before the marker was consulted, so an exited
-    # spawn with a live owned marker and recent progress read DEAD (a second
-    # writer on a live tree), and a live spawn that had made no progress could
-    # never read HUNG. Such a run is handed to the HUNG check below, which
-    # answers HEALTHY with the progress source or HUNG, and relaunches nothing.
-    # An abandoned record (expired, no owner, not driven) speaks for nobody, and
-    # a FRESH or EXPIRED record that names no owner cannot overrule an exited
-    # spawn, so neither changes the answer here.
-    engaged = dispatched and not abandoned
-    if alive and not engaged:
-        return HEALTHY, f"supervisor-spawned session pid {pid} is alive"
-    if dead and not (dispatched and marker.owner_pid):
-        return DEAD, (f"supervisor-spawned session pid {pid} exited with the run still at "
-                      f"stage '{stage}' (spawned for that stage)")
-    if owner_gone:
-        # The session that recorded the dispatch is gone (busy.read probed the
-        # owner_pid it carries through pid_alive, the one liveness probe here),
-        # and this supervisor did not spawn it, so this is the case the registry
-        # alone could never see. Unlike a session we spawned, this one may be
-        # replaced by a human restarting or resuming it, so there is a grace
-        # window: the stage must also have been frozen for stall_seconds. And a
-        # RECENT nag means a new session is on the run (only a live session makes
-        # the Stop hook write `continuations`): a relaunch would race it, so it
-        # falls through to the HUNG check below, which still sees an idle one.
-        if stalled and not driven:
-            return DEAD, (f"the session that dispatched work on stage '{stage}' (pid "
-                          f"{marker.owner_pid}, from its busy marker) is gone and the stage "
-                          f"has not changed for {int(age)}s")
     if dispatched or (stalled and driven):
         # HUNG, or proof that a slow run is working. A dispatch is "in flight"
         # from the moment it was recorded; a nagged stage from the moment the
@@ -1273,13 +1091,13 @@ def classify(run: dict, entry: dict, cfg: dict, now_ts: float) -> tuple[str, str
             return HUNG, (f"{what}, and nothing has progressed for {int(quiet)}s (no gate log "
                           f"row, no working tree change, no task file change; hung_seconds="
                           f"{int(hung)}). Reported only: a live session or agent may still be "
-                          f"on it, so it is never relaunched, parked or interrupted")
+                          f"on it, so it is never parked or interrupted")
         if dispatched and quiet < hung:
             return HEALTHY, (f"{what}; " + (
                 f"progress seen {int(now_ts - seen)}s ago in {seen_source}" if seen is not None
                 else f"it is reported HUNG only after {int(hung)}s without progress"))
     if stalled and driven:
-        # A FROZEN STAGE WITH A RECENT NAG IS NEITHER RELAUNCHED NOR PARKED, and
+        # A FROZEN STAGE WITH A RECENT NAG IS NEITHER REPORTED STALLED NOR PARKED, and
         # this is the second half of task-0067. `continuations` belongs to two
         # watchdogs with opposite meanings: stop_gate.py writes it to count how
         # often it has NAGGED about a task, while this process read growth as
@@ -1293,12 +1111,12 @@ def classify(run: dict, entry: dict, cfg: dict, now_ts: float) -> tuple[str, str
         #
         # The honest reading of the shared counter is the narrow one: only a live
         # session makes the Stop hook write it, so a recent climb is a HEARTBEAT
-        # for a session this supervisor never spawned - the liveness it otherwise
-        # cannot observe at all (see DEAD). It says nothing about whether that
-        # session is making progress, so the answer is to do nothing and say why:
-        #   - not STALLED, because a relaunch would put a second session on a
-        #     tree that already has one (the fourth-round regression, and it
-        #     stays fixed: a loop climbing every other poll lands here);
+        # for a session this supervisor cannot otherwise observe. It says nothing
+        # about whether that session is making progress, so the answer is to do
+        # nothing and say why:
+        #   - not STALLED, because a live session is on the tree (the
+        #     fourth-round regression, and it stays fixed: a loop climbing every
+        #     other poll lands here);
         #   - not LOOPING, because parking a live run `blocked` costs a User
         #     intervention and a nag is not proof of a loop.
         #
@@ -1325,8 +1143,8 @@ def classify(run: dict, entry: dict, cfg: dict, now_ts: float) -> tuple[str, str
         return HEALTHY, (f"stage '{stage}' has not changed for {int(age)}s ({source}), but "
                          f"continuations was written {int(climb_age)}s ago and now stands at "
                          f"{cont}: only a live session makes the Stop hook write it, so "
-                         f"something is still driving this run. Not relaunched (that would be "
-                         f"a second session on a live tree) and not parked (a nag is not proof "
+                         f"something is still driving this run. Not reported stalled (a live "
+                         f"session is on the tree) and not parked (a nag is not proof "
                          f"of a loop; the continuation_ceiling at {ceiling} is what parks this, "
                          f"and the Stop hook parks it one nag later)")
     if stalled:
@@ -1366,35 +1184,6 @@ def notify(text: str) -> None:
 
 # --- actions ----------------------------------------------------------------
 
-def caps_exceeded(reg: dict, task: str, cfg: dict, now_ts: float) -> str:
-    """'' when one more action is within both caps, else the reason to STOP.
-
-    Two caps, both hard: per task (lifetime) and global per wall-clock hour
-    (rolling). Exceeding either stops the supervisor and notifies; it does not
-    skip the action and carry on, because a supervisor that keeps polling after
-    hitting its budget is a supervisor nobody looks at."""
-    per_task = int(cfg.get("max_actions_per_task", 3))
-    per_hour = int(cfg.get("max_actions_per_hour", 6))
-
-    done_for_task = int(entry_for(reg, task).get("actions", 0))
-    if done_for_task >= per_task:
-        return (f"per-task action cap reached: {done_for_task}/{per_task} supervisor actions "
-                f"on {task}. Stopping rather than acting again - this task needs a human.")
-
-    recent = [a for a in reg.get("actions", [])
-              if isinstance(a, dict) and (now_ts - float(a.get("at", 0))) < 3600]
-    if len(recent) >= per_hour:
-        return (f"global hourly action cap reached: {len(recent)}/{per_hour} supervisor actions "
-                f"in the last hour. Stopping rather than acting again.")
-    return ""
-
-
-def record_action(reg: dict, task: str, kind: str, now_ts: float) -> None:
-    entry = entry_for(reg, task)
-    entry["actions"] = int(entry.get("actions", 0)) + 1
-    reg.setdefault("actions", []).append({"at": now_ts, "task": task, "kind": kind})
-
-
 def park_blocked(task: str, reason: str) -> bool:
     """Park a run `blocked` so a human sees it. The supervisor's ONLY write to
     run.db, made through state.py (the pipeline's own accessor) and never with
@@ -1416,228 +1205,39 @@ def park_blocked(task: str, reason: str) -> bool:
     return True
 
 
-def child_env() -> dict:
-    """The two roots, handed to a process this one starts rather than inherited.
-
-    An inherited CLAUDE_PROJECT_DIR can be stale: a nested `claude -p` was measured
-    keeping its parent's value in its Bash tool while its hooks saw the right one
-    (docs/technical/plugin-probes-2.1.299.md, P2 (e)). Both names are the ones
-    session_start.py exports, so a spawned session and its scripts agree."""
-    return {state.paths.PROJECT_ENV: str(state.ROOT),
-            state.paths.PLUGIN_ENV: state.paths.PLUGIN_ROOT.as_posix()}
-
-
-def spawn_env(extra: dict | None = None) -> dict:
-    """The inherited environment with the two roots named explicitly (child_env) and
-    `extra` on top. The one place this file copies the process environment."""
-    return {**os.environ, **child_env(), **(extra or {})}
-
-
-def spawn_argv(cfg: dict, task: str, stage: str, why: str) -> list[str]:
-    """The exact argv for a relaunch. A headless `claude -p` run, because an
-    external process cannot inject a turn into a running interactive session -
-    the only lever that reaches a NEW session is starting one."""
-    # A spawned session starts in the project root with no memory of the tree its
-    # task works in; the dispatch line is how it learns not to edit `src/`. The note
-    # is empty for a task without a worktree, so the prompt is then byte-identical.
-    prompt = RELAUNCH_PROMPT.format(task=task, stage=stage, why=why) + state._dispatch_note(task)
-    raw = cfg.get("spawn_cmd") or DEFAULTS["spawn_cmd"]
-    if isinstance(raw, str):
-        raw = [raw]
-    return [str(part).format(task=task, stage=stage, prompt=prompt) for part in raw]
-
-
-# Every session THIS process spawned, by pid, for as long as it is running. The
-# handle is kept for one fact and one only: proc.poll() is the only way to read
-# a child's exit code, and a pid alone cannot give it back once the process has
-# gone. Popped as soon as the code has been read, so the map holds live children
-# plus at most one poll interval of dead ones.
-#
-# A daemon restart empties it, so an exit code can be UNKNOWN. That is handled
-# rather than assumed away: see settle_spawn(), where unknown decides nothing on
-# its own and the work evidence decides instead.
-#
-# MEASURED 2026-09-15 on this host, with relaunch()'s exact spawn shape (Popen,
-# cwd=project root, stdin=DEVNULL, shell=False, stdout to a file,
-# AGENTRY_UNATTENDED=1), argv ["claude", "-p", "Reply with the single word: ok"]:
-# first byte of output at 6.0s, exit code 0 at about 8s, 3 bytes written. So
-# `claude -p` is NOT slow to start and does not buffer for minutes - it is
-# non-streaming, which makes time-to-first-byte equal to time-to-completion for
-# whatever the prompt asks. A spawned session that is quiet is doing work or is
-# dead; the clock cannot tell those apart, which is why nothing here uses one.
-_SPAWNED: dict[int, subprocess.Popen] = {}
-
 # The interactive session that started this daemon, as (CLAUDE_PID, daemon start
 # time), or None. The daemon inherits CLAUDE_PID from whatever launched it - the
-# SessionStart hook, or a Bash tool call in a Claude session - and adopts that
-# session as owner. `--once` never claims one. While that session is alive it is
-# working the run the daemon would relaunch (measured, task-0103: a fresh daemon
-# read a stale in-flight run as STALLED and started a second session on the task
-# the first was resuming), so no relaunch happens until it exits. Only relaunches
-# wait: LOOPING is still parked.
+# SessionStart hook, or a Bash tool call in a Claude session - and is bound to that
+# session: the first poll after it exits ends the daemon (poll_loop). `--once` never
+# claims one, and a daemon started without CLAUDE_PID has no owner, so only the idle
+# exit ends it.
 # The start time goes to pid_alive() so a recycled pid reads as gone on Windows.
 _OWNER_SESSION: tuple[int, float] | None = None
 
 
 def claim_owner_session() -> int:
     """Record the session this daemon was started from. Returns its pid, 0 when
-    unknown (a daemon started by hand has no CLAUDE_PID and never defers)."""
+    unknown (a daemon started by hand has no CLAUDE_PID and no owner)."""
     global _OWNER_SESSION
     pid = busy.session_pid()
     _OWNER_SESSION = (pid, time.time()) if pid else None
     return pid or 0
 
 
-def owner_session_alive() -> int:
-    """The starting session's pid while it is running, else 0. Forgets the owner
-    once it is gone, so the probe stops and relaunch is unchanged from then on."""
-    global _OWNER_SESSION
+def owner_session_gone() -> int:
+    """The starting session's pid once it has exited, else 0 (still running, or no
+    owner on record)."""
     if _OWNER_SESSION is None:
         return 0
     pid, since = _OWNER_SESSION
-    if pid_alive(pid, since):
-        return pid
-    _OWNER_SESSION = None
-    return 0
-
-
-def spawn_exit_code(pid: int):
-    """The exit code of a session we spawned, or None when it cannot be read -
-    still running, never ours, or ours from before a daemon restart."""
-    try:
-        pid = int(pid)
-    except (TypeError, ValueError):
-        return None
-    proc = _SPAWNED.get(pid)
-    if proc is None:
-        return None
-    try:
-        code = proc.poll()
-    except Exception:
-        return None
-    if code is not None:
-        _SPAWNED.pop(pid, None)
-    return code
-
-
-def spawn_did_work(entry: dict, run: dict) -> str:
-    """The evidence that a spawned session did something, or '' for none.
-
-    Two facts, either of which is enough: the run moved out of the stage it was
-    spawned for, or it wrote something to its own log. Both are observed from
-    outside the session, which is the point - the session's own report is not
-    available to this process."""
-    if run.get("stage") and run.get("stage") != entry.get("spawn_stage"):
-        return f"the run left stage '{entry.get('spawn_stage')}'"
-    try:
-        size = Path(str(entry.get("spawn_log"))).stat().st_size
-    except Exception:
-        return ""
-    return f"its log holds {size} bytes" if size > 0 else ""
-
-
-def refund_action(reg: dict, task: str) -> None:
-    """Give back the per-task action a failed relaunch charged. The hourly
-    record is deliberately NOT removed: a mechanism that keeps failing must not
-    be able to retry for free, and the hourly cap is what bounds it."""
-    entry = entry_for(reg, task)
-    try:
-        entry["actions"] = max(0, int(entry.get("actions", 0)) - 1)
-    except (TypeError, ValueError):
-        entry["actions"] = 0
-
-
-def settle_spawn(entry: dict, reg: dict, run: dict) -> str:
-    """Close the book on a spawned session the first poll after it has exited.
-    Returns 'ok', 'failed', or '' when there is nothing to settle.
-
-    A relaunch is SUCCESSFUL only when the session exited 0 AND left evidence of
-    work. Anything else is a FAILED relaunch, logged with its exit code and
-    refunded, because the whole defect this fixes was a broken remedy spending
-    the budget of a working one (task-0079: three relaunches, three logs of 0 or
-    1 byte, no stage movement, all three counted as successes).
-
-    UNKNOWN exit code (a daemon restart lost the handle) decides nothing by
-    itself: with evidence the relaunch stands as successful, which is the old
-    behaviour, and without evidence it is a failure whatever the code was. So
-    losing the handle can never turn a working relaunch into a failed one."""
-    task = run.get("task")
-    pid = int(entry.get("pid") or 0)
-    if not pid or entry.get("spawn_settled") or pid_alive(pid):
-        return ""
-    entry["spawn_settled"] = True
-    code = spawn_exit_code(pid)
-    shown = code if isinstance(code, int) and not isinstance(code, bool) else "unknown"
-    evidence = spawn_did_work(entry, run)
-    if evidence and shown in (0, "unknown"):
-        log(f"spawned session pid {pid} for {task} exited (code {shown}) and did work: "
-            f"{evidence}")
-        return "ok"
-    refund_action(reg, task)
-    detail = evidence or "no stage change and no output"
-    notify(f"relaunch FAILED for {task}: supervisor-spawned session pid {pid} exited with "
-           f"code {shown} and is not a successful relaunch ({detail}). The attempt is "
-           f"refunded against the per-task action cap and stays charged against the hourly "
-           f"one.")
-    return "failed"
-
-
-def relaunch(classification: str, task: str, stage: str, why: str,
-             cfg: dict) -> tuple[bool, list, int, str]:
-    """Spawn a headless session to continue this run.
-
-    Returns (spawned, argv, pid, log path) - pid is 0 when nothing was spawned.
-
-    THE GUARD: a classification outside RELAUNCHABLE returns immediately,
-    before the argv is even built. LOOPING is not in that set, so a looping run
-    cannot be relaunched through this function even if a caller asks for it.
-    The refusal lives here rather than at the call site on purpose - one
-    function can be audited, every future caller cannot.
-
-    THE SPAWN IS MARKED: UNATTENDED_ENV is set in the child's environment, and
-    pretool_gate.py refuses the three irreversible steps for as long as it is
-    set. What this function starts is a new MAIN session, which no agent profile
-    governs, so without the mark the prompt below was the only thing standing
-    between an unwatched session and a written trunk. See UNATTENDED_ENV."""
-    if classification not in RELAUNCHABLE:
-        notify(f"refused to relaunch {task}: classification {classification} is not relaunchable "
-               f"(relaunchable: {', '.join(sorted(RELAUNCHABLE))})")
-        return False, [], 0, ""
-
-    argv = spawn_argv(cfg, task, stage, why)
-    try:
-        run_log_dir().mkdir(parents=True, exist_ok=True)
-        out = run_log_dir() / f"{task}-{int(time.time())}.log"
-    except Exception as exc:
-        notify(f"could not prepare a spawn log for {task}: {exc!r} - nothing was spawned")
-        return False, argv, 0, ""
-
-    try:
-        with out.open("w", encoding="utf-8") as handle:
-            # CREATE_NO_WINDOW: this daemon runs DETACHED, with no console, and
-            # claude is a console program, so without the flag Windows allocates a
-            # new VISIBLE console for it that stays blank for the whole run
-            # (task-0103). Output still goes to the log file above. 0 off Windows.
-            proc = subprocess.Popen(argv, cwd=str(state.ROOT), stdin=subprocess.DEVNULL,
-                                    stdout=handle, stderr=subprocess.STDOUT, shell=False,
-                                    env=spawn_env({UNATTENDED_ENV: "1"}),
-                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    except Exception as exc:
-        notify(f"spawn FAILED for {task} ({classification}): {exc!r}. Command was: {argv}. "
-               f"Pipeline state is untouched.")
-        return False, argv, 0, ""
-
-    _SPAWNED[proc.pid] = proc
-    notify(f"relaunched {task} ({classification}: {why}) as pid {proc.pid}. "
-           f"Command: {argv}. Output: {out}. Not a success yet - settle_spawn() decides "
-           f"that from its exit code and its work once it has exited.")
-    return True, argv, proc.pid, str(out)
+    return 0 if pid_alive(pid, since) else pid
 
 
 # --- the poll ---------------------------------------------------------------
 
 def handle_run(run: dict, reg: dict, cfg: dict, now_ts: float, act: bool) -> dict:
-    """Classify one run and, when acting, take at most one action on it.
+    """Classify one run and, when acting, take at most one action on it: parking a
+    LOOPING run. Every other label is reported and nothing else.
 
     Returns an event dict. Raises nothing the caller has to fear: a failure in
     here is caught in poll_once() per run, so one unclassifiable row cannot
@@ -1645,13 +1245,10 @@ def handle_run(run: dict, reg: dict, cfg: dict, now_ts: float, act: bool) -> dic
     task = run["task"]
     entry = entry_for(reg, task)
     observe(entry, run, now_ts)
-    # Before any verdict: if the session we spawned has exited, read its exit
-    # code while it is still readable and decide whether that relaunch worked.
-    settled = settle_spawn(entry, reg, run)
     label, why = classify(run, entry, cfg, now_ts)
 
     event = {"task": task, "stage": run.get("stage"), "classification": label,
-             "why": why, "action": "", "stop": "", "spawn": settled}
+             "why": why, "action": ""}
 
     # Notify on a CHANGE of label only, so a stalled run does not write a log
     # line every poll for the rest of the night.
@@ -1663,62 +1260,22 @@ def handle_run(run: dict, reg: dict, cfg: dict, now_ts: float, act: bool) -> dic
     if label == HEALTHY:
         return event
 
-    if label == HUNG:
-        # REPORT ONLY, whether or not this pass acts: the notify above is the whole
-        # response. Not in RELAUNCHABLE, not parked, never signalled - see HUNG
-        # in the module docstring for why a hung run is the one place this process
-        # does less than it could.
+    if label != LOOPING:
+        # STALLED and HUNG are REPORT ONLY: the notify above is the whole response.
+        # See HUNG in the module docstring for why a hung run is the one place this
+        # process does less than it could.
         event["action"] = "reported only"
         return event
 
     if not act:
-        event["action"] = f"would {'park blocked' if label == LOOPING else 'relaunch'}"
+        event["action"] = "would park blocked"
         return event
 
-    stop = caps_exceeded(reg, task, cfg, now_ts)
-    if stop:
-        event["stop"] = stop
-        return event
-
-    if label == LOOPING:
-        # Never a relaunch. Park it and let a human look.
-        if park_blocked(task, why):
-            record_action(reg, task, ACTION_PARK, now_ts)
-            event["action"] = ACTION_PARK
-        else:
-            event["action"] = "park failed (pipeline state untouched)"
-        return event
-
-    # STALLED / DEAD. The task file must still sit in active/: a run whose file
-    # has left it is not ours to restart.
-    where = state.task_dir(task)
-    if where != "active":
-        event["action"] = f"skipped (task file is in {where or 'no'} folder, not active/)"
-        return event
-
-    owner_pid = owner_session_alive()
-    if owner_pid:
-        if not entry.get("owner_deferred"):
-            entry["owner_deferred"] = True
-            notify(f"{task} not relaunched: the session that started this daemon "
-                   f"(pid {owner_pid}) is alive and is working it. Relaunch resumes when it exits.")
-        event["action"] = f"skipped (the session that started this daemon, pid {owner_pid}, is alive)"
-        return event
-    entry.pop("owner_deferred", None)
-
-    spawned, argv, pid, spawn_log = relaunch(label, task, str(run.get("stage")), why, cfg)
-    if spawned:
-        record_action(reg, task, ACTION_RELAUNCH, now_ts)
-        entry["pid"] = pid
-        entry["spawn_stage"] = run.get("stage")
-        entry["spawned"] = now_ts
-        entry["spawn_log"] = spawn_log
-        entry.pop("spawn_settled", None)
-        event["action"] = ACTION_RELAUNCH
-        event["argv"] = argv
-        event["pid"] = pid
+    # Never anything else for a loop. Park it and let a human look.
+    if park_blocked(task, why):
+        event["action"] = ACTION_PARK
     else:
-        event["action"] = "relaunch refused or failed (pipeline state untouched)"
+        event["action"] = "park failed (pipeline state untouched)"
     return event
 
 
@@ -1749,14 +1306,13 @@ def poll_once(cfg: dict, act: bool = True) -> dict:
     """One pass over every run in this lane's run.db.
 
     Returns {"events": [...], "stop": "<reason or ''>", "debt": [...],
-    "in_flight": bool}. The `stop` reason is set when a cap is hit or the pass
-    itself failed; main() then stops the supervisor and notifies rather than
+    "in_flight": bool}. The `stop` reason is set when the run store could not be
+    read; poll_loop() then stops the supervisor and notifies rather than
     polling on. `debt` is the outstanding handoff and memory debt, reported and
     never acted on. `in_flight` is true when some run is neither done nor parked
     (blocked, paused or awaiting a human); the idle-exit counter reads it."""
     reg = load_registry()
     events: list[dict] = []
-    stop = ""
     try:
         conn = state.connect()
         try:
@@ -1780,17 +1336,13 @@ def poll_once(cfg: dict, act: bool = True) -> dict:
             event = handle_run(run, reg, cfg, time.time(), act)
         except Exception as exc:
             # Fail SAFE: this run is reported and skipped. No write happened on
-            # this path - park_blocked and relaunch are the only writers and
-            # both are past this point.
+            # this path - park_blocked is the only writer and is past this point.
             event = {"task": run.get("task"), "stage": run.get("stage"),
                      "classification": "", "why": f"supervisor error: {exc!r}",
-                     "action": "none (pipeline state untouched)", "stop": ""}
+                     "action": "none (pipeline state untouched)"}
             notify(f"{run.get('task')}: supervisor error while classifying: {exc!r}. "
                    f"Pipeline state untouched.")
         events.append(event)
-        if event.get("stop"):
-            stop = event["stop"]
-            break
 
     # What the idle counter in poll_loop reads. Counting EVENTS was the defect
     # (task-0064): a run parked blocked or at a checkpoint still yields an event
@@ -1814,7 +1366,7 @@ def poll_once(cfg: dict, act: bool = True) -> dict:
                f"clock cannot persist, so every poll re-seeds it from the run row and a "
                f"stalled run may read HEALTHY indefinitely. Fix the path or the permissions; "
                f"detection is degraded until then.")
-    return {"events": events, "stop": stop, "debt": debt, "in_flight": in_flight}
+    return {"events": events, "stop": "", "debt": debt, "in_flight": in_flight}
 
 
 def prune_registry(reg: dict, runs: list[dict]) -> int:
@@ -1844,7 +1396,7 @@ def print_pass(result: dict) -> None:
 # --- the singleton lock -----------------------------------------------------
 #
 # One supervisor per lane, or every session that starts adds another watcher and
-# within a week several of them are relaunching work for each other. The lock is
+# within a week several of them are watching the same conveyor. The lock is
 # a small JSON file holding the daemon's pid, and the arbitration between two
 # racing launchers is an O_EXCL create of that file - not a "is it there?" check,
 # which both would pass.
@@ -1852,9 +1404,8 @@ def print_pass(result: dict) -> None:
 # Ownership is deliberately NOT a bare pid. A pid is a recycled number: a dead
 # daemon's 9184 can be some unrelated process a day later, and reading that as a
 # live owner would mean no supervisor ever starts again on this machine. Liveness
-# is asked of the operating system through pid_alive(), which is the SAME probe
-# the DEAD classification uses - one liveness answer in this file, not two that
-# can disagree.
+# is asked of the operating system through pid_alive(), the one liveness probe in
+# this file - not two that can disagree.
 
 
 def read_lock() -> dict | None:
@@ -1938,15 +1489,31 @@ def poll_seconds(cfg: dict) -> float:
         return 60.0
 
 
-def write_lock(pid: int | None, now_ts: float) -> bool:
-    """Overwrite the lock with a pid (or None for a claim in progress)."""
+def write_lock(pid: int | None, now_ts: float, session: int = 0) -> bool:
+    """Overwrite the lock with a pid (or None for a claim in progress) and the pid of
+    the session the daemon is bound to (0 when it has none). The session is what lets
+    a new session's launcher see that the daemon holding the lock is already on its
+    way out (lock_session_gone)."""
     try:
         state.STATE_DIR.mkdir(parents=True, exist_ok=True)
         lock_path().write_text(json.dumps(
-            {"pid": pid, "at": now_ts, "lane": state.LANE or "default"}), encoding="utf-8")
+            {"pid": pid, "at": now_ts, "lane": state.LANE or "default", "session": session}),
+            encoding="utf-8")
         return True
     except OSError:
         return False
+
+
+def lock_session_gone(data: dict) -> bool:
+    """Whether the session a daemon's lock names has exited. The heartbeat time is the
+    reuse guard handed to pid_alive: a process that took the pid over started after
+    the last heartbeat, because the session was alive for it."""
+    try:
+        session = int(data.get("session") or 0)
+        at = float(data.get("at") or 0)
+    except (TypeError, ValueError):
+        return False
+    return bool(session) and not pid_alive(session, at or None)
 
 
 def take_stale_lock(expected: dict | None) -> bool:
@@ -2060,16 +1627,16 @@ def daemon_argv() -> list[str]:
     return [sys.executable, str(Path(__file__).resolve())]
 
 
-def spawn_detached(argv: list[str], stdout) -> int:
+def spawn_detached(argv: list[str]) -> int:
     """Start argv so that it OUTLIVES this process, and return its pid.
 
-    The reason this cannot be an ordinary child: a watcher that dies with the
-    session cannot report that session's death, and DEAD is half of what this
-    supervisor is for. A session-bound watcher would only ever catch a hung
-    session, never a killed one."""
-    kwargs = {"stdin": subprocess.DEVNULL, "stdout": stdout, "stderr": subprocess.STDOUT,
-              "cwd": str(state.ROOT), "close_fds": True, "shell": False,
-              "env": spawn_env()}
+    This process is the SessionStart hook, which exits at once; the daemon has to
+    survive that. It does not survive its session: poll_loop() ends it on the first
+    poll after the session that started it is gone. Its output is notify(), which
+    already writes the lane's supervisor.log, so nothing is kept from the streams."""
+    kwargs = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL,
+              "stderr": subprocess.DEVNULL, "cwd": str(state.ROOT), "close_fds": True,
+              "shell": False}
     if os.name == "nt":
         kwargs["creationflags"] = _DETACHED_PROCESS | _CREATE_NEW_PROCESS_GROUP
     else:
@@ -2093,7 +1660,13 @@ def ensure_running() -> tuple[bool, str]:
 
         kind, _pid, why = owner(now_ts, heartbeat_window(cfg))
         if kind == HELD:
-            return False, f"{ALREADY} on lane '{lane}' ({why})"
+            # A daemon whose session is gone leaves at its next poll, up to
+            # poll_seconds from now. This session must not be left without one
+            # because it started inside that window, so the lock is taken over.
+            held = read_lock() or {}
+            if not (lock_session_gone(held) and take_stale_lock(held)):
+                return False, f"{ALREADY} on lane '{lane}' ({why})"
+            kind = FREE
         if kind == CLAIMING:
             return False, f"supervisor not started on lane '{lane}': {why}"
         if not claim_lock(now_ts):
@@ -2102,19 +1675,12 @@ def ensure_running() -> tuple[bool, str]:
 
         argv = daemon_argv()
         try:
-            run_log_dir().mkdir(parents=True, exist_ok=True)
-            handle = (run_log_dir() / f"daemon-{int(now_ts)}.log").open("w", encoding="utf-8")
-        except OSError as exc:
-            release_lock(f"could not open a daemon log: {exc!r}")
-            return False, f"supervisor not started: could not open a daemon log ({exc!r})"
-        try:
-            with handle:
-                child = spawn_detached(argv, handle)
+            child = spawn_detached(argv)
         except Exception as exc:
             release_lock(f"spawn failed: {exc!r}")
             return False, f"supervisor not started: {exc!r}. Command was: {argv}"
 
-        write_lock(child, now_ts)
+        write_lock(child, now_ts, busy.session_pid() or 0)
         return True, f"supervisor started detached on lane '{lane}' (pid {child})"
     except Exception as exc:
         return False, f"supervisor not started: {exc!r}"
@@ -2238,6 +1804,7 @@ def main() -> int:
     # --status) is a look, and a look must never be refused because a daemon
     # happens to be watching the same lane.
     daemon = not (args.once or args.status)
+    owner_pid = claim_owner_session() if daemon else 0
     if daemon:
         kind, held_pid, why = owner(time.time(), heartbeat_window(cfg))
         if kind == HELD and held_pid != os.getpid():
@@ -2251,13 +1818,11 @@ def main() -> int:
         # inside another launcher's CLAIM_GRACE adopts a claim meant for a
         # different process, and two daemons can result. It takes a manual start
         # timed inside a session start; --stop and a restart clears it.
-        write_lock(os.getpid(), time.time())
-    owner_pid = claim_owner_session() if daemon else 0
+        write_lock(os.getpid(), time.time(), owner_pid)
 
     notify(f"supervisor started on lane '{lane}' (pid {os.getpid()}, "
            f"poll {cfg['poll_seconds']}s, stall {cfg['stall_seconds']}s, "
-           f"caps {cfg['max_actions_per_task']}/task and {cfg['max_actions_per_hour']}/hour, "
-           f"acting={act}, starting session pid {owner_pid or 'unknown'})")
+           f"acting={act}, owner session pid {owner_pid or 'unknown'})")
 
     try:
         return poll_loop(cfg, args, act, daemon)
@@ -2267,12 +1832,22 @@ def main() -> int:
 
 
 def poll_loop(cfg: dict, args, act: bool, daemon: bool = False) -> int:
-    """Poll until told otherwise. Exit codes: 0 normal, 2 the pass failed, 3 a
-    cap was reached."""
+    """Poll until told otherwise. Exit codes: 0 normal, 2 the pass failed, 3 the
+    run store could not be read."""
     idle_limit = int(cfg.get("idle_exit_polls", 0) or 0)
     idle_polls = 0
+    owner_pid = _OWNER_SESSION[0] if _OWNER_SESSION else 0
     while True:
         if daemon:
+            # The daemon lives and dies with the session that started it: the first
+            # poll after that session exits is the last one. No owner pid on record
+            # (started by hand, no CLAUDE_PID) means no owner to wait for, and only
+            # the idle exit below ends it.
+            gone = owner_session_gone()
+            if gone:
+                notify(f"the session that started this supervisor (pid {gone}) has exited. "
+                       f"Exiting and releasing the lock.")
+                return 0
             # Before anything else: do we still hold this lane? Checked every
             # poll, not just at startup, so "one supervisor per lane" is a
             # standing property rather than a start-up test. Two cases:
@@ -2282,7 +1857,7 @@ def poll_loop(cfg: dict, args, act: bool, daemon: bool = False) -> int:
             #   - the lock names another LIVE pid: a launcher decided our lock
             #     had gone stale (a long suspend does that) and started a
             #     replacement. The newcomer keeps the lane; we exit rather than
-            #     both of us relaunching the same run.
+            #     both of us watching the same run.
             held = read_lock()
             if held is None:
                 notify("the lock for this lane is gone, so this supervisor is no longer "
@@ -2294,11 +1869,8 @@ def poll_loop(cfg: dict, args, act: bool, daemon: bool = False) -> int:
                        f"Exiting rather than watching one conveyor twice.")
                 return 4
             # And is there still a conveyor to watch? Re-read every poll for
-            # the same reason the lock is: the daemon is DETACHED and outlives
-            # the session that started it, so a mode read once at startup goes
-            # stale the moment the lane is switched to `talk` or `plan`. Until
-            # this was here, a daemon started in `build` kept relaunching build
-            # work for a lane that no longer runs any.
+            # the same reason the lock is: a mode read once at startup goes stale
+            # the moment the lane is switched to `talk` or `plan`.
             if act and not mode.conveyor_runs():
                 notify(f"session mode is now '{mode.read()}' - this lane runs no conveyor, "
                        f"so there is nothing to supervise. Exiting and releasing the lock; "
@@ -2307,7 +1879,7 @@ def poll_loop(cfg: dict, args, act: bool, daemon: bool = False) -> int:
             # The heartbeat, written before each pass: it is what tells the next
             # launcher that the pid in the lock is still this daemon and not
             # whatever recycled that number. See HEARTBEAT_STALE.
-            write_lock(os.getpid(), time.time())
+            write_lock(os.getpid(), time.time(), owner_pid)
         try:
             result = poll_once(cfg, act=act)
         except Exception as exc:

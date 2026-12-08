@@ -16,7 +16,7 @@ Properties, all deliberate:
     on. Measurement must not become a gate: no gate reads this journal. Its only
     readers are the merged dedupe in state.py and supervisor.progress_at(), which
     uses a recent `gate` row as evidence of progress - that can only turn
-    STALLED into HEALTHY (a veto on a relaunch), never cause an action.
+    STALLED into HEALTHY, never cause an action.
   * Stdlib only, and it does NOT import state.py - state.py will import this
     module to write its rows, so the dependency runs one way.
 

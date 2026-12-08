@@ -51,7 +51,7 @@ Values below are what this repository ships, which is a working example, not a r
 | `handoff.baseline` | `""` | Highest task already done when you adopted Agentry. Tasks up to it need no handoff note. Empty means every done task is covered |
 | `memory.baseline` | `""` | The same idea for the memory review |
 | `orchestrator_gate.extra_allow` | `[]` | Extra path globs the orchestrator may write, such as `"CHANGELOG.md"` |
-| `supervisor.enabled` | `true` | A background process that notices stalled or dead sessions and relaunches them. Set `false` to switch it off |
+| `supervisor.enabled` | `true` | A background process that watches the runs of the session that started it, parks a looping run and reports stalled or hung ones in its log. It never starts a session and exits when its session ends. It is bound to the session that started it: a second session open on the same lane has no daemon once the first one exits, until its own next SessionStart. Set `false` to switch it off |
 
 JSON has no comments, so the shipped file carries its explanations in `_comment` keys. Read them before editing the key they sit beside.
 

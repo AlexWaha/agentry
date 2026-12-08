@@ -358,7 +358,7 @@ class LiveResponseTest(SpecCase):
         sb.build_project(cls.root)
         files = ["a/x.py", "a/y.py", "b/z.py"]
         sb.make_codegraph(cls.root, files, [("a/x.py", "b/z.py", 2), ("a/y.py", "b/z.py", 1)])
-        sb.seed(cls.root, {"supervisor": {"task-0106": {"last_label": "DEAD", "seen": 1790000000.0}}})
+        sb.seed(cls.root, {"supervisor": {"task-0106": {"last_label": "STALLED", "seen": 1790000000.0}}})
         cls.server = sb.start_server(cls.root)
         cls.addClassCleanup(cls.server.stop)
 

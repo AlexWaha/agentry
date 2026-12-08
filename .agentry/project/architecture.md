@@ -117,7 +117,7 @@ runs as its own process (a hook or a CLI). There are no packages and no
 | `handoff.py` | Validates, injects and indexes the handoff docs |
 | `diff_checkpoint.py` | Builds the diff preview shown at the commit checkpoint |
 | `mode.py`, `swarm.py`, `busy.py` | Session mode, the swarm dial, the busy marker |
-| `supervisor.py` | Detached daemon: classifies runs healthy, stalled, looping, dead or hung, and relaunches only stalled or dead work |
+| `supervisor.py` | Daemon bound to the session that started it (exits on the first poll after it ends): classifies runs healthy, stalled, looping or hung, parks looping work blocked and only reports the rest; never starts a session |
 
 ### hooks/
 
@@ -188,7 +188,7 @@ flowchart TD
     STOP[stop_gate.py] -->|reads in-flight runs| RUN
     STOP -->|keeps session advancing| ORCH
     SUB[supervisor.py] -->|observes| RUN
-    SUB -->|relaunches stalled work| ORCH
+    SUB -->|parks looping work| RUN
     START[SubagentStart] --> INJ[memory/inject.py + handoff.py --inject]
     INJ -->|reads| MEM[(.agentry/memory/memory.db)]
     INJ -->|context| AG
@@ -245,7 +245,7 @@ folder under `plugin/tools/` without User approval.
 | Path | Contents | Committed |
 |---|---|---|
 | `.agentry/state/run.db` (`run.<lane>.db` per lane) | One row per run (current state only) | No |
-| `.agentry/state/events.db` (one per workspace) | The append-only event journal: transitions, gate runs, approvals, rejections, merges (history; only `supervisor.progress_at` reads it, and only to veto a relaunch; no gate reads it) | No |
+| `.agentry/state/events.db` (one per workspace) | The append-only event journal: transitions, gate runs, approvals, rejections, merges (history; only `supervisor.progress_at` reads it, and only to tell a hung dispatch from a slow one; no gate reads it) | No |
 | `.agentry/memory/memory.db` | `lesson`, `pattern` and `module` rows with an FTS5 index (the dashboard reads it with `mode=ro`) | No |
 | `.agentry/tasks/` | Task files; the folder is the state | Yes |
 | `.agentry/pipeline.json` | Stage machine, gates, repos, lanes, supervisor limits, `worktrees` block | Yes |

@@ -95,7 +95,7 @@ The path is the project's own: the command never names the plugin or where it is
 
 To opt out, replace the `statusLine` the plugin wrote in `.claude/settings.local.json` with your own command. The plugin never overwrites or removes a `statusLine` that is not exactly its own, and with one present it copies nothing. A `statusLine` in `.claude/settings.json` also stops the plugin from wiring, but it does not remove ours from `settings.local.json`, and the local file outranks the shared one, so edit the local file. A line you added by hand earlier with the plugin's absolute path counts as your own: delete it to get the auto-wiring. The project-local line shadows a `statusLine` in your user-level `~/.claude/settings.json` inside this project, by design. A settings file that is not valid JSON is left untouched and reported at session start, in the session notice as well as in the context.
 
-The reminder needs no setup: the plugin registers it on `UserPromptSubmit`. Both read the run stores read-only and take about 30 to 45 ms more than starting Python itself. If something goes wrong the reminder adds nothing and the status line falls back to a degraded line (`Task: run.db unreadable` or `pipeline status unavailable`), never an error. In a supervisor-driven unattended session the reminder stays silent, because nobody is there to answer a card.
+The reminder needs no setup: the plugin registers it on `UserPromptSubmit`. Both read the run stores read-only and take about 30 to 45 ms more than starting Python itself. If something goes wrong the reminder adds nothing and the status line falls back to a degraded line (`Task: run.db unreadable` or `pipeline status unavailable`), never an error.
 
 ## The three dials
 

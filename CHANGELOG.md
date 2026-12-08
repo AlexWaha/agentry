@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-08
+
+### Changed
+
+- The supervisor daemon now lives and dies with the Claude Code session that started it. It
+  records the session's `CLAUDE_PID` at start and exits, releasing its lock, on the first poll
+  after that session is gone. A new session's `--ensure-running` takes over a lock whose session
+  is gone instead of backing off. A daemon started without `CLAUDE_PID` still exits on
+  `idle_exit_polls` (task-0162).
+
+### Removed
+
+- The headless `claude -p` relaunch of stalled or dead work, with everything that only served it:
+  the `spawn_cmd`, `max_actions_per_task` and `max_actions_per_hour` settings (an old
+  `pipeline.json` that still carries them is read without error), the per-task and hourly
+  action caps, the `supervisor-runs` log directory, the DEAD classification (a run whose
+  dispatching session is gone is reported STALLED), and the `AGENTRY_UNATTENDED` mark with its
+  merge, pull, push and approval refusal in the pre-tool gate. STALLED is now report-only like
+  HUNG; LOOPING is still parked blocked (task-0162). Closing every session no longer leaves a
+  process running tests on the project.
+
 ## [0.2.3] - 2026-12-06
 
 ### Fixed
@@ -152,7 +173,8 @@ The LICENSE holder, the plugin author in `plugin.json` and the marketplace owner
 - The dashboard stepper of an abandoned run read "Merged" and "Approved"; it now reads
   "Abandoned" and claims neither (task-0152).
 
-[Unreleased]: https://github.com/AlexWaha/agentry/compare/v0.2.3...HEAD
+[Unreleased]: https://github.com/AlexWaha/agentry/compare/v0.2.4...HEAD
+[0.2.4]: https://github.com/AlexWaha/agentry/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/AlexWaha/agentry/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/AlexWaha/agentry/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/AlexWaha/agentry/compare/v0.2.0...v0.2.1

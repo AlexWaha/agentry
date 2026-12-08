@@ -250,7 +250,7 @@ In `solo` mode the local merge still needs a branch named `<type>/task-NNNN`, a
 run in the store, and an approved commit checkpoint. `workflow.push_needs_approval`
 stays `true` in both modes. Publishing the trunk takes your explicit say-so in
 chat, recorded once with `python "$AGENTRY_ROOT/tools/pipeline/approve.py" --trunk-push`;
-the push consumes the marker. An unattended session is refused it. Full rules:
+the push consumes the marker. Full rules:
 `.claude/rules/git-workflow.md`.
 
 ## Checkpoints you will meet
