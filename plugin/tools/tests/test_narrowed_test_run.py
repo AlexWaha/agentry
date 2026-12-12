@@ -1,5 +1,5 @@
 """agent_gate.is_narrowed(): a dev agent may run a NARROWED suite, never the full
-one - two tests shipped red under the strict split.
+one.
 """
 
 # ruff: noqa: E402  (sys.path is extended before the sibling imports resolve)
@@ -28,7 +28,7 @@ class NarrowedTestRunTest(unittest.TestCase):
     """A dev agent may run a NARROWED suite, never the full one.
 
     Proving a new test actually bites means running it with the production line
-    removed; two tests shipped red under the strict deny. The unfiltered run
+    removed, so a narrowed run must be allowed. The unfiltered run
     stays denied, so the one-full-run-per-cycle budget still belongs to the
     orchestrator."""
 
@@ -96,7 +96,7 @@ class NarrowedTestRunTest(unittest.TestCase):
 
 
 class ShippedSuiteCommandIsDevForbiddenTest(unittest.TestCase):
-    """task-0115: pipeline.json names `python -m unittest discover` in
+    """pipeline.json names `python -m unittest discover` in
     gates.dev_forbidden_commands, so a dev-profile agent (qa-engineer included,
     there is no qa profile) cannot run the unfiltered suite. The config is read
     from a real pipeline.json on disk through state.load_pipeline, not a patched
@@ -143,7 +143,7 @@ class ShippedSuiteCommandIsDevForbiddenTest(unittest.TestCase):
         self.assertIn(self.SUITE, forbidden)
 
     def test_the_shipped_list_denies_the_parallel_runner_and_only_the_runner(self):
-        # task-0157: the gate runs the parallel runner script, which is the whole suite, so a dev
+        # The gate runs the parallel runner script, which is the whole suite, so a dev
         # agent must not run it either. Naming a module does not narrow it (only `python -m
         # unittest <module>` does); a command that merely mentions the script is not a run of it.
         shipped = Path(__file__).resolve().parents[3] / ".agentry" / "pipeline.json"

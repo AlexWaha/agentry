@@ -1,4 +1,4 @@
-"""task-0119 (M5): the per-repo gate commands and the exit gates cannot drift.
+"""The per-repo gate commands and the exit gates cannot drift.
 
 `repos.<key>.stages.implement|review` (read by stack_gate.py) and the build
 pipeline's `exit_gate.cmd` for the same stage (read by advance.py) are two

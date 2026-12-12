@@ -1,12 +1,11 @@
-"""Subagent enforcement (task-0116): paths are judged where they resolve, the live
+"""Subagent enforcement: paths are judged where they resolve, the live
 harness is out of reach of dev and docs agents, readonly and docs Bash is default-deny,
 and a heredoc body is data.
 
-The failure this closes: agent_gate and pretool_gate recognised writes LEXICALLY, so a
-Python one-liner, a script the agent wrote itself, an NTFS stream suffix, a junction or
-a `cd` reached `.agentry/pipeline.json` and `.agentry/state/` (the User's approval
-records) while every check passed. Scope decided by the User (plan
-2026-10-09-task-0116-options.md, D1 a, D3, D4):
+Writes must not be recognised LEXICALLY only: a Python one-liner, a script the agent
+wrote itself, an NTFS stream suffix, a junction or a `cd` must not reach
+`.agentry/pipeline.json` and `.agentry/state/` (the User's approval records) while
+every check passes. Scope:
 
   * readonly and docs: PREVENTED. Default-deny argv0 allowlist (agent_gate.ALLOWED_PROGRAMS)
     plus `--allow-script NAME` on three agents' hook lines.
@@ -246,7 +245,7 @@ class ProtectedPathResolutionTest(unittest.TestCase):
 
 class LiveHarnessTest(unittest.TestCase):
     """The gate code, hook wiring and agent definitions of the project ROOT are not
-    writable by dev or docs agents (option 5); a checkout under src/ is (D4)."""
+    writable by dev or docs agents; a checkout under src/ is."""
 
     def setUp(self):
         self.proj = make_project(self)
@@ -289,10 +288,10 @@ class LiveHarnessTest(unittest.TestCase):
                         self.assertEqual(2, code, err)
                         self.assertIn("live harness", err)
 
-    def test_the_legacy_claude_tools_tree_stays_live_until_task_0039(self):
+    def test_the_legacy_claude_tools_tree_counts_as_the_live_harness(self):
         # The live config still executes <root>/.claude/tools/... (pipeline.json
         # artifact_gate.py, ui_evidence.py, the statusLine script), so a dev or docs
-        # agent must not rewrite it. task-0039 retires those references.
+        # agent must not rewrite it.
         for rel in (".claude/tools/pipeline/x.py", ".claude/tools/hooks/status_line.py"):
             self.assertTrue(pretool_gate.is_live_harness(str(self.proj / rel), self.cwd), rel)
             for profile in ("dev", "docs"):
@@ -361,8 +360,8 @@ class LiveHarnessTest(unittest.TestCase):
 
 class DefaultDenyBashTest(unittest.TestCase):
     """The readonly and docs profiles run read-only utilities, git, codegraph and the
-    harness scripts, nothing else. These are the spellings the task named, plus the
-    programs the old denylist forgot."""
+    harness scripts, nothing else. These are the spellings a denylist would miss,
+    plus the programs it does not name."""
 
     # Each of these can write .agentry/pipeline.json or .agentry/state/* and none is a
     # shell redirect, `sed -i`, `cp` or any other command the lexical checks know.
@@ -621,14 +620,14 @@ class RealHookTest(unittest.TestCase):
 
 
 class DevInterpreterResidualTest(unittest.TestCase):
-    """NOT COVERED (User decision D1 a, 2026-10-09). A dev agent's job is to run code, so
+    """NOT COVERED (a User decision). A dev agent's job is to run code, so
     the dev profile cannot be default-deny: an interpreter one-liner, a script the agent
     wrote, `python -m` and `node -e` all pass the gate with exit 0 and can write
     `.agentry/pipeline.json` or `.agentry/state/*`. The residual is bounded only
-    off-box (server-side branch protection, which the User declined, D2), so a push by a
+    off-box (server-side branch protection, which the User declined), so a push by a
     dev agent is stopped by the commit/push approval gates and the never-granted list,
     not by this profile. These tests PIN that exit 0: if one turns red, the gap was
-    closed or a regression made the gate stricter - update rules/orchestration.md
+    closed or the gate became stricter - update rules/orchestration.md
     "Subagent enforcement" in the same change, or the document lies."""
 
     SPELLINGS = (
@@ -663,7 +662,7 @@ class DevInterpreterResidualTest(unittest.TestCase):
 
 class OrchestratorGateHeredocTest(unittest.TestCase):
     """orch_check_bash scanned the raw command text, so a task file written through a
-    heredoc whose body DESCRIBES a `sed -i` edit was denied as that edit (2026-10-09)."""
+    heredoc whose body DESCRIBES a `sed -i` edit must not be denied as that edit."""
 
     def run_orch(self, command: str) -> int:
         err = io.StringIO()
@@ -701,9 +700,8 @@ class OrchestratorGateHeredocTest(unittest.TestCase):
                 self.assertFalse(pretool_gate.runs_a_shell(command))
 
     def test_a_shell_append_to_a_bookkeeping_file_is_allowed(self):
-        # 2026-10-09: a printf append to a task file under .agentry/tasks/backlog/ was
-        # reported denied. It is allowed (the redirect target is on the allowlist);
-        # the heredoc case above was the real false positive.
+        # A printf append to a task file under .agentry/tasks/backlog/ is allowed
+        # (the redirect target is on the allowlist).
         root = Path(state.ROOT).as_posix()
         for command in (f"printf 'a\\n- sed -i x\\n' >> {root}/.agentry/tasks/backlog/task-0116.md",
                         "printf '%s' note >> .agentry/tasks/backlog/task-0116.md",
@@ -713,8 +711,8 @@ class OrchestratorGateHeredocTest(unittest.TestCase):
 
 
 class UnparseableMessageTest(unittest.TestCase):
-    """task-0118 QA: a heredoc body with an unbalanced apostrophe made the dev gate say
-    "approve.py is orchestrator-only". It is data now, and a command that really cannot
+    """A heredoc body with an unbalanced apostrophe must not make the dev gate say
+    "approve.py is orchestrator-only". It is data, and a command that really cannot
     be tokenised says so."""
 
     def test_the_quoted_heredoc_with_an_apostrophe_is_no_longer_read_as_approve_py(self):

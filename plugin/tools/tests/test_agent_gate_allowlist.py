@@ -1,16 +1,16 @@
-"""SEC-A of task-0120: the subagent gate's allowlist is closed, the gate fails closed, .git
-and the live instruction trees are out of reach, and the zone map survives a broken run.db.
+"""The subagent gate's allowlist is closed, the gate fails closed, .git and the live
+instruction trees are out of reach, and the zone map survives a broken run.db.
 
-  * H1  readonly and docs: every program on READ_ONLY_PROGRAMS runs with an option allowlist
-        (FLAG_SPECS), not a denylist. `sort --compress-program=PROG` and `RIPGREP_CONFIG_PATH=f
-        rg` ran code on the old gate; so did `rg --search-zip`, `date -s`, `file -C`.
-  * H2  the allowlist is the FIRST check, and a crash in any later check refuses the tool for
-        readonly and docs (evaluate() used to turn every exception into an allow).
-  * M3  a subagent cannot write inside any .git directory (a hook there runs as the
-        orchestrator at its next commit); a docs agent cannot write the live workspace's
-        .claude/rules, skills or commands.
-  * M5  a locked or corrupt run.db no longer reads as "the swarm is finished": zones.task_stage
-        returns STAGE_UNREADABLE and the zone gate denies on it.
+  * readonly and docs: every program on READ_ONLY_PROGRAMS runs with an option allowlist
+    (FLAG_SPECS), not a denylist. `sort --compress-program=PROG` and `RIPGREP_CONFIG_PATH=f
+    rg` must be refused, and so must `rg --search-zip`, `date -s`, `file -C`.
+  * the allowlist is the FIRST check, and a crash in any later check refuses the tool for
+    readonly and docs (evaluate() must not turn an exception into an allow).
+  * a subagent cannot write inside any .git directory (a hook there runs as the
+    orchestrator at its next commit); a docs agent cannot write the live workspace's
+    .claude/rules, skills or commands.
+  * a locked or corrupt run.db does not read as "the swarm is finished": zones.task_stage
+    returns STAGE_UNREADABLE and the zone gate denies on it.
   * zones.py --release: removes the frozen map of ONE task, orchestrator only.
 
 Every gate test runs on a sandbox project (state.ROOT patched), so nothing touches the real tree.
@@ -47,7 +47,7 @@ PIPE = "plugin/tools/pipeline"
 
 
 class FlagAllowlistTest(unittest.TestCase):
-    """H1: an option the allowlist does not name is refused, whatever the program."""
+    """An option the allowlist does not name is refused, whatever the program."""
 
     # Each one ran a program or wrote a file, or can be made to, on the denylist gate.
     REFUSED = (
@@ -223,7 +223,7 @@ class FlagAllowlistTest(unittest.TestCase):
 
 
 class FailClosedTest(unittest.TestCase):
-    """H2: a crash in any check refuses the tool for readonly and docs; dev keeps failing open."""
+    """A crash in any check refuses the tool for readonly and docs; dev keeps failing open."""
 
     # name on agent_gate or pretool_gate -> where it lives
     PRE_STEPS = (
@@ -335,7 +335,7 @@ class FailClosedTest(unittest.TestCase):
 
 
 class GitInternalsTest(unittest.TestCase):
-    """M3: no profile writes inside a .git directory."""
+    """No profile writes inside a .git directory."""
 
     GIT_PATHS = (".git/hooks/pre-commit", ".git/config", ".git/info/exclude", "app/.git/hooks/post-commit",
                  "src/.git/hooks/pre-push", ".GIT/hooks/pre-commit", ".git./hooks/pre-commit",
@@ -365,7 +365,7 @@ class GitInternalsTest(unittest.TestCase):
                         self.assertEqual(2, code, err)
 
     def test_the_rule_holds_without_pretool_gates_live_harness_predicate(self):
-        # pretool_gate.is_live_harness covers .git too (SEC-B). This module's own rule must not
+        # pretool_gate.is_live_harness covers .git too. This module's own rule must not
         # depend on that edit surviving, so it is proven with the other predicate disabled.
         with unittest.mock.patch.object(pretool_gate, "is_live_harness", return_value=False):
             for profile in ("dev", "docs"):
@@ -425,7 +425,7 @@ class GitInternalsTest(unittest.TestCase):
 
 
 class LiveInstructionsTest(unittest.TestCase):
-    """M3: a docs agent does not write the live workspace's rules, skills or commands."""
+    """A docs agent does not write the live workspace's rules, skills or commands."""
 
     LIVE = (".claude/rules/testing.md", ".claude/skills/new-task/SKILL.md", ".claude/commands/review.md",
             ".claude/rules", ".CLAUDE/Rules/x.md", "docs/../.claude/rules/x.md", ".claude/skills/a/b/c.md")
@@ -465,7 +465,7 @@ class LiveInstructionsTest(unittest.TestCase):
 
 
 class ZoneStageUnreadableTest(unittest.TestCase):
-    """M5: a run.db that cannot be read is not the same as a finished swarm."""
+    """A run.db that cannot be read is not the same as a finished swarm."""
 
     TASK = "task-0120"
     ZONE_MAP = json.dumps({"task": TASK, "zones": {"Z1": ["app/a.py"]}, "shared": []})
@@ -495,7 +495,7 @@ class ZoneStageUnreadableTest(unittest.TestCase):
                                          payload={})
         return code, err.getvalue()
 
-    def test_a_readable_stage_behaves_as_before(self):
+    def test_a_readable_stage_decides_whether_the_zone_map_is_in_force(self):
         self.make_db("implement")
         self.assertEqual("implement", zones.task_stage(self.TASK))
         self.assertIsNotNone(zones.load())
@@ -530,7 +530,7 @@ class ZoneStageUnreadableTest(unittest.TestCase):
         holder.execute("BEGIN EXCLUSIVE")
         # zones waits 2 s for the lock on every read and this test makes five of them, which
         # is eleven seconds of waiting for an outcome fixed from the first millisecond: the
-        # wait is shortened for the three reads made under the lock (task-0157).
+        # wait is shortened for the three reads made under the lock.
         real_connect = sqlite3.connect
         with unittest.mock.patch.object(
                 zones.sqlite3, "connect",

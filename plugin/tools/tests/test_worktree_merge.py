@@ -1,4 +1,4 @@
-"""epic-0004 / task-0129: freshness before the commit checkpoint, and cleanup after the merge.
+"""Freshness before the commit checkpoint, and cleanup after the merge.
 
 Real advance.py, real git, real worktrees. Two halves:
 
@@ -367,7 +367,7 @@ class StaleAtMergeTest(MergeCase):
         self.assertEqual("done", out["action"], out)
         self.assertEqual("done", state.task_dir(TASK))
 
-    def test_a_distance_that_cannot_be_measured_parks_as_before(self):
+    def test_a_distance_that_cannot_be_measured_parks(self):
         self.work()
         self.trunk_moves()
         self.at("done", commit_approved=1)
@@ -392,7 +392,7 @@ class StaleAtMergeTest(MergeCase):
         self.work()
         self.trunk_moves()
         # The sync merge does not touch the task's files, so the change set the commit
-        # was approved with survives it (task-0134).
+        # was approved with survives it.
         self.at("done", commit_approved=1,
                 approved_tree=pretool_gate.tree_binding(self.tree, snapshot=True))
         self.assertEqual("stale", self.advance()["action"])

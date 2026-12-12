@@ -1,7 +1,6 @@
-"""task-0141: the pure RFC 6455 codec of the dashboard WebSocket (ws.py).
+"""The pure RFC 6455 codec of the dashboard WebSocket (ws.py).
 
 No sockets here: every case feeds bytes to a function and reads bytes back.
-Spec-0002 FR-40, FR-41, FR-42, FR-43, FR-46, FR-47 and NFR-9.
 """
 
 # ruff: noqa: E402  (sys.path is extended before the sibling imports resolve)

@@ -1,4 +1,4 @@
-"""task-0124 QA: paths the dev tests leave open.
+"""Edge cases of the gates that the feature tests leave open.
 
 - the push budget really denies end to end, and every git helper on the push path
   lets the expiry through instead of swallowing it;
@@ -9,7 +9,7 @@
   registration;
 - run rows that predate the frozen columns, several at once;
 - a UNC path never reaches a filesystem stat, and U+2028 / U+2029 do not survive
-  the reason cleaner (both were expected failures until the F2 fix).
+  the reason cleaner.
 """
 
 # ruff: noqa: E402  (sys.path is extended before the sibling imports resolve)
@@ -170,7 +170,7 @@ class RunRowFreezeEndToEndTest(unittest.TestCase):
         self.assertEqual(2, code)
         self.assertIn("did not declare", err)
         self.assertIn("ask the orchestrator", err)
-        self.assertNotIn("BEFORE registering", err)  # the remedy it used to name is unreachable
+        self.assertNotIn("BEFORE registering", err)  # the remedy it must not name is unreachable
 
     def test_the_denial_tells_the_agent_the_edit_changes_nothing(self):
         code, err = self.commit()

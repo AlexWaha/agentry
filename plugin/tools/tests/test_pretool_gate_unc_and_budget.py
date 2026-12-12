@@ -1,5 +1,4 @@
-"""task-0124 security fix round, part F2: the pretool gate, leak guard, exit gate and
-reason cleaner.
+"""The pretool gate, leak guard, exit gate and reason cleaner.
 
 - a UNC path is never statted or opened by the push / commit / merge path, and a
   git command carrying one is refused up front;

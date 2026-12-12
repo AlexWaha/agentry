@@ -1,10 +1,10 @@
-"""task-0060 S3: the swarm zone check in agent_gate (dev profile).
+"""The swarm zone check in agent_gate (dev profile).
 
 While a frozen zone map is in force a dev agent writes only inside the zone its own
 dispatch prompt names, or under tmp/. The zone is read from the agent's OWN transcript
 (`<transcript dir>/<session id>/subagents/agent-<id>.jsonl`), never from the parent
 transcript, which names every agent's zone. With no map, or a map whose task is outside
-implement/test, dev behaves exactly as before. A map that exists but cannot be used, an
+implement/test, dev is judged by its profile alone. A map that exists but cannot be used, an
 agent with no readable zone line, and the git commands that rewrite the tree all deny.
 
 Every fixture is a sandbox: `state.ROOT`, `STATE_DIR`, `DB_PATH` and `PIPELINE_PATH` are
@@ -370,7 +370,7 @@ class MissingIdentityTest(ZoneGateCase):
 
 
 class NoZonesInPlayTest(ZoneGateCase):
-    def test_no_zones_file_leaves_dev_exactly_as_before(self):
+    def test_no_zones_file_leaves_dev_unrestricted(self):
         zones.zones_path().unlink()
         for payload in (self.payload(), self.payload(agent_id=None), {}):
             with self.subTest(payload=sorted(payload)):

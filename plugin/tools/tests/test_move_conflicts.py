@@ -1,4 +1,4 @@
-"""task-0120 SEC-C (M4): a move that crashed between the exclusive create and the
+"""A move that crashed between the exclusive create and the
 unlink leaves two copies; a retry finishes it when they match and the Stop hook
 names it when they do not."""
 

@@ -1,4 +1,4 @@
-"""One git-abbreviation helper and one shared Bash prelude (task-0125).
+"""One git-abbreviation helper and one shared Bash prelude.
 
 Both gates abbreviate git long options the same way, so the rule lives in
 pretool_gate and agent_gate binds it. The Bash refusals every profile shares

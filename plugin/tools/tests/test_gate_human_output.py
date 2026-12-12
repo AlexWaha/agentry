@@ -1,14 +1,14 @@
-"""task-0114 (FR-50): what the PreToolUse gates and advance.py say to the HUMAN.
+"""What the PreToolUse gates and advance.py say to the HUMAN.
 
-task-0024 gave the Stop hook a `systemMessage` for the person and left two groups
-without one, because their output channel is not a Stop-hook document: the
+The Stop hook has a `systemMessage` for the person; two groups have none,
+because their output channel is not a Stop-hook document: the
 PreToolUse denies (a stderr reason the model reads) and the `advance.py` refusals
 (a Bash tool result the model reads).
 
-Measured on claude.exe 2.1.295 with real `claude -p` runs and a throwaway hook:
+On claude.exe 2.1.295 (real `claude -p` runs with a throwaway hook):
 
 - PreToolUse, exit code 2 + stderr + stdout `{"systemMessage": ...}`: the tool call
-  is blocked on the stderr reason exactly as before, and the person gets a
+  is blocked on the stderr reason, and the person gets a
   "PreToolUse:Bash says: <message>" notice. Exit code 2 and stderr are untouched,
   so no existing deny changes its contract.
 - PostToolUse(Bash): the payload carries `tool_response.stdout` as a string, and a
@@ -16,7 +16,7 @@ Measured on claude.exe 2.1.295 with real `claude -p` runs and a throwaway hook:
 - A subagent's stream showed the PreToolUse hook output but no notice; the notice
   is confirmed for the main thread only.
 
-Supervisor decision, binding, overriding the task's NFR-4 criterion: if building the
+If building the
 human message raises, DROP THE MESSAGE AND KEEP THE DENY. A formatting error never
 becomes an allow, least of all on a commit, a push or a plan. Every test below that
 says "keeps the deny" pins that for one gate.

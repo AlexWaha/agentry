@@ -1,4 +1,4 @@
-"""Grouped and parenthesis-glued git against the commit and push gates (task-0109).
+"""Grouped and parenthesis-glued git against the commit and push gates.
 
 `git_invocations` is the one place every git gate asks "which subcommand runs?"
 (commit approval, push approval, protected-branch push deny, the dev / readonly /
@@ -8,7 +8,7 @@ existed at all. A trailing `)` stayed glued to the last word, so
 `(cd d && git push origin main)` resolved the target `main)`, which is no
 protected branch. The same glue hid `--waive)` from `agent_gate.runs_waive`.
 
-These tests pin the repair once per spelling: the invocation is resolved with its
+These tests pin each spelling: the invocation is resolved with its
 exact argv, the real gates deny it, read-only git in the same spellings stays
 allowed, and quoted or substituted parentheses are not rewritten.
 """
@@ -67,7 +67,7 @@ GROUPING = (
     "(env @G@)",
     "(FOO=1 @G@)",
 )
-# Same plain command behind a wrapper, no group: already seen before task-0109,
+# Same plain command behind a wrapper, no group:
 # pinned so the rework of git_invocations cannot lose them.
 WRAPPED = (
     "timeout 30 @G@",
@@ -254,7 +254,7 @@ class GroupedGitUnderAgentProfilesTest(unittest.TestCase):
                         self.assertEqual(0, code, err)
 
     def test_readonly_and_docs_refuse_a_name_value_prefix_even_on_read_only_git(self):
-        # SEC-A H1 of task-0120: the environment reaches the program's own configuration
+        # The environment reaches the program's own configuration
         # (RIPGREP_CONFIG_PATH, GIT_PAGER, PATH), so no prefix is allowed in front of an
         # allowlisted program. The dev profile has no allowlist and keeps allowing it.
         for git in READ_ONLY:
@@ -317,7 +317,7 @@ class GroupParenthesesAreNotRewrittenElsewhereTest(unittest.TestCase):
                          pretool_gate.git_invocations("(git push origin 'a b')"))
 
     def test_an_unmatched_closer_such_as_a_case_pattern_is_padded(self):
-        # padded with a marker of its own: only a group's closer ends a group (task-0112)
+        # padded with a marker of its own: only a group's closer ends a group
         close = pretool_gate.PATTERN_CLOSE
         padded = [t for t in pretool_gate.pad_separators("a) b").split(" ") if t]
         self.assertEqual(["a", close, "b"], padded)

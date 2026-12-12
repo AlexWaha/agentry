@@ -1,4 +1,4 @@
-"""task-0143 (FR-73, FR-119): the dashboard user page, its links, the changelog entry and the
+"""The dashboard user page, its links, the changelog entry and the
 release runbook step.
 
 Reads the real tree: the page, its index rows, the changelog entry and the runbook step must
@@ -51,7 +51,7 @@ class PageTest(unittest.TestCase):
     def test_page_has_a_table_of_contents(self) -> None:
         self.assertRegex(read(PAGE), r"(?i)table of contents")
 
-    def test_page_records_the_measured_stop_behaviour(self) -> None:
+    def test_page_records_the_stop_behaviour(self) -> None:
         text = read(PAGE).lower()
         for needle in ("background", "session", "idle", "ctrl+c"):
             with self.subTest(needle=needle):

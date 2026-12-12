@@ -1,9 +1,9 @@
-"""The scan budget (task-0112): a command the gate cannot afford to scan is refused.
+"""The scan budget: a command the gate cannot afford to scan is refused.
 
-`redirect_write_fragments('"$(' * 100)` took 27 s on the code before this task (82 s on
-a clean checkout), so a 300-character command could outlast the hook timeout, and a
-hook that times out is an allow. The cost was never one primitive; it was the fan-out
-of the recursing gates over a nested-body list that is flattened again at every level.
+`redirect_write_fragments('"$(' * 100)` must not take tens of seconds: a 300-character
+command could outlast the hook timeout, and a hook that times out is an allow. The cost
+is not one primitive; it is the fan-out of the recursing gates over a nested-body list
+that is flattened again at every level.
 
 Each case below pins one half of the contract: the pathological input finishes in under
 a second and is DENIED (fail closed, with a message that says why), while ordinary input
@@ -211,8 +211,8 @@ class OrdinaryInputIsUntouchedTest(unittest.TestCase):
 
 
 class SubstitutionOverflowIsNotDroppedTest(unittest.TestCase):
-    """substitution_bodies() cut its list at 64 and dropped the rest, so a push behind
-    64 harmless substitutions was never scanned (measured: git_invokes said False)."""
+    """substitution_bodies() must not cut its list at 64 and drop the rest: a push behind
+    64 harmless substitutions must still be scanned (git_invokes must say True)."""
 
     FILLER = "$(:) " * 70
 

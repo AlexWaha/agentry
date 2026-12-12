@@ -1,4 +1,4 @@
-"""task-0160: a hook that prints plain text must not lose it on a cp1252 stdout.
+"""A hook that prints plain text must not lose it on a cp1252 stdout.
 
 On Windows, with neither PYTHONUTF8 nor PYTHONIOENCODING set, Python opens stdout as cp1252.
 print() of a character that codec lacks (the arrow and box-drawing characters that reach the

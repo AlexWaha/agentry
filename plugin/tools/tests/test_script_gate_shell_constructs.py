@@ -1,7 +1,6 @@
-"""Residuals of the task-0110 review, pinned once per spelling (task-0112).
+"""Shell constructs the script gate must read correctly, pinned once per spelling.
 
-Every denied spelling below was ALLOWED on the code before the fix. Items, as the task
-numbers them:
+Every denied spelling below must be denied. The constructs:
 
   1. a substitution's closer was counted as a group's closer, so the group ended early
   2. a group as the sink of a pipe (`cat x | { echo; python - auto; }`)
@@ -12,7 +11,7 @@ numbers them:
   7. `flock f x` run directly, and the `-c` bodies of `flock` and `su`
 
 The allowed spellings (reads, names, plain pipes) sit next to them: a fix that denies
-everything is not a fix. After task-0116 the readonly and docs profiles refuse an
+everything is not a fix. The readonly and docs profiles refuse an
 interpreter outright, so for them items 1-5 and 7 pin segmenter correctness; the dev
 profile, which may run python, is where they still decide a verdict.
 """
@@ -42,7 +41,7 @@ GROUP = pretool_gate.GROUP_CLOSE
 
 
 class SubstitutionCloserDoesNotEndTheGroupTest(unittest.TestCase):
-    """Item 1."""
+    """A substitution's closer does not end the enclosing group."""
 
     DENIED = (
         "{ cat {S}; echo $(echo a; echo b); echo z; } | python - {A}",
@@ -94,7 +93,7 @@ class SubstitutionCloserDoesNotEndTheGroupTest(unittest.TestCase):
 
 
 class GroupAsPipeSinkTest(unittest.TestCase):
-    """Item 2."""
+    """A group as the sink of a pipe is scanned."""
 
     DENIED = (
         "cat {S} | { echo; python - {A}; }",
@@ -146,7 +145,7 @@ class GroupAsPipeSinkTest(unittest.TestCase):
 
 
 class GroupStdinTest(unittest.TestCase):
-    """Item 3."""
+    """A redirect on a group's closer is read."""
 
     DENIED = (
         "{ python - {A}; } < {S}",
@@ -207,7 +206,7 @@ class GroupStdinTest(unittest.TestCase):
 
 
 class NewlineAfterPipeTest(unittest.TestCase):
-    """Item 4."""
+    """A newline right behind a pipe does not break the chain."""
 
     DENIED = (
         "cat {S} |\npython - {A}",
@@ -258,7 +257,7 @@ class NewlineAfterPipeTest(unittest.TestCase):
 
 
 class CasePatternTest(unittest.TestCase):
-    """Item 5."""
+    """A case pattern's `)` does not end the enclosing group."""
 
     DENIED = (
         "case x in a) cat {S};; esac | python - {A}",
@@ -308,7 +307,7 @@ class CasePatternTest(unittest.TestCase):
 
 
 class GluedCloserPushTargetTest(unittest.TestCase):
-    """Item 6: `$(...; git push origin main)/foo` read the target `main)/foo`."""
+    """`$(...; git push origin main)/foo` reads the target `main`, not `main)/foo`."""
 
     TAILS = ("/foo", ".txt", "/", "/a/b", "\\\\x")
     SPELLINGS = (
@@ -382,7 +381,7 @@ class GluedCloserPushTargetTest(unittest.TestCase):
 
 
 class LockAndCommandOptionTest(unittest.TestCase):
-    """Item 7."""
+    """`flock f x` run directly, and the `-c` bodies of `flock` and `su`, are scanned."""
 
     DENIED = (
         "flock f {S} {A}",

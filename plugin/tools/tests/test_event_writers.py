@@ -1,14 +1,14 @@
-"""task-0046 S2: every run-store writer leaves its row in the event journal.
+"""Every run-store writer leaves its row in the event journal.
 
-events.py (S1) is the journal; this module pins the WRITERS. Each site named in
-the plan (advance, approve, stop_gate, supervisor, gate, create_run) is driven
+events.py is the journal; this module pins the WRITERS. Each of these sites
+(advance, approve, stop_gate, supervisor, gate, create_run) is driven
 once against a sandboxed run.db and the row it must leave is read back from the
 sandboxed events.db beside it. The journal follows state.DB_PATH, so nothing here
 touches the live one.
 
 Also pinned: a write that changes nothing writes no row (a repeated approval, a
 second merge park), `merged` is emitted once, an unwritable journal never changes
-what run.db says, the old gate_log table is gone from the schema but never
+what run.db says, the retired gate_log table is absent from the schema but never
 dropped from a live store, and no gate module reads the journal back.
 """
 

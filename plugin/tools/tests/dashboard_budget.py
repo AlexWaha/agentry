@@ -1,10 +1,9 @@
-"""The JavaScript size budgets of the dashboard build, shared by the dist tests (NFR-1).
+"""The JavaScript size budgets of the dashboard build, shared by the dist tests.
 
-NFR-1 first capped all of `dist/assets/*.js` at 204800 bytes gzip. Task-0152 added a 3D graph view whose
-three.js scene is a lazy chunk (`graph3d-<hash>.js`, loaded only when a 3D graph is opened), so the
-budget is two numbers: 204800 bytes for every chunk except that one, and 256000 bytes for the 3D
-chunk(s). A chunk counts as 3D by its file name prefix, which the build derives from the module that
-imports the library (`graph3d.ts`).
+The three.js scene of the 3D graph view is a lazy chunk (`graph3d-<hash>.js`, loaded only when a 3D
+graph is opened), so the budget is two numbers: 204800 bytes gzip for every chunk except that one, and
+256000 bytes for the 3D chunk(s). A chunk counts as 3D by its file name prefix, which the build derives
+from the module that imports the library (`graph3d.ts`).
 """
 
 from __future__ import annotations

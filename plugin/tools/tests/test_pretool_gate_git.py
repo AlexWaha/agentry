@@ -1,15 +1,15 @@
 """Integration tests for pipeline/pretool_gate.py against real git repositories.
 
 The pure-function tests in test_pretool_gate.py mock git away entirely. That
-leaves task-0001's actual acceptance criteria unverified: they are phrased as
-"in a temporary repository with zero commits, a git commit command ... is
-allowed" - a claim about handle_bash() driven by real git plumbing, not about
-matches_c2() or planning_only_commit() in isolation. This file drives
+leaves the real-repo behaviour unverified: "in a temporary repository with zero
+commits, a git commit command ... is allowed" is a claim about handle_bash()
+driven by real git plumbing, not about matches_c2() or planning_only_commit()
+in isolation. This file drives
 handle_bash() against throwaway git repos created with the real `git` binary.
 
 Standard library only: subprocess and the real `git` binary create and
 manipulate the repos. Where they are created is decided in tmproot.py, inside
-the project - never the host temp directory (task-0069).
+the project - never the host temp directory.
 """
 
 from __future__ import annotations
@@ -55,7 +55,7 @@ def gate_state(mode: str | None = None, push_approval: bool | None = None,
     the projects whose trunk is neither 'main' nor 'master'.
     """
     original = (state.load_pipeline, state.DB_PATH, state.STATE_DIR)
-    # A throwaway repo has no origin/main, which the leak guard (task-0041) reads as
+    # A throwaway repo has no origin/main, which the leak guard reads as
     # "cannot verify" and denies. These tests are about the other push checks, so the
     # guard answers clean here; test_push_leak_guard drives the real one.
     real_leak_check = pretool_gate.leak_check
@@ -70,7 +70,7 @@ def gate_state(mode: str | None = None, push_approval: bool | None = None,
         cfg["main_branch"] = main_branch
     # The state directory is project-local, which also means the supervisor's
     # lock path (state.STATE_DIR / supervisor*.lock) can never be written into
-    # the user profile from here - the leak task-0069 was raised for.
+    # the user profile from here.
     tmp = tmproot.mkdtemp("gate_state_")
     state.STATE_DIR = tmp
     state.DB_PATH = tmp / "run.db"
@@ -98,9 +98,9 @@ def denial_reason(command: str, cwd: str, orch: bool = True) -> tuple:
     """(exit code, stderr) of handle_bash - the deny message is an acceptance
     criterion of its own, so tests read it instead of only the exit code.
 
-    The call is the MAIN thread's by default: a subagent never pushes the trunk
-    (task-0120 SEC-B), so a test about the trunk-push approval must be the
-    orchestrator's. Pass orch=False to drive the subagent payload."""
+    The call is the MAIN thread's by default: a subagent never pushes the trunk, so a test
+    about the trunk-push approval must be the orchestrator's. Pass orch=False to drive the
+    subagent payload."""
     err = io.StringIO()
     with contextlib.redirect_stderr(err):
         code = pretool_gate.handle_bash(command, cwd=cwd, orch=orch)
@@ -109,7 +109,7 @@ def denial_reason(command: str, cwd: str, orch: bool = True) -> tuple:
 
 def build_template_repo(path: Path) -> None:
     """An empty repository on `main` with the test user, built once per process and copied into
-    every TempRepo (task-0157)."""
+    every TempRepo."""
     tmproot.git_template(path, {}, ("qa@example.com", "QA"))
 
 
@@ -156,7 +156,7 @@ class TempRepo:
 
 
 class BootstrapExemptionTest(unittest.TestCase):
-    """FR-1: a repo with zero commits, or whose configured main does not
+    """A repo with zero commits, or whose configured main does not
     exist, allows a git commit without requiring a task branch."""
 
     def test_zero_commit_repo_allows_commit(self):
@@ -166,10 +166,9 @@ class BootstrapExemptionTest(unittest.TestCase):
         self.assertEqual(code, 0)
 
     def test_zero_commit_repo_allows_commit_of_non_planning_source_file(self):
-        # This is the scenario task-0001 was written for: the very first
-        # commit of a repo carries real source code, not just docs, so the
-        # FR-21 C-2 exemption alone would refuse it. Only the FR-1 bootstrap
-        # exemption - checked before any branch/path logic - can allow it.
+        # The very first commit of a repo carries real source code, not just
+        # docs, so the planning-only exemption alone would refuse it. Only the
+        # bootstrap exemption - checked before any branch/path logic - can allow it.
         with TempRepo() as repo:
             repo.stage("plugin/tools/pipeline/state.py")
             code = pretool_gate.handle_bash("git commit -m init", cwd=repo.path)
@@ -184,9 +183,8 @@ class BootstrapExemptionTest(unittest.TestCase):
 
 
 class BranchGateUnchangedTest(unittest.TestCase):
-    """FR-1 second half: once main exists, the pre-existing branch-based
-    denial for commits is unchanged - the bootstrap exemption does not leak
-    past the first commit."""
+    """Once main exists, the branch-based denial for commits applies - the
+    bootstrap exemption does not leak past the first commit."""
 
     def test_main_exists_non_task_branch_is_denied(self):
         with TempRepo() as repo:
@@ -226,8 +224,8 @@ class BranchGateUnchangedTest(unittest.TestCase):
         self.assertIn("could not be read", err)
 
 
-class FR21ExemptionTest(unittest.TestCase):
-    """FR-21: a commit whose diff touches only the C-2 planning/doc set is
+class PlanningOnlyExemptionTest(unittest.TestCase):
+    """A commit whose diff touches only the planning/doc set is
     allowed without a task branch."""
 
     def test_planning_only_commit_on_main_is_allowed(self):
@@ -238,9 +236,9 @@ class FR21ExemptionTest(unittest.TestCase):
         self.assertEqual(code, 0)
 
     def test_same_files_on_proper_task_branch_also_allowed_unchanged(self):
-        # On a real task branch the C-2 exemption is never even consulted -
+        # On a real task branch the planning-only exemption is never even consulted -
         # task_from_branch() resolves a task id and the run's own commit
-        # approval decides. This proves FR-21 did not change that path.
+        # approval decides. This proves the exemption did not change that path.
         with TempRepo() as repo, gate_state(runs={"task-9982": {"commit_approved": 1}}):
             repo.commit()
             repo.checkout_new("bugfix/task-9982")
@@ -249,10 +247,10 @@ class FR21ExemptionTest(unittest.TestCase):
         self.assertEqual(code, 0)
 
 
-class FR22MixedDiffTest(unittest.TestCase):
-    """FR-22: the exemption is all-or-nothing. One path outside the C-2 set
-    disqualifies the whole commit - checked against every pair named in
-    task-0001's acceptance criteria, not just one generic example."""
+class MixedDiffExemptionTest(unittest.TestCase):
+    """The exemption is all-or-nothing. One path outside the planning/doc set
+    disqualifies the whole commit - checked against every pair of paths, not
+    just one generic example."""
 
     SECOND_PATHS = (
         "plugin/tools/pipeline/state.py",
@@ -294,7 +292,7 @@ class FR22MixedDiffTest(unittest.TestCase):
 
     def test_all_paths_inside_c2_is_still_allowed(self):
         # Control case alongside the mixed-pair matrix above: same shape, both
-        # paths legitimately inside C-2.
+        # paths legitimately in the planning/doc set.
         with TempRepo() as repo:
             repo.commit()
             repo.stage(".agentry/plans/x.md", "docs/y.md")
@@ -303,8 +301,8 @@ class FR22MixedDiffTest(unittest.TestCase):
 
 
 class BranchCreationStillEnforcedTest(unittest.TestCase):
-    """AC #2: branch-naming and branch-base denials are unchanged outside the
-    bootstrap case. These predate task-0001 but had zero test coverage."""
+    """Branch-naming and branch-base denials are unchanged outside the
+    bootstrap case."""
 
     def test_invalid_branch_name_denied_even_after_bootstrap(self):
         with TempRepo() as repo:
@@ -329,8 +327,8 @@ class BranchCreationStillEnforcedTest(unittest.TestCase):
 
 
 class RenameExemptionHoleTest(unittest.TestCase):
-    """FR-22 must not be defeated by git's default rename detection: a `git mv`
-    of real code into a C-2 path must still show its pre-image (real code)
+    """The exemption must not be defeated by git's default rename detection: a `git mv`
+    of real code into a planning/doc path must still show its pre-image (real code)
     path in the staged diff, disqualifying the exemption."""
 
     def test_staged_rename_of_real_code_into_c2_path_is_refused(self):
@@ -344,7 +342,7 @@ class RenameExemptionHoleTest(unittest.TestCase):
 
 
 class DashACommitHoleTest(unittest.TestCase):
-    """FR-22 must not be defeated by `git commit -a`/`-am`/`--all`, which
+    """The exemption must not be defeated by `git commit -a`/`-am`/`--all`, which
     stages every dirty tracked file after the index was inspected."""
 
     def test_commit_dash_a_with_unrelated_dirty_file_is_refused(self):
@@ -373,16 +371,14 @@ class DashACommitHoleTest(unittest.TestCase):
 
 
 class BootstrapNonRepoFirstCandidateTest(unittest.TestCase):
-    """FR-1: when the first candidate path (e.g. `git -C <dir>`) is not a git
+    """When the first candidate path (e.g. `git -C <dir>`) is not a git
     repository at all, repo_bootstrap must fall through to the next candidate
     instead of mistaking "not a repo" for "unborn HEAD".
 
-    The earlier version of this class only asserted the allow case, which passed
-    against the buggy repo_bootstrap too - and in fact never reached it at all,
-    because `git -C <dir> commit` did not register as a commit before the argv
-    resolution fix. The denial case below is the one that actually pins the
-    behavior: a buggy repo_bootstrap returns True for the non-repo candidate and
-    grants a bootstrap exemption, turning this exit 2 into exit 0."""
+    The allow case alone would pass against a buggy repo_bootstrap too. The
+    denial case below is the one that pins the behavior: a buggy repo_bootstrap
+    returns True for the non-repo candidate and grants a bootstrap exemption,
+    turning this exit 2 into exit 0."""
 
     def test_first_candidate_not_a_repo_falls_through_to_bootstrap_repo(self):
         not_a_repo = tmproot.sandbox(self, "not_a_repo_")
@@ -408,7 +404,7 @@ class BootstrapNonRepoFirstCandidateTest(unittest.TestCase):
 class GitGlobalOptionsTest(unittest.TestCase):
     """A global option between `git` and its subcommand (`git -C dir push`,
     `git -c k=v commit`, `git --no-pager commit`) must not hide the subcommand
-    from the gate. Substring matching missed all three, which skipped the whole
+    from the gate. Substring matching would miss all three and skip the whole
     commit/push block - branch gate, approval flags and protected-branch deny
     included."""
 
@@ -456,7 +452,7 @@ class GitGlobalOptionsTest(unittest.TestCase):
         self.assertEqual(code, 2)
 
     def test_dash_c_valid_branch_from_main_still_allowed(self):
-        # Control: the fix must not turn every global-option git call into a deny.
+        # Control: handling a global option must not deny every git call that carries one.
         with TempRepo() as repo:
             repo.commit()
             code = pretool_gate.handle_bash(
@@ -475,10 +471,9 @@ class GitGlobalOptionsTest(unittest.TestCase):
 
 
 class ProtectedPushTest(unittest.TestCase):
-    """The gate used to protect exactly ONE branch - whatever `main_branch`
-    named. Measured on the real hook: `git push origin main` denied, while
-    `master`, `staging` and `production` all exited 0. A project whose trunk is
-    `master` therefore shipped with no protection at all, silently."""
+    """The gate protects every trunk-like branch, not just whatever `main_branch`
+    names: `main`, `master`, `staging` and `production` all refuse a push, so a
+    project whose trunk is `master` is protected too."""
 
     PROTECTED = ("main", "master", "staging", "production")
     WORK_BRANCH = "bugfix/task-9985"
@@ -639,9 +634,8 @@ class GitArgvResolutionTest(unittest.TestCase):
 
 
 class AgentGateGitMutationTest(unittest.TestCase):
-    """The subagent gate shared the same substring bug, so a readonly or docs
-    agent could mutate the tree with one global option. It now routes through
-    the same argv resolution."""
+    """The subagent gate resolves the git argv the same way, so a readonly or docs
+    agent cannot mutate the tree behind one global option."""
 
     def test_global_option_does_not_hide_a_mutating_subcommand(self):
         for command in ('git -C /tmp/x push origin main',
@@ -666,10 +660,9 @@ class AgentGateGitMutationTest(unittest.TestCase):
 
 
 class GluedSeparatorTest(unittest.TestCase):
-    """A shell separator with no surrounding whitespace made shlex glue two
-    commands into one token ('status&&git'), so argv resolution never saw the
-    second `git` and every readonly/docs agent could wipe the tree. These seven
-    commands are the ones verified as exit 0 before the fix."""
+    """A shell separator with no surrounding whitespace makes shlex glue two
+    commands into one token ('status&&git'); argv resolution must still see the
+    second `git`, or every readonly/docs agent could wipe the tree."""
 
     GLUED = (
         "git status&&git add -A",
@@ -743,10 +736,10 @@ class GitMutationFallbackTest(unittest.TestCase):
 
 
 class FallbackFalsePositiveTest(unittest.TestCase):
-    """M1: run over the whole string, the regex net matched a listed word that
-    was merely an ARGUMENT of a read-only git command, so reading a diff was
-    denied to the very agents that do nothing else. The net now runs only when
-    argv resolution found no invocation at all."""
+    """The regex net must not run over the whole string, or a listed word that
+    is merely an ARGUMENT of a read-only git command denies reading a diff to
+    the very agents that do nothing else. The net runs only when argv
+    resolution found no invocation at all."""
 
     READ_ONLY = (
         "git diff HEAD -- add.py",       # matched 'git add'
@@ -833,9 +826,9 @@ class UnparseableGitTest(unittest.TestCase):
         self.assertNotIn("not approved yet", err.getvalue())
 
     def test_an_apostrophe_in_a_heredoc_body_is_data_not_a_parse_failure(self):
-        # task-0116 (task-0118 QA): the quoted-delimiter body is stdin text, and an
-        # unbalanced quote inside it used to keep the body unstripped, so the whole
-        # command was refused as untokenisable. Only a shell consumer keeps the body.
+        # The quoted-delimiter body is stdin text, and an unbalanced quote inside
+        # it must not keep the body unstripped, or the whole command would be
+        # refused as untokenisable. Only a shell consumer keeps the body.
         import contextlib
         import io
         for command in ("cat <<'EOF' > note.txt\ngit history: don't guess\nEOF",
@@ -877,7 +870,7 @@ class AgentGateWebToolTest(unittest.TestCase):
 
 
 class WorkflowModeDefaultTest(unittest.TestCase):
-    """task-0047: the workflow mode decides whether a local merge into the
+    """The workflow mode decides whether a local merge into the
     trunk is a legitimate move. It must default to the collaborative shape, so
     an adopter of this template never inherits the looser one."""
 
@@ -909,7 +902,7 @@ class WorkflowModeDefaultTest(unittest.TestCase):
 
 
 class TrunkMergeTest(unittest.TestCase):
-    """task-0047: in solo mode a local merge of an APPROVED task branch into the
+    """In solo mode a local merge of an APPROVED task branch into the
     trunk is allowed; everything else on the trunk stays refused, and the deny
     message names which of the three conditions failed."""
 
@@ -1051,9 +1044,9 @@ class TrunkMergeTest(unittest.TestCase):
                             pretool_gate.handle_bash(command, cwd=repo.path), 0)
 
     def test_a_pull_of_an_unapproved_branch_into_the_trunk_is_refused(self):
-        # task-0090 review: `git pull . <branch>` merges that branch into HEAD
-        # with no `merge` token in the argv, so a gate resolving only
-        # sub == "merge" let an unreviewed branch onto the trunk in solo mode.
+        # `git pull . <branch>` merges that branch into HEAD with no `merge`
+        # token in the argv, so a gate resolving only sub == "merge" would let
+        # an unreviewed branch onto the trunk in solo mode.
         # The repository positional (`.`) must not be read as the source, or
         # the refusal names the wrong thing.
         with contextlib.ExitStack() as stack:
@@ -1086,7 +1079,7 @@ class TrunkMergeTest(unittest.TestCase):
 
 
 class SoloModePushUnchangedTest(unittest.TestCase):
-    """task-0047: the mode must not touch the one protection that matters -
+    """The mode must not touch the one protection that matters -
     nothing reaches the remote trunk - and push approval is decided by its own
     key, not inferred from the mode."""
 
@@ -1132,9 +1125,9 @@ class StdinDecodeTest(unittest.TestCase):
     """Both gates read the hook payload from stdin. json.load(sys.stdin) decoded
     it with the host locale (cp1252 on Windows), where byte 0x97 becomes U+2014
     and 0x96 becomes U+2013 - so an edit carrying Cyrillic text was refused by
-    the dash gate for dashes it never contained. Hit live by an agent writing a
-    document. The fix reads sys.stdin.buffer and decodes UTF-8; the dash rule
-    itself stays exactly as strict, which the second case below proves."""
+    the dash gate for dashes it never contained. The gate reads sys.stdin.buffer and
+    decodes UTF-8; the dash rule itself stays exactly as strict, which the
+    second case below proves."""
 
     CYRILLIC = "Заметка для задачи - обычный дефис"
     REAL_EM_DASH = "Note with a real " + chr(0x2014) + " dash"
@@ -1170,7 +1163,7 @@ class StdinDecodeTest(unittest.TestCase):
 
 
 class TrunkPushApprovalTest(unittest.TestCase):
-    """task-0092: in solo mode the trunk is written only by the gated local
+    """In solo mode the trunk is written only by the gated local
     merge, so a push OF the trunk is the only way its commits reach the remote.
     It is allowed by a recorded, one-shot User approval and by nothing else."""
 
@@ -1233,9 +1226,9 @@ class TrunkPushApprovalTest(unittest.TestCase):
                 self.assertEqual(2, code)
 
     # A rewrite or a deletion of the trunk is not what the User approved when they
-    # approved publishing it, and all six spellings below were denied
-    # unconditionally before the approval existed. They stay denied, and the
-    # approval stays unspent for the push it was actually meant for.
+    # approved publishing it, so all six spellings below are denied
+    # unconditionally, and the approval stays unspent for the push it was
+    # actually meant for.
     DESTRUCTIVE = ("git push --force origin main",
                    "git push -f origin main",
                    "git push --force-with-lease origin main",
@@ -1264,7 +1257,7 @@ class TrunkPushApprovalTest(unittest.TestCase):
             repo.commit()
             repo.checkout_new("bugfix/task-0092")
             marker = self.approve()
-            # The trunk alone is no longer a task push (task-0111), so the later
+            # The trunk alone is not a task push, so the later
             # refusal is the task branch named beside it.
             code, err = denial_reason("git push origin main bugfix/task-0092", repo.path)
             self.assertEqual(2, code)
@@ -1285,7 +1278,7 @@ class TrunkPushApprovalTest(unittest.TestCase):
 
 
 class ApproveTrunkPushTest(unittest.TestCase):
-    """task-0092: approve.py --trunk-push writes that marker, and only in solo
+    """approve.py --trunk-push writes that marker, and only in solo
     mode - in pr mode it refuses and names the mode rather than recording an
     approval no push could ever legitimately use."""
 
@@ -1336,22 +1329,21 @@ class ApproveTrunkPushTest(unittest.TestCase):
 
 
 class GatedToolNamedNotRunTest(unittest.TestCase):
-    """task-0078 denial 3, measured 2026-09-16 (task-0092 handoff): a dev agent
-    running the READ-ONLY history lookup
+    """A dev agent running the READ-ONLY history lookup
 
         git show <commit> -- plugin/tools/pipeline/approve.py
 
-    was refused with
+    must not be refused with
 
         approve.py is orchestrator-only. Recording User approval from a dev
         agent is self-approval - report readiness to the orchestrator instead.
 
-    The regex matched the guarded filename anywhere in the command text, so a
-    path argument read as an invocation. The check now asks whether the script
-    is actually RUN (argv0, or the script argument of an interpreter).
+    The check asks whether the script is actually RUN (argv0, or the script
+    argument of an interpreter), not whether the filename appears anywhere in
+    the command text.
 
     The name is assembled from pieces because this repository's own gate denies
-    a Bash command carrying the literal - which is the defect under test."""
+    a Bash command carrying the literal."""
 
     SCRIPT = "appr" + "ove.py"
 
@@ -1381,8 +1373,8 @@ class GatedToolNamedNotRunTest(unittest.TestCase):
                 self.assertIn("orchestrator-only", msg)
 
     def test_untokenisable_text_still_refuses(self):
-        # It still refuses, but it now says why: the approve.py text named a script
-        # the command might never have run (task-0118 QA false positive).
+        # It refuses and says why: the approve.py text named a script the
+        # command might never have run.
         code, msg = self.dev(f"python {self.SCRIPT} --task \"don't")
         self.assertEqual(2, code)
         self.assertIn("cannot be tokenised", msg)
@@ -1417,7 +1409,7 @@ class GatedToolNamedNotRunTest(unittest.TestCase):
         self.assertTrue(agent_gate.git_mutates("git add -A"))
 
     def test_a_wrapper_argv0_does_not_hide_the_invocation(self):
-        """C2: the interpreter can sit behind a wrapper, be fed the script on
+        """The interpreter can sit behind a wrapper, be fed the script on
         stdin, or be piped the script - all three ran it while the gate saw a
         path argument."""
         script = f"plugin/tools/pipeline/{self.SCRIPT}"
@@ -1438,11 +1430,10 @@ class GatedToolNamedNotRunTest(unittest.TestCase):
 
 
 class AgentGateProseIsNotAnActionTest(unittest.TestCase):
-    """task-0078 re-implementation, H2: agent_gate matched its own literals as
-    SUBSTRINGS of the whitespace-collapsed command text, so the task's second
-    denial was fixed on the main-thread path only. A memory row whose prose
-    field named a mutating verb, or a file utility, was still denied inside
-    every readonly and docs agent.
+    """agent_gate must not match its own literals as SUBSTRINGS of the
+    whitespace-collapsed command text: a memory row whose prose field names a
+    mutating verb, or a file utility, is not denied inside a readonly or docs
+    agent.
 
     The token path answers both; the regex nets stay as the fail-closed layer
     for text that cannot be tokenised."""
@@ -1497,7 +1488,7 @@ class AgentGateProseIsNotAnActionTest(unittest.TestCase):
 
 
 class QuotingAwarenessMutationTest(unittest.TestCase):
-    """Mutation check for task-0078's acceptance criterion: break the quoting
+    """Mutation check: break the quoting
     awareness, watch the NAMED test fail, restore, assert the file hash.
 
     The subject is pretool_gate.strip_heredocs(), the single place that decides
@@ -1508,7 +1499,7 @@ class QuotingAwarenessMutationTest(unittest.TestCase):
     checksum.
 
     Two mutations, because the two rules are independent and each has its own
-    named test. The second mutation is the implementation this task replaced,
+    named test. The second mutation is the earlier implementation,
     written out: a raw scan with no quote awareness, swallowing an unterminated
     body to the end of the text.
 
@@ -1521,7 +1512,7 @@ class QuotingAwarenessMutationTest(unittest.TestCase):
 
     @staticmethod
     def quote_blind_strip(command: str) -> str:
-        """The pre-fix strip_heredocs: quote-blind, swallow-to-end."""
+        """A strip_heredocs that is quote-blind and swallows to the end."""
         if "<<" not in command or pretool_gate.runs_a_shell(command):
             return command
         lines = command.split("\n")

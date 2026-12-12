@@ -1,31 +1,29 @@
-"""Four conveyor gaps found by running the harness on itself.
+"""Conveyor behaviour of the Stop hook, the busy marker and merge detection.
 
-Each test pins one defect that cost a round trip every turn of a real session:
+Each group of tests pins one property that would otherwise cost a round trip
+every turn of a real session:
 
 1. a run parked on a human (checkpoint, or a finished task waiting for the User
-   to merge) let stop_gate.py offer the next backlog task, which would switch
-   the branch out from under a human reading the diff;
-2. nothing wrote the busy marker when a subagent was dispatched, so the hook
-   nagged to advance a stage whose agent was still working;
-3. a BLOCKED run was excluded from the free-slot calculation, so a new task
-   could start on top of its dirty working tree;
-4. `done` was reached on the ABSENCE of merge evidence - "no branch found in
-   any repo" was read as "nothing to merge" rather than "cannot tell";
-5. the backlog reader read only `depends_on`, so `superseded_by:` and
-   `blocked_on:` were decorative - the queue kept offering a task whose work had
-   been folded into another one, and a dependency on such a task could never be
-   satisfied because a superseded task never reaches done/;
-6. a run sitting on a stage the config does not define reported success and died
-   quietly: no exit_gate means "configured and passed", so advance.py wrote
-   stage=NULL under an "advanced" message, and NULL is in neither the editing
-   set nor awaiting_human - so the Stop hook read a free slot and offered the
-   next task, which is defects 1 and 3 back through another door;
-7. the handoff-debt and memory-debt checks were read INSIDE that same free-slot
-   branch, so any task parked on the User - the normal state of a pipeline with a
-   human in it - switched off the only machine that reports undocumented work.
-   Two done tasks went undocumented with `handoff.py --check` reporting 2 and
-   nothing objecting, an hour after defect 3's fix gave a blocked run the
-   `awaiting_human` marker that the branch reads.
+   to merge) must not let stop_gate.py offer the next backlog task, which would
+   switch the branch out from under a human reading the diff;
+2. the busy marker is written when a subagent is dispatched, so the hook does
+   not nag to advance a stage whose agent is still working;
+3. a BLOCKED run counts in the free-slot calculation, so a new task cannot start
+   on top of its dirty working tree;
+4. `done` needs merge evidence - "no branch found in any repo" means "cannot
+   tell", not "nothing to merge";
+5. the backlog reader honours `superseded_by:` and `blocked_on:` as well as
+   `depends_on`: the queue does not offer a task whose work was folded into
+   another one, and a dependency on such a task is satisfied without it ever
+   reaching done/;
+6. a run sitting on a stage the config does not define is not reported as
+   success: no exit_gate means "configured and passed", yet advance.py must not
+   write stage=NULL under an "advanced" message, because NULL is in neither the
+   editing set nor awaiting_human and the Stop hook would read a free slot, which
+   is properties 1 and 3 through another door;
+7. the handoff-debt and memory-debt checks run outside that free-slot branch, so
+   a task parked on the User - the normal state of a pipeline with a human in it -
+   does not switch off the only machine that reports undocumented work.
 """
 
 from __future__ import annotations
@@ -109,23 +107,22 @@ def decide_output_with(runs: list[dict], backlog=("task-0002",), pipeline=None,
     the marker itself. busy_marker_note reads that directory too, so it is
     pinned to `marker_note` (empty unless a test is about the note).
 
-    debt / mem_debt default to none, so every pre-existing assertion here is
+    debt / mem_debt default to none, so every assertion here is
     about a pipeline with its documentation paid up. `latest` defaults to None
     for the same reason, and it is a patch, so a probe that forgets to pass it
-    silently tests a branch that cannot fire - which is how a green result was
-    once recorded for site 6.
+    silently tests a branch that cannot fire - so a green result there proves nothing.
 
     count_nags is off by default, which is deliberate and not laziness. The real
     counter persists in a file under state.STATE_DIR: left live it would make
-    every call here mutate the project's own state, and - measured, not guessed -
-    it made two cases in DocumentationDebtTest fail because earlier subtests had
-    already spent the budget for the same debt key. Off, `debt_nags` returns 1,
+    every call here mutate the project's own state, and it would make cases in
+    DocumentationDebtTest fail because earlier subtests had already spent the
+    budget for the same debt key. Off, `debt_nags` returns 1,
     so each call behaves as a first stop. DebtNagBoundTest turns it on with
     STATE_DIR pointed at a sandbox, and owns the bound.
 
     approvals.granted is mocked True by default, so every checkpoint reads as
     granted and the level is not under test. Pass `level` to run the REAL
-    approvals.granted against that level instead (task-0050)."""
+    approvals.granted against that level instead."""
     if queue is None:
         queue = [{"id": t, "deps": []} for t in backlog]
     buf = io.StringIO()
@@ -173,7 +170,7 @@ def decide_with(*args, **kw) -> str | None:
 
 
 class FreeSlotTest(unittest.TestCase):
-    """Defects 1 and 3: what counts as an occupied working tree."""
+    """What counts as an occupied working tree."""
 
     def test_empty_run_set_does_offer_the_next_task(self):
         # Control: without it the other assertions could pass vacuously.
@@ -188,16 +185,14 @@ class FreeSlotTest(unittest.TestCase):
                 self.assertIsNone(decide_with([run(stage="ready", awaiting_human=awaiting)]))
 
     def test_finished_run_waiting_for_the_ceo_merge_offers_nothing(self):
-        # The reported case: task-0001 sat at 'done' waiting to be merged while
-        # the hook told the orchestrator to start task-0003, then task-0002.
+        # A run at 'done' waiting to be merged must not free the slot for the
+        # next backlog tasks.
         self.assertIsNone(decide_with([run(stage="done", awaiting_human="merge")]))
 
     def test_blocked_run_offers_nothing_and_is_surfaced_once(self):
-        # A blocked run never frees the slot - that is this test's original
-        # guarantee and it is unchanged. What changed in task-0067: it is also
-        # SURFACED on the first stop instead of being skipped in silence, which
-        # is how a blocked run went ninety minutes with neither watchdog saying
-        # a word. The marker that makes it once rather than a stop loop is
+        # A blocked run never frees the slot. It is also SURFACED on the first
+        # stop instead of being skipped in silence, so a blocked run cannot go
+        # unreported by both watchdogs. The marker that makes it once rather than a stop loop is
         # `awaiting_human`, set on that first stop.
         reason = decide_with([run(stage="implement", status=state.ST_BLOCKED)])
         self.assertIsNotNone(reason)
@@ -228,14 +223,13 @@ class FreeSlotTest(unittest.TestCase):
 
 
 class DocumentationDebtTest(unittest.TestCase):
-    """Defect 7: the handoff-debt and memory-debt checks were hung off the
+    """The handoff-debt and memory-debt checks were hung off the
     free-slot calculation, so anything parked on a human switched them off.
 
-    Measured an hour after task-0067 merged, with task-0010 parked blocked and
-    two done tasks undocumented: `handoff.py --check` reported 2, and the Stop
-    hook allowed the stop without a word. The condition that disabled the check
-    was "some task is waiting for the User", which is the normal state of a
-    pipeline with a human in it.
+    With one task parked blocked and two done tasks undocumented,
+    `handoff.py --check` reports 2 and the Stop hook must not allow the stop
+    without a word. "Some task is waiting for the User" is the normal state of
+    a pipeline with a human in it, so it cannot disable the check.
 
     A completed task's documentation is not less owed because another task is
     parked, so neither check reads the free slot any more."""
@@ -246,9 +240,9 @@ class DocumentationDebtTest(unittest.TestCase):
                "reason": "memory layers not reviewed after completion"},)
 
     def test_handoff_debt_is_reported_while_a_blocked_run_holds_the_slot(self):
-        # The live case, exactly: a blocked run already surfaced (so step 1 is
-        # silent about it) plus outstanding handoff debt. Before the fix this
-        # returned None - the hook allowed the stop and nothing objected.
+        # A blocked run already surfaced (so step 1 is
+        # silent about it) plus outstanding handoff debt. The hook must not
+        # return None and allow the stop with nothing objecting.
         reason = decide_with([run(stage="implement", status=state.ST_BLOCKED,
                                   awaiting_human=stop_gate.AWAITING_BLOCKED)],
                              debt=self.HANDOFF)
@@ -258,8 +252,8 @@ class DocumentationDebtTest(unittest.TestCase):
 
     def test_handoff_debt_is_reported_with_an_empty_backlog(self):
         # The debt is owed by a COMPLETED task, so it does not depend on there
-        # being a next task to gate. An empty queue used to mean the debt
-        # branch was never entered even with the slot free.
+        # being a next task to gate. An empty queue must still enter the debt
+        # branch with the slot free.
         reason = decide_with([], backlog=(), debt=self.HANDOFF)
         self.assertIsNotNone(reason)
         self.assertIn("task-0067", reason)
@@ -283,7 +277,7 @@ class DocumentationDebtTest(unittest.TestCase):
 
     def test_the_debt_message_names_the_command_that_clears_it(self):
         # A gate that refuses without saying how to satisfy it costs a round
-        # trip every time (task-0066's criterion, applied here too).
+        # trip every time.
         reason = decide_with([run(stage="ready", awaiting_human="commit")],
                              debt=self.HANDOFF)
         self.assertIn('handoff.py" --for task-0067', reason)
@@ -400,7 +394,7 @@ class DebtNagBoundTest(unittest.TestCase):
         # A process killed mid-write leaves a file json.loads cannot parse. While
         # that share the function's outer handler, every call returned 1 and none
         # of them rewrote the file, so the nag was unbounded again with no
-        # escalation - the failure the counter was added to remove. The count
+        # escalation, which is what the counter exists to prevent. The count
         # must climb from garbage, not sit at 1.
         for junk in ("{not json", "", "[1, 2, 3]", "42"):
             with self.subTest(junk=junk):
@@ -420,8 +414,8 @@ class DebtNagBoundTest(unittest.TestCase):
     def test_a_counter_that_cannot_persist_keeps_reporting_rather_than_going_quiet(self):
         # debt_nags() returns 1 on any internal error, which is what a state dir
         # it cannot write looks like. Then the bound is lost and the report is
-        # not, which is the right way round: the silence is what task-0072 was
-        # filed for. count_nags=False forces exactly that value.
+        # not, which is the right way round: silence is the failure to avoid.
+        # count_nags=False forces exactly that value.
         for n in range(5):
             with self.subTest(stop=n):
                 self.assertIn("has no valid handoff doc",
@@ -432,7 +426,7 @@ class DebtNagBoundTest(unittest.TestCase):
 class StopHookActiveBackstopTest(unittest.TestCase):
     """The reason-repeat backstop: `stop_hook_active` honoured as a last resort.
 
-    task-0018 gave every one of the eleven block sites a budget, so the question
+    Every one of the eleven block sites has a budget, so the question
     this class has to answer first is what is left for a backstop to catch. Two
     things, and both are pinned below. Five of those budgets are per RUN and per
     STAGE, so a loop that keeps the stage moving - or that never charges at all
@@ -441,7 +435,7 @@ class StopHookActiveBackstopTest(unittest.TestCase):
     fire once", "this reconciles before it blocks", "bounding this would buy
     silence"), which holds exactly as long as the argument does.
 
-    The danger in the other direction is the one task-0018 nearly shipped: a
+    The danger in the other direction is a
     global quiet path that silences a demand nothing else reports. So the tests
     that matter most here are the negative ones - the blocked-run surfacing and
     both documentation demands must survive the backstop, and a trip that has no
@@ -476,8 +470,8 @@ class StopHookActiveBackstopTest(unittest.TestCase):
         return [run(stage="implement", status=state.ST_IN_PROGRESS)]
 
     def test_the_payload_flag_is_read_instead_of_discarded(self):
-        # FR-38, the literal criterion: main() used to json.load(sys.stdin) and
-        # throw the result away, comment and all.
+        # main() must read the payload flag, not json.load(sys.stdin) and
+        # throw the result away.
         for sent, expected in ((True, True), (False, False), (None, False)):
             with self.subTest(stop_hook_active=sent):
                 payload = json.dumps({"hook_event_name": "Stop",
@@ -489,7 +483,7 @@ class StopHookActiveBackstopTest(unittest.TestCase):
                     self.assertIs(expected, stop_gate.STOP_HOOK_ACTIVE)
 
     def test_an_unreadable_payload_leaves_the_backstop_disarmed(self):
-        # NFR-4 in the direction that matters: losing the bound keeps the hook
+        # The direction that matters: losing the bound keeps the hook
         # reporting, losing the report is the silent halt.
         for junk in ("", "{not json", "null", "[1,2,3]"):
             with self.subTest(payload=junk):
@@ -510,7 +504,7 @@ class StopHookActiveBackstopTest(unittest.TestCase):
         self.assertEqual(["task-0001"], [c.args[1] for c in self.parked()])
 
     def test_the_park_is_surfaced_rather_than_silent(self):
-        # The defect task-0018 nearly shipped, in its new clothes: parking a run
+        # Parking a run
         # and saying nothing halts the conveyor with no channel reporting it. The
         # park is only acceptable because the NEXT stop raises it by name.
         for _ in range(3):
@@ -522,7 +516,7 @@ class StopHookActiveBackstopTest(unittest.TestCase):
         # would halt in silence for ever. Asserted against the recorded call
         # rather than through a second decide(), because set_fields is a mock:
         # nothing the park writes is read back, so feeding a hand-built run into
-        # the next stop would keep passing even after that regression.
+        # the next stop would keep passing even after that went wrong.
         park = self.parked()[-1]
         self.assertEqual("task-0001", park.args[1])
         self.assertNotIn("awaiting_human", park.kwargs)
@@ -534,9 +528,8 @@ class StopHookActiveBackstopTest(unittest.TestCase):
     def test_a_park_at_ready_is_surfaced_too(self):
         # The awkward case, and the one the mock hides: site 1 fires only while
         # `awaiting_human` is 'commit' or 'push', so the run charge() parks there
-        # is BLOCKED with `aw` NON-EMPTY. That is exactly the pair task-0018's
-        # Critical got wrong (`if not aw` read it as already surfaced), so the
-        # park this task adds has to be fed back in with `aw` intact.
+        # is BLOCKED with `aw` NON-EMPTY. `if not aw` would read that pair as
+        # already surfaced, so the park has to be fed back in with `aw` intact.
         ready = [run(stage="ready", awaiting_human="commit", commit_approved=1)]
         for n in (1, 2):
             with self.subTest(stop=n):
@@ -550,7 +543,8 @@ class StopHookActiveBackstopTest(unittest.TestCase):
         self.assertIn("task-0001 is parked BLOCKED", surfaced)
 
     def test_the_backstop_is_independent_of_the_continuation_counter(self):
-        # FR-38's last criterion. continuation_ceiling is 30 and this run has
+        # The backstop does not depend on the continuation counter.
+        # continuation_ceiling is 30 and this run has
         # spent 0 of it on every stop, so charge() would never park it; the
         # backstop does, on its own evidence.
         pipe = dict(self.PIPE, continuation_ceiling=30)
@@ -576,7 +570,7 @@ class StopHookActiveBackstopTest(unittest.TestCase):
         self.assertEqual([], self.parked())
 
     def test_the_ceiling_comes_from_pipeline_json(self):
-        # FR-38: the value 3 is config, not a literal. Prove it by moving it.
+        # The value 3 is config, not a literal. Prove it by moving it.
         pipe = {"stop_hook_repeat_ceiling": 5}
         for n in range(1, 5):
             with self.subTest(stop=n):
@@ -595,7 +589,7 @@ class StopHookActiveBackstopTest(unittest.TestCase):
         self.assertEqual([], self.parked())
 
     def test_a_demand_with_no_run_to_park_escalates_instead_of_going_quiet(self):
-        # Site 11's residual risk from task-0018, and both debt demands. There is
+        # Site 11's residual risk, and both debt demands. There is
         # nothing to park, so the trip MUST speak. Going quiet here would be the
         # silent halt rules/orchestration.md says never to buy over noise.
         for n in (1, 2):
@@ -652,7 +646,7 @@ class StopHookActiveBackstopTest(unittest.TestCase):
 
     def test_the_count_survives_the_process(self):
         # Each stop is a fresh interpreter and the payload carries no count
-        # (measured: the Stop schema is stop_hook_active + optional fields, and
+        # (the Stop schema is stop_hook_active + optional fields, and
         # stopHookBlockingCount is internal). The file is the mechanism.
         self.stop(self.looping_run())
         stored = json.loads(
@@ -661,19 +655,17 @@ class StopHookActiveBackstopTest(unittest.TestCase):
         self.assertIn("task-0001", stored["reason"])
 
     def test_a_corrupt_counter_file_heals_instead_of_pinning_the_count(self):
-        # debt_nags() had exactly this bug: json.loads sharing the outer handler
-        # meant a file left corrupt by a killed process returned 1 for ever.
+        # json.loads must not share the outer handler: a file left corrupt by a
+        # killed process would otherwise return 1 for ever.
         for junk in ("{not json", "", "[1, 2, 3]", "42"):
             with self.subTest(junk=junk):
                 (self.tmp / stop_gate.STOP_REPEAT_FILE).write_text(junk, encoding="utf-8")
                 self.assertEqual([1, 2, 3],
                                  [stop_gate.stop_repeats("same reason") for _ in range(3)])
 
-    def test_a_disarmed_flag_reproduces_the_unbounded_loop_it_replaces(self):
-        # The before/after in one test. With the flag discarded - which is what
-        # main() did until this task, so STOP_HOOK_ACTIVE was effectively always
-        # False - the same reason repeats with nothing counting and nothing
-        # parked. This is the defect, reproduced, not described.
+    def test_a_disarmed_flag_leaves_the_loop_unbounded(self):
+        # With the flag discarded, STOP_HOOK_ACTIVE is effectively always False:
+        # the same reason repeats with nothing counting and nothing parked.
         with unittest.mock.patch.object(stop_gate, "STOP_HOOK_ACTIVE", False):
             for i in range(12):
                 with self.subTest(stop=i):
@@ -688,8 +680,7 @@ class StopHookActiveBackstopTest(unittest.TestCase):
 
 
 class BlockedRunSurfacingBoundTest(unittest.TestCase):
-    """task-0067's bound, re-pinned because task-0072 changes the branch it
-    rests on: a blocked run is surfaced ONCE and then left alone.
+    """A blocked run is surfaced ONCE and then left alone.
 
     The two properties have to hold together. Surfacing must stay bounded (an
     unbounded nag is a stop loop, the opposite failure), and the debt checks
@@ -718,7 +709,7 @@ class BlockedRunSurfacingBoundTest(unittest.TestCase):
         self.assertNotIn("task-0067", first)
 
         # Stop 2 onwards: the blocker is not raised again, and the debt that
-        # the marker used to hide is. Both properties, simultaneously.
+        # the marker must not hide is. Both properties, simultaneously.
         for i in range(3):
             with self.subTest(stop=i + 2):
                 later = decide_with(self.blocked(True), debt=self.DEBT)
@@ -731,17 +722,15 @@ class BlockedRunSurfacingBoundTest(unittest.TestCase):
 
 
 class MemoryStampRegistrationGateTest(unittest.TestCase):
-    """task-0066: one sentence of rules/pipeline.md, enforced by half a gate.
+    """The next registration is blocked until this task's handoff doc exists AND
+    its memory review is stamped.
 
-    "The next registration is blocked until this task's handoff doc exists AND
-    its memory review is stamped" - and advance.py contained the word `memory`
-    zero times. The handoff half fired correctly every time, which is what made
-    the other half's absence hard to see; task-0033 and task-0058 both ran the
-    whole pipeline and closed unstamped with nothing objecting.
+    The handoff half and the memory half are each enforced by advance.py; a
+    pipeline that closes a task unstamped must be refused.
 
-    The gate is also invisible while someone volunteers to do its job: the
-    orchestrator stamps by hand out of habit, so for task-0009 the stamp existed
-    and the missing gate made no difference."""
+    The gate is invisible while someone volunteers to do its job: the
+    orchestrator stamps by hand out of habit, so a stamp that already exists
+    must not mask a missing gate."""
 
     def setUp(self):
         self.tmp = tmproot.sandbox(self, "memgate")
@@ -767,8 +756,7 @@ class MemoryStampRegistrationGateTest(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
         # Forced on rather than read from the shipped pipeline.json: a test that
-        # passes because of config is the way the handoff gate's twin sat
-        # switched off for months (task-0067, forbid_dev_null).
+        # passes because of config can leave a gate switched off unnoticed.
         for target, name, value in (
                 (memory_update, "cfg", {"enabled": True, "baseline": ""}),
                 (handoff, "uncovered_done_tasks", [])):
@@ -824,8 +812,8 @@ class MemoryStampRegistrationGateTest(unittest.TestCase):
             "---\ntask: task-0100\nspec: none\n---\n", encoding="utf-8")
 
     def test_a_broken_handoff_checker_does_not_blind_the_other_checks(self):
-        # HIGH-2. The handoff call sat bare under check_task_ready's blanket
-        # `except Exception: return ""`, so a broken handoff.py returned "allow"
+        # The handoff call must not sit bare under check_task_ready's blanket
+        # `except Exception: return ""`, or a broken handoff.py returns "allow"
         # past the acceptance-criteria check and the spec-approval gate - the
         # pipeline's floor - and not merely past its own gate. One checker's
         # failure may only disable that checker.
@@ -854,7 +842,7 @@ class MemoryStampRegistrationGateTest(unittest.TestCase):
 
 
 class BlockedRunIsVisibleAtSessionStartTest(unittest.TestCase):
-    """The second surface of the same `awaiting_human` write (task-0067, D-2).
+    """The second surface of the same `awaiting_human` write.
 
     The Stop hook owns surfacing a blocked run mid-session, because its output is
     the only one that reaches the live session. This covers the other end: a
@@ -884,7 +872,7 @@ class BlockedRunIsVisibleAtSessionStartTest(unittest.TestCase):
 
 
 class BusyMarkerTest(unittest.TestCase):
-    """Defect 2: dispatching a subagent must silence the hook through a
+    """Dispatching a subagent must silence the hook through a
     documented call, not hand-written marker JSON."""
 
     def setUp(self):
@@ -925,7 +913,7 @@ class BusyMarkerTest(unittest.TestCase):
 
 
 class StaleMarkerIsNamedInTheNagTest(unittest.TestCase):
-    """task-0057: a marker that no longer silences the hook must say so in the
+    """A marker that no longer silences the hook must say so in the
     nag it failed to prevent, at every site that consults the marker."""
 
     NOTE = " (marker note)"
@@ -950,13 +938,13 @@ class StaleMarkerIsNamedInTheNagTest(unittest.TestCase):
 
 
 class MergeEvidenceTest(unittest.TestCase):
-    """Defect 4: nothing reaches done because evidence was absent."""
+    """Nothing reaches done because evidence was absent."""
 
     def _fake_git(self, refs=(), merged=(), tagged=False, first_parent=("main",)):
         """Minimal git stand-in: which refs exist, which are in main, whether
         main carries a '[task-NNNN]' commit, and the first-parent chain.
 
-        The chain is what tells a real merge from an empty branch (task-0065):
+        The chain is what tells a real merge from an empty branch:
         containment holds for both, so a ref counts as merged only when it sits
         OFF the chain, where a merge commit leaves the side it pulled in. The
         default models that shape - the chain is the trunk own commits, and a
@@ -1016,7 +1004,7 @@ class MergeEvidenceTest(unittest.TestCase):
         self.assertIn("does not carry this task yet", out["message"])
 
     def test_a_declared_branch_that_merely_points_at_main_parks(self):
-        # task-0065: contained in the trunk, but sitting ON its first-parent
+        # Contained in the trunk, but sitting ON its first-parent
         # chain - the shape of a branch with no commits, not of a merge.
         out = self._finish({"branch": "bugfix/task-0001"},
                            refs=("origin/bugfix/task-0001",),
@@ -1040,25 +1028,24 @@ class MergeEvidenceTest(unittest.TestCase):
 
 def build_template_repo(path: Path) -> None:
     """The repository every LocalMergeDetectionTest starts from, built once per process and
-    copied (task-0157): `main` with one commit that is the first line of log.txt."""
+    copied: `main` with one commit that is the first line of log.txt."""
     tmproot.git_template(path, {"log.txt": "first\n"}, ("test@example.com", "Test"),
                          commit="first")
 
 
 class LocalMergeDetectionTest(unittest.TestCase):
-    """task-0048: merge detection read only remote refs, so in `solo` mode - the
-    mode whose whole point is that the trunk is not pushed - no task could ever
-    reach done. Measured live: task-0003 parked at awaiting_human=merge with main
-    genuinely carrying its work.
+    """Merge detection must work from local refs, so in `solo` mode - the
+    mode whose whole point is that the trunk is not pushed - a task can reach
+    done once main carries its work.
 
-    Runs against a real throwaway repo rather than a git stand-in: the defect was
-    exactly a wrong assumption about what git answers, which a stand-in built on
-    the same assumption cannot catch."""
+    Runs against a real throwaway repo rather than a git stand-in: a stand-in
+    built on a wrong assumption about what git answers cannot catch that
+    assumption."""
 
     def setUp(self):
         # A fresh directory per test: git leaves its object files read-only, so a
         # shared path that failed to delete on Windows broke the NEXT test's setUp.
-        # sandbox() owns both halves of that - it is project-local (task-0069) and
+        # sandbox() owns both halves of that - it is project-local and
         # its delete clears the read-only bit instead of ignoring the failure.
         self.tmp = tmproot.sandbox(self, "conveyor_repo_")
         self.repo = self.tmp / "work"
@@ -1117,13 +1104,13 @@ class LocalMergeDetectionTest(unittest.TestCase):
         self.work_branch("feature/task-9004", "work")
         self.assertIs(False, self.report("task-9004")[0]["in_main"])
 
-    # task-0065: pointer containment is not merge evidence. An empty branch is
+    # Pointer containment is not merge evidence. An empty branch is
     # an ancestor of main the moment it is cut, which is the state EVERY task
-    # starts in, so the old ancestry test reported the task as merged before it
-    # had shipped a line.
+    # starts in, so an ancestry test alone would report the task as merged before it
+    # contained a line of work.
 
     def test_a_branch_with_no_commits_is_never_reported_as_merged(self):
-        # The exact live case: git checkout -b, nothing committed yet.
+        # git checkout -b, nothing committed yet.
         self.git("checkout", "-b", "techdebt/task-9101")
         self.git("checkout", "main")
         self.assertEqual(self.git("rev-parse", "techdebt/task-9101"),
@@ -1204,8 +1191,8 @@ class LocalMergeDetectionTest(unittest.TestCase):
         self.assertEqual("main", git_state.trunk(self.repo))
         self.assertTrue(self.report("task-9006")[0]["in_main"])
 
-    # task-0004, FR-4 inventory (git_state row): three commit spellings count,
-    # not one. The bracket-only grep made every other spelling read as unmerged.
+    # Three commit spellings count, not one: a bracket-only grep would make
+    # every other spelling read as unmerged.
 
     def test_a_conventional_commit_subject_counts_as_a_tag(self):
         self.commit("task-9007: the work, with no brackets anywhere")
@@ -1225,29 +1212,29 @@ class LocalMergeDetectionTest(unittest.TestCase):
         self.assertFalse(git_state.task_in_main(self.repo, "task-9009"))
 
     def test_a_longer_id_sharing_the_prefix_is_not_this_task(self):
-        # The merge arm had no terminator, so 'task-9011' matched 'task-90111'.
+        # The merge arm needs a terminator, or 'task-9011' would match 'task-90111'.
         self.work_branch("feature/task-90111", "a different task entirely")
         self.git("merge", "--no-ff", "feature/task-90111")
         self.assertTrue(git_state.task_in_main(self.repo, "task-90111"))
         self.assertFalse(git_state.task_in_main(self.repo, "task-9011"))
 
     def test_a_commit_about_the_task_is_not_the_tasks_own_subject(self):
-        # Both used to match: the arm accepted any non-word char before the id,
-        # so a space and a quote qualified.
+        # Neither may match: the arm must not accept any non-word char before the id,
+        # as a space and a quote would then qualify.
         self.commit("hotfix for task-9012: patch the fallout")
         self.commit('Revert "task-9013: the work"')
         self.assertFalse(git_state.task_in_main(self.repo, "task-9012"))
         self.assertFalse(git_state.task_in_main(self.repo, "task-9013"))
 
     def test_a_sub_task_prefix_is_not_a_tag(self):
-        # The epic convention was deliberately not ported, so its spelling must
+        # The epic convention is deliberately not supported, so its spelling must
         # not silently resolve either - a task-9010 is not a sub-task-9010.
         self.commit("sub-task-9010: work under an epic branch")
         self.assertFalse(git_state.task_in_main(self.repo, "task-9010"))
 
 
 class BacklogFilterTest(unittest.TestCase):
-    """Defect 5: which frontmatter fields take a task out of the ready set.
+    """Which frontmatter fields take a task out of the ready set.
 
     Runs against a temporary tasks tree, never the live one - a test in this
     suite already read live state once and failed for an environmental reason."""
@@ -1329,7 +1316,7 @@ class BacklogFilterTest(unittest.TestCase):
 
 
 class StrandedStageTest(unittest.TestCase):
-    """Defect 6: a stage absent from the config counted as a passed gate.
+    """A stage absent from the config must not count as a passed gate.
 
     Runs against a throwaway run.db and a literal stage list - never the live
     state - so the assertions cannot be moved by a pipeline.json edit."""
@@ -1388,8 +1375,8 @@ class StrandedStageTest(unittest.TestCase):
             self.assertEqual(state.ST_BLOCKED, row["stage_status"])
 
     def test_stop_hook_offers_nothing_while_a_run_is_stranded(self):
-        # Neither status may free the slot. The blocked one is also surfaced now
-        # (task-0067), which is not an offer of work: what this test forbids is
+        # Neither status may free the slot. The blocked one is also surfaced,
+        # which is not an offer of work: what this test forbids is
         # the queue handing the tree to task-0002, and that is asserted in both
         # subtests.
         for status in (state.ST_IN_PROGRESS, state.ST_BLOCKED):
@@ -1438,14 +1425,13 @@ class StrandedStageTest(unittest.TestCase):
 
 
 class SoloCheckpointTest(unittest.TestCase):
-    """task-0047, second half: in solo mode the ready stage must not gate on a
+    """In solo mode the ready stage must not gate on a
     push, because no push happens - the approved branch is merged into the trunk
     locally and the User pushes the trunk later.
 
-    Measured live: the trunk already carried task-0003 and advance.py still
-    returned awaiting_human=push, a checkpoint on a step the mode had removed,
-    which no approval could clear. Every remaining task of the unattended run
-    sat behind it.
+    Once the trunk carries the task, advance.py must not return
+    awaiting_human=push, a checkpoint on a step the mode has removed, which no
+    approval could clear.
 
     Throwaway run.db and a literal stage list, so a pipeline.json edit cannot
     move these assertions."""
@@ -1468,11 +1454,10 @@ class SoloCheckpointTest(unittest.TestCase):
         # The approvals level is pinned, and it is not cosmetic: approvals.read()
         # reads .agentry/state/approvals from the LIVE workspace, so without this
         # these tests assert solo-mode behaviour only while the User happens to
-        # have the dial at `manual`. It went unnoticed because advance.py could
-        # not act on the level at all (task-0083); the moment it could, the
-        # workspace sitting at `assisted` auto-approved the commit inside
-        # test_solo_mode_does_not_close_a_task_whose_commit_was_never_approved
-        # and the assertion read 1. Solo mode is the subject here, the dial is not.
+        # have the dial at `manual`: a workspace sitting at `assisted` would
+        # auto-approve the commit inside
+        # test_solo_mode_does_not_close_a_task_whose_commit_was_never_approved.
+        # Solo mode is the subject here, the dial is not.
         p = unittest.mock.patch.object(approvals, "read", return_value=approvals.MANUAL)
         p.start()
         self.addCleanup(p.stop)
@@ -1579,7 +1564,7 @@ class SoloCheckpointTest(unittest.TestCase):
 
 
 class ContinuationBoundTest(unittest.TestCase):
-    """FR-37: no branch of decide() blocks for ever, and no HEALTHY task is
+    """No branch of decide() blocks for ever, and no HEALTHY task is
     parked for being slow.
 
     Both halves are the test. A counter that increments is trivially easy to
@@ -1653,7 +1638,7 @@ class ContinuationBoundTest(unittest.TestCase):
                                   for c in calls.call_args_list])
 
     def test_an_approved_checkpoint_never_acted_on_stops_repeating(self):
-        # Before task-0018 this branch was uncounted: the hook told the
+        # This branch must be counted: otherwise the hook tells the
         # orchestrator to commit, on every stop, for ever.
         for gate, flag in (("commit", "commit_approved"), ("push", "push_approved")):
             with self.subTest(gate=gate):
@@ -1683,9 +1668,9 @@ class ContinuationBoundTest(unittest.TestCase):
 
         The park sets `stage_status` BLOCKED while `awaiting_human` is still
         'commit' - that branch cannot fire with any other value - so a
-        surfacing keyed on "is anything awaited" never fired. Measured before
-        the fix: two stops, both None, no writes on the second, and the queue
-        held because `ready` counts as occupied. Nothing else covers it -
+        surfacing keyed on "is anything awaited" would never fire: two stops,
+        both None, no writes on the second, and the queue held because `ready`
+        counts as occupied. Nothing else covers it -
         supervisor.classify answers HEALTHY for both a blocked run and an
         awaited one, and handle_run does not notify on HEALTHY."""
         blocked = run(stage="ready", awaiting_human="commit", commit_approved=1,
@@ -1714,8 +1699,7 @@ class ContinuationBoundTest(unittest.TestCase):
 
     def test_a_fresh_marker_anywhere_silences_every_run_less_branch(self):
         # Debt, the queue and the drift reconciler all talk to an agent that is
-        # already working. The handoff-debt loop measured on tasks 0004, 0005,
-        # 0007, 0008 and 0009 is this case.
+        # already working.
         debt = ({"task": "task-0067", "reason": "no handoff doc"},)
         for kw in ({"debt": debt}, {"mem_debt": debt}, {}):
             with self.subTest(**kw):
@@ -1734,7 +1718,7 @@ class ContinuationBoundTest(unittest.TestCase):
 
     def test_every_block_site_in_decide_is_accounted_for(self):
         # Twelve. Eleven are enumerated in this class's docstring; the twelfth
-        # is task-0020's, the run-loop branch for a live run on a stage its own
+        # is the run-loop branch for a live run on a stage its own
         # flow defines and editing_stages does not name. It goes through the
         # charge() door like the other five run-bearing sites, which is what
         # UnlistedStageIsDrivenTest asserts on the counter itself. A new branch
@@ -1743,7 +1727,7 @@ class ContinuationBoundTest(unittest.TestCase):
         self.assertEqual(7, src.count("return block("))
         self.assertEqual(5, src.count("return bounded_block("))
         # And none of them may reach the channel directly. block() is where the
-        # reason-repeat backstop lives (task-0019) and bounded_block() routes
+        # reason-repeat backstop lives and bounded_block() routes
         # through it, so emit() is the one way to print a block WITHOUT a bound.
         # Counting only the two names above would let a twelfth branch written as
         # `return emit(...)` leave both numbers untouched and skip the backstop
@@ -1752,7 +1736,7 @@ class ContinuationBoundTest(unittest.TestCase):
 
 
 class ReadyStageOccupiesTest(unittest.TestCase):
-    """FR-37: a task at `ready` owns its branch and its dirty tree whether or
+    """A task at `ready` owns its branch and its dirty tree whether or
     not a human is being waited on.
 
     With every checkpoint auto-approved, `awaiting_human` is empty and `ready`
@@ -1762,8 +1746,8 @@ class ReadyStageOccupiesTest(unittest.TestCase):
     def test_a_ready_run_with_no_awaiting_human_is_not_a_free_slot(self):
         self.assertIsNone(decide_with([run(stage="ready")]))
 
-    def test_the_other_stages_still_answer_as_before(self):
-        # Control: the fix must not freeze the queue on a finished run.
+    def test_a_finished_run_still_offers_the_next_task(self):
+        # Control: a finished run does not freeze the queue.
         self.assertIn("Start the next ready task",
                       decide_with([run(stage="done")]))
 
@@ -1779,8 +1763,8 @@ class DebtBoundBeforeStartingTest(unittest.TestCase):
     """The debt block that gates a backlog task was the unbounded copy.
 
     Its twin, the one that fires when there is nothing else to drive, has been
-    bounded since task-0072's follow-up; this one repeated for ever, and it is
-    the copy that fired in the measured loop. Both now spend the same budget,
+    bounded; this one must be bounded too, as it is
+    the copy that fires while a backlog task waits. Both spend the same budget,
     keyed by the debt, because it is one debt and which copy speaks depends only
     on whether a backlog task happened to exist."""
 
@@ -1814,12 +1798,12 @@ class DebtBoundBeforeStartingTest(unittest.TestCase):
     def test_a_spent_key_does_not_mute_the_same_demand_when_it_recurs(self):
         """A spent nag key must not outlive the demand that spent it.
 
-        The clearing used to sit at the LAST branch of decide(), which the run
-        loop returns before on every stop that has work to drive. Measured
-        against the pre-fix code: budget spent, three stops with an editing run
-        in flight, file still {"key": "handoff:task-0067", "count": 5}, and the
-        same demand recurring was allowed without being uttered once. The count
-        is bookkeeping, so it is now reconciled above the loop, on every stop."""
+        The clearing must not sit at the LAST branch of decide(), which the run
+        loop returns before on every stop that has work to drive. With the
+        budget spent and three stops with an editing run in flight, a file still
+        holding {"key": "handoff:task-0067", "count": 5} would let the same
+        demand recur without being uttered once. The count
+        is bookkeeping, so it is reconciled above the loop, on every stop."""
         for _ in range(stop_gate.DEBT_NAG_CEILING + 2):
             self.stop(debt=self.DEBT)
         # Stops with a run to drive: the loop returns and every branch below it
@@ -1838,7 +1822,7 @@ class DebtBoundBeforeStartingTest(unittest.TestCase):
         It fires only when handoff and memory debt are both empty, so the
         reconciliation at the top of decide() sees an EMPTY live set on exactly
         the stops this demand speaks on. Sharing the `handoff:` namespace made
-        every one of those stops look like "that key is dead": measured, eight
+        every one of those stops look like "that key is dead": eight
         consecutive stops all at count 1, never escalating and never muting.
         `main-handoff:` is outside RECONCILED_PREFIXES, so an evaluation that
         did not look at it leaves it alone."""
@@ -1931,10 +1915,10 @@ class ScaffoldWritesABusyMarkerTest(unittest.TestCase):
         self.assertTrue(stop_gate.busy_marker_fresh("task-0100"))
 
 
-# The plan flow, as a literal, in the shape task-0020 gave it. Same reason
+# The plan flow, as a literal. Same reason
 # BUILD_PIPELINE is a literal: these assertions must survive an edit to
 # .agentry/pipeline.json. `approval` carries `checkpoints` in the plural, like
-# every other stage (task-0089 settled the key; the singular has no reader).
+# every other stage (the singular key has no reader).
 PLAN_PIPELINE = {
     "retry_budget": 3,
     "pipelines": {"plan": {
@@ -1950,8 +1934,8 @@ PLAN_PIPELINE = {
     }},
 }
 
-# The same flow with the key as it shipped before task-0020. Kept so the defect
-# can be forced back in one argument instead of being described in a comment.
+# The same flow with `editing_stages` unset, so that case can be forced in one
+# argument instead of being described in a comment.
 PLAN_PIPELINE_UNSET = json.loads(json.dumps(PLAN_PIPELINE))
 PLAN_PIPELINE_UNSET["pipelines"]["plan"]["editing_stages"] = []
 
@@ -1961,22 +1945,21 @@ def plan_run(task="task-0001", stage="draft", **extra) -> dict:
 
 
 class PlanRunIsInFlightTest(unittest.TestCase):
-    """FR-39: `editing = state.EDITING_STAGES` made half the conveyor invisible.
+    """`editing = state.EDITING_STAGES` made half the conveyor invisible.
 
     The constant names three BUILD stages, so a `plan` run mid-flight matched no
     branch of the run loop: nothing drove it, and the free-slot test read a tree
     nobody was holding, so the queue started a backlog task on top of it.
 
-    The source swap alone does not fix it, and that is the substance of the
-    task rather than a footnote: the shipped config said `"editing_stages": []`
-    for this flow, so resolving from config would have made a plan run LESS in
-    flight than the constant did. The set had to be decided and written down."""
+    The source swap alone is not enough: the shipped config must list the plan
+    stages in `editing_stages`, or resolving from config makes a plan run LESS in
+    flight than the constant did."""
 
     # Two branches can speak about the same run, and their messages share a
     # prefix, so every assertion below names the branch rather than the task.
-    # Measured: with `editing = state.EDITING_STAGES` put back, all of this
-    # class passed on `assertIn("task-0001 is at stage 'draft'")` alone, because
-    # the fallback branch says that too. A test that cannot see the defect it
+    # With `editing = state.EDITING_STAGES`, all of this
+    # class would pass on `assertIn("task-0001 is at stage 'draft'")` alone, because
+    # the fallback branch says that too. A test that cannot see the case it
     # was written for is worse than no test.
     DRIVEN = "Finish the stage work (dispatch the owning"
     UNLISTED = "editing_stages does not list"
@@ -1999,11 +1982,11 @@ class PlanRunIsInFlightTest(unittest.TestCase):
                 self.assertIn(self.DRIVEN, reason)
                 self.assertNotIn(self.UNLISTED, reason)
 
-    def test_the_empty_key_that_shipped_is_the_state_the_fix_had_to_reach(self):
-        # RED, forced back: with editing_stages [] the drive branch cannot see
-        # the run. What it must NOT do any more is go silent, so both halves are
+    def test_an_empty_editing_stages_key_is_spoken_about_not_driven(self):
+        # With editing_stages [] the drive branch cannot see
+        # the run. What it must NOT do is go silent, so both halves are
         # asserted - the stage is not driven as editing work, and the run is
-        # still spoken about, by the branch task-0020 added for exactly this.
+        # still spoken about, by the branch that exists for exactly this.
         reason = decide_with([plan_run(stage="draft")], pipeline=PLAN_PIPELINE_UNSET)
         self.assertIsNotNone(reason)
         self.assertIn(self.UNLISTED, reason)
@@ -2022,8 +2005,8 @@ class PlanRunIsInFlightTest(unittest.TestCase):
     def test_a_plan_run_holds_the_queue_once_its_budget_is_spent(self):
         # The queue half, which the drive branch hides: while it returns a block
         # the free-slot test is never reached. Spend the budget and the branch
-        # falls through, which is the stop the old code would have offered
-        # task-0002 on.
+        # falls through, which is the stop that must not offer
+        # task-0002.
         calls = unittest.mock.MagicMock()
         first = decide_with([plan_run(stage="draft", continuations=30)],
                             pipeline=PLAN_PIPELINE, set_fields=calls)
@@ -2052,7 +2035,7 @@ class PlanRunIsInFlightTest(unittest.TestCase):
 
 
 class UnlistedStageIsDrivenTest(unittest.TestCase):
-    """FR-39, fourth criterion: a stage the flow defines and editing_stages does
+    """A stage the flow defines and editing_stages does
     not name must not fall out of the loop in silence.
 
     Invisible while the set was a build-only constant - every build stage is
@@ -2060,12 +2043,10 @@ class UnlistedStageIsDrivenTest(unittest.TestCase):
     because leaving a stage out of the key would otherwise mean "the conveyor
     never mentions this run again"."""
 
-    # The example is `draft` under the config as it SHIPPED (editing_stages
-    # empty), not `approval`. `approval` was this class's example until the
-    # checkpoint set became config-resolved, at which point it stopped being an
-    # unlisted stage and became a protected one - the two tests below errored on
-    # `NoneType` the moment that landed, which is the branch correctly going
-    # quiet. An omitted work stage is what this branch is actually for.
+    # The example is `draft` with editing_stages empty, not `approval`:
+    # `approval` is a checkpoint stage, protected rather than unlisted, so the
+    # branch correctly goes quiet for it. An omitted work stage is what this
+    # branch is actually for.
     def test_the_unlisted_stage_is_named_and_charged(self):
         calls = unittest.mock.MagicMock()
         reason = decide_with([plan_run(stage="draft")], pipeline=PLAN_PIPELINE_UNSET,
@@ -2074,7 +2055,7 @@ class UnlistedStageIsDrivenTest(unittest.TestCase):
         self.assertIn('advance.py" --task task-0001', reason)
         # Charged through the same door as the other run-bearing sites: the
         # counter is what bounds it, and asserting the text alone would pass on
-        # an unbounded branch - which is the defect task-0018 spent a task on.
+        # an unbounded branch.
         self.assertEqual(1, calls.call_args.kwargs["continuations"])
 
     def test_it_parks_the_run_when_the_budget_is_gone_rather_than_repeating(self):
@@ -2093,18 +2074,17 @@ class UnlistedStageIsDrivenTest(unittest.TestCase):
         # guard is present. It is here because the editing set is configuration
         # now - put a checkpoint stage in some flow's editing_stages and this
         # becomes reachable, at which point the conveyor would nag over the
-        # human and task-0019's backstop would park the run on the third stop.
+        # human and the reason-repeat backstop would park the run on the third stop.
         calls = unittest.mock.MagicMock()
         self.assertIsNone(decide_with([plan_run(stage="draft", awaiting_human="plan")],
                                       pipeline=PLAN_PIPELINE, set_fields=calls))
         self.assertEqual(0, calls.call_count)
 
     def test_the_parked_run_still_occupies_the_tree_on_the_stop_that_parks_it(self):
-        # THE PARKING STOP ITSELF, reproduced rather than assembled. The first
-        # version of this test handed decide() a run that was ALREADY
-        # ST_BLOCKED, which the surfacing branch intercepts and blocks on before
-        # the free-slot test is ever reached - so it passed with the clause it
-        # was written for deleted. Feed the state the machine actually has at
+        # THE PARKING STOP ITSELF, reproduced rather than assembled. A run that
+        # is ALREADY ST_BLOCKED is intercepted by the surfacing branch before
+        # the free-slot test is ever reached, so it would pass with the clause
+        # under test deleted. Feed the state the machine actually has at
         # that moment instead: in_progress, budget exhausted, so charge() parks
         # it inside this call and the loop falls through to the queue.
         reason = decide_with([plan_run(stage="draft", continuations=30)],
@@ -2122,7 +2102,7 @@ class UnlistedStageIsDrivenTest(unittest.TestCase):
 
     def test_a_checkpoint_stage_is_never_nagged_as_stage_work(self):
         # `ready` carries `checkpoints`, so its work is the User's approval and
-        # the demand would be addressed to nobody. Since task-0019 that stable
+        # the demand would be addressed to nobody. That stable
         # sentence would also park the run on the third repeat, costing an
         # approval the User had already given. Silence here, and the queue is
         # held by the free-slot test instead.
@@ -2163,13 +2143,13 @@ class CheckpointStageFromConfigTest(unittest.TestCase):
 
     The plan flow's `approval` is the same kind of stage - a human's - and
     matched neither the literal here nor any branch of the run loop, so the
-    conveyor drove the User's approval stage AND read its tree as free. A
-    special case for `approval` would have been the same bug with a second
-    name in it. Both halves are asserted for both flows, because they are one
+    conveyor would drive the User's approval stage AND read its tree as free. A
+    special case for `approval` would just be a second name for the same
+    problem. Both halves are asserted for both flows, because they are one
     decision: what is not nagged must still occupy."""
 
     def test_a_plan_run_at_approval_is_silent_and_holds_the_queue(self):
-        # The case the User named. One call, both halves: nothing said about the
+        # One call, both halves: nothing said about the
         # run, and task-0002 not started while it sits there.
         calls = unittest.mock.MagicMock()
         self.assertIsNone(decide_with([plan_run(stage="approval")],
@@ -2179,9 +2159,9 @@ class CheckpointStageFromConfigTest(unittest.TestCase):
         self.assertEqual(0, calls.call_count)
 
     def test_a_build_run_at_ready_is_silent_and_holds_the_queue(self):
-        # The same two halves for the flow that already worked, now reached
+        # The same two halves for the build flow, reached
         # through the config rather than through its name being spelled in the
-        # source. This is what the removed literal used to guarantee.
+        # source.
         calls = unittest.mock.MagicMock()
         self.assertIsNone(decide_with([run(stage="ready")], pipeline=BUILD_PIPELINE,
                                       set_fields=calls))
@@ -2197,7 +2177,7 @@ class CheckpointStageFromConfigTest(unittest.TestCase):
         # The two halves move together or not at all. With `approval` wrongly in
         # editing_stages the drive branch must still leave it alone, and the
         # free-slot test must still hold the tree for it - otherwise the pair
-        # comes apart exactly where task-0018's Critical came from.
+        # comes apart.
         calls = unittest.mock.MagicMock()
         self.assertIsNone(decide_with([plan_run(stage="approval")],
                                       pipeline=PLAN_PIPELINE_APPROVAL_LISTED,
@@ -2205,7 +2185,7 @@ class CheckpointStageFromConfigTest(unittest.TestCase):
         self.assertEqual(0, calls.call_count)
 
     def test_an_unreadable_config_still_holds_the_tree_for_ready(self):
-        # NFR-4, and the direction matters: a config we cannot read must not turn
+        # The direction matters: a config we cannot read must not turn
         # a checkpoint into a free slot. Falls back to the module constant for
         # build exactly as editing_stages() does.
         self.assertEqual(state.CHECKPOINT_STAGES, state.checkpoint_stages({}, state.BUILD))
@@ -2233,20 +2213,20 @@ class CheckpointStageFromConfigTest(unittest.TestCase):
 
 
 class BuildFlowUnchangedTest(unittest.TestCase):
-    """FR-39's third criterion: for the flow that already worked this is a
+    """For the build flow this is a
     source swap, not a semantic one.
 
     The swap is only safe because `state.editing_stages()` falls back to the
     module constant for `build` when the key is absent, so the fixtures here -
     which carry no editing_stages key at all - resolve to exactly what the
-    constant gave the old code."""
+    constant gives."""
 
-    def test_each_editing_stage_is_driven_as_before(self):
+    def test_each_editing_stage_is_driven(self):
         for stage in state.EDITING_STAGES:
             with self.subTest(stage=stage):
                 reason = decide_with([run(stage=stage)], pipeline=BUILD_PIPELINE)
                 self.assertIn(f"task-0001 is at stage '{stage}'", reason)
-                # The drive branch, not task-0020's fallback: the two messages
+                # The drive branch, not the unlisted-stage fallback: the two messages
                 # share a prefix and only this phrase tells them apart.
                 self.assertIn("Finish the stage work (dispatch the owning", reason)
                 self.assertNotIn("editing_stages does not list", reason)
@@ -2266,10 +2246,10 @@ class BuildFlowUnchangedTest(unittest.TestCase):
 
 
 class CrashIsReportedTest(unittest.TestCase):
-    """FR-40: a Stop hook that crashes must not look like one that released.
+    """A Stop hook that crashes must not look like one that released.
 
-    The spec asked for this as a `StopFailure` hook registration. Measured on
-    build 2.1.269, that event is not what it sounds like: it fires INSTEAD of
+    A `StopFailure` hook registration is not the way to report it: that event
+    fires INSTEAD of
     Stop when an API error ends the turn (its `error` field carries
     `rate_limit`, `max_output_tokens` and ten siblings), and it cannot observe a
     hook failure at all. The reporting channel for THAT already exists in the
@@ -2300,7 +2280,7 @@ class CrashIsReportedTest(unittest.TestCase):
             self.assertNotEqual(0, call())
 
     def test_a_crash_still_fails_open(self):
-        # NFR-4, and the half that must not be traded for the half above. Exit 2
+        # The half that must not be traded for the half above. Exit 2
         # is the only code that BLOCKS a stop and feeds stderr to the model, so
         # reporting the crash must never reach for it: that would trap the
         # session in a stop loop on the way to being loud about it.
@@ -2366,7 +2346,7 @@ GATE_TIMEOUT_PIPELINE = {"pipelines": {"build": {"stages": [
 
 
 class GateNeverReturnsTest(unittest.TestCase):
-    """task-0022, loop shape 4: a stage exit-gate command that never returns.
+    """A stage exit-gate command that never returns.
 
     gate.run_gate() bounds the command with GATE_TIMEOUT and, through
     gate.run_command(), kills the process tree and reports exit 124 when the
@@ -2389,19 +2369,17 @@ class GateNeverReturnsTest(unittest.TestCase):
 
 
 class CrossMechanismInteractionTest(unittest.TestCase):
-    """The interaction task-0022 was reframed around: task-0018's per-stage
-    charge() budget, task-0019's reason-repeat backstop, and task-0020's
-    config-resolved stage sets, all firing on the SAME run.
+    """The interaction of the per-stage charge() budget, the reason-repeat
+    backstop and the config-resolved stage sets, all firing on the SAME run.
 
-    None of the three tasks' own suites cross them. StopHookActiveBackstopTest
+    None of the three mechanisms' own suites cross them. StopHookActiveBackstopTest
     fixes `continuations` at 0 by construction, and says why in its own
     comment: advance.py zeroes that column on every stage transition, so a
     run that keeps transitioning never accumulates. PlanRunIsInFlightTest and
     UnlistedStageIsDrivenTest never arm stop_hook_active. So a run that is
     genuinely being charged for real work, while ALSO tripping the backstop on
-    a stable reason, was unpinned - which is exactly what happened during this
-    task's own session: a healthy task was parked at continuations=4, nowhere
-    near the ceiling of 30, because the backstop counts CONSECUTIVE ARMED
+    a stable reason, needs pinning: a healthy task must not be parked at
+    continuations=4, nowhere near the ceiling of 30, because the backstop counts CONSECUTIVE ARMED
     stops and charge() counts every stop whether armed or not. One unarmed
     stop (a human just spoke) plus three armed ones reproduces it: the
     backstop trips on its third armed repeat while the budget has spent four."""
@@ -2485,7 +2463,7 @@ class CrossMechanismInteractionTest(unittest.TestCase):
         self.assertEqual([1, 2, 3, 4], cont_writes)
 
     def test_an_unlisted_stage_run_is_parked_the_same_way(self):
-        # task-0020's twelfth branch: charged through the same charge() door
+        # The twelfth branch: charged through the same charge() door
         # as the other five run-bearing sites, so it is just as reachable by
         # the backstop as the branches that predate it.
         r = plan_run(stage="draft", continuations=0)
@@ -2503,17 +2481,16 @@ if __name__ == "__main__":
 
 
 class DebtCheckerFailsOpenOutLoudTest(unittest.TestCase):
-    """task-0077: every debt checker was `except Exception: return []` with no
-    stderr, no log and no marker, so a broken checker read as "no debt".
+    """A debt checker that raises fails open out loud, not in silence.
 
-    Fail-open is correct and stays (NFR-4 - a checker bug must not brick the
-    conveyor). Silence is the defect: measured on unchanged code, a raising
-    `handoff.uncovered_done_tasks` produced `[]`, exit 0 and zero bytes of
-    stderr, which is byte-identical to a clean tree."""
+    Fail-open is correct (a checker bug must not brick the conveyor). Silence
+    is the defect: a raising `handoff.uncovered_done_tasks` must not produce
+    `[]`, exit 0 and zero bytes of stderr, which is byte-identical to a clean
+    tree."""
 
-    # Every fail-open debt-checker site, enumerated from the code: five, not the
-    # four the task file named - advance.memory_debt has the same shape and was
-    # equally silent. `session_start.cleanup_nul` is task-0076's and untouched.
+    # Every fail-open debt-checker site, enumerated from the code: five,
+    # advance.memory_debt included. `session_start.cleanup_nul` is not a debt
+    # checker and is not covered.
     SITES = (
         ("stop_gate.handoff_debt", handoff, "uncovered_done_tasks",
          lambda: stop_gate.handoff_debt(), []),
@@ -2565,7 +2542,7 @@ class DebtCheckerFailsOpenOutLoudTest(unittest.TestCase):
 
     def test_the_stop_is_still_allowed_but_the_release_is_not_reported_clean(self):
         # allow() keeps allowing - CRASH_EXIT is the "allowed, and the harness
-        # raises stop-hook-error over the stderr" code, measured in stop_gate's
+        # raises stop-hook-error over the stderr" code, see stop_gate's
         # own CRASH_EXIT comment. A block must NOT be converted into an allow,
         # so emit() is untouched.
         self.assertEqual(stop_gate.allow(), 0)

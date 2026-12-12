@@ -1,4 +1,4 @@
-"""task-0122: `approve.py --task T --abandon --reason TEXT` retires a task without a merge.
+"""`approve.py --task T --abandon --reason TEXT` retires a task without a merge.
 
 The User drops a task for good; the run goes to stage `done` with stage_status
 `abandoned`, the file moves to done/, git is never touched, and the handoff and

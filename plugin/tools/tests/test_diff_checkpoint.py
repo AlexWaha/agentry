@@ -1,6 +1,6 @@
-"""Commit-checkpoint diff delivery (task-0027: FR-53, FR-54, FR-55, NFR-4, C-9).
+"""Commit-checkpoint diff delivery.
 
-The four rows of contract C-9, each with kernel32 replaced by a mock so nothing
+The four delivery cases, each with kernel32 replaced by a mock so nothing
 here ever types into a real console:
 
   1. Windows, CONIN$ opens, run parked on the commit  -> /diff queued
@@ -97,7 +97,7 @@ class SandboxedRunTest(unittest.TestCase):
 
 
 class WindowsInjectionTest(SandboxedRunTest):
-    """C-9 row 1."""
+    """Windows, CONIN$ opens, run parked on the commit: /diff is queued."""
 
     def test_parked_on_commit_queues_diff_and_enter_and_says_so(self):
         self.seed("task-0801", awaiting_human="commit")
@@ -121,7 +121,7 @@ class WindowsInjectionTest(SandboxedRunTest):
         self.assertIn("/diff queued; if it has not rendered, run /diff", note)
         self.assertNotIn("above", note)  # the card keeps the turn open: nothing is promised
         self.assertIn("M a.py", note)  # the status travels with the success message
-        capped.assert_not_called()  # NFR-6: the injection path computes no diff
+        capped.assert_not_called()  # the injection path computes no diff
 
     def test_records_are_slash_diff_then_enter_as_key_down_and_up(self):
         records = diff_checkpoint._records("/diff")
@@ -146,7 +146,7 @@ class WindowsInjectionTest(SandboxedRunTest):
 
 
 class PreviewFallbackTest(SandboxedRunTest):
-    """C-9 rows 2 and 3, and the cap."""
+    """Not Windows, or CONIN$ fails: a capped diff preview, and the cap."""
 
     def test_non_windows_gives_the_preview_and_never_touches_kernel32(self):
         self.seed("task-0803", awaiting_human="commit")
@@ -331,7 +331,7 @@ class ChangesTest(unittest.TestCase):
 
 
 class NotAParkingPointTest(SandboxedRunTest):
-    """C-9 row 4 and FR-55: no write to the console input buffer, ever."""
+    """Run not at a parking point: no write to the console input buffer, ever."""
 
     def _assert_silent(self, task):
         k32 = fake_kernel32()
@@ -441,7 +441,7 @@ class AdvanceParkIntegrationTest(SandboxedRunTest):
 
 
 class MidStageDriveTest(SandboxedRunTest):
-    """FR-55 acceptance: drive a run through implement, test and review with the
+    """Drive a run through implement, test and review with the
     injection call site instrumented. Nothing is queued until the commit park."""
 
     def test_no_keystrokes_are_queued_before_the_commit_park(self):
@@ -462,7 +462,7 @@ class MidStageDriveTest(SandboxedRunTest):
 
 
 class SingleWriterTest(unittest.TestCase):
-    """FR-55 by construction: the console write API has one home and one door."""
+    """By construction: the console write API has one home and one door."""
 
     TOOLS = Path(__file__).resolve().parents[1]
     FORBIDDEN_ELSEWHERE = ("WriteConsoleInputW", "CONIN$", "_queue_keystrokes", "inject_diff")

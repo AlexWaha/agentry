@@ -1,4 +1,4 @@
-"""Docs-links test (FR-113): every "Learn more" target of the dashboard points at something that exists.
+"""Docs-links test: every "Learn more" target of the dashboard points at something that exists.
 
 `dashboard/src/config/docs-links.json` maps each page id to a documentation file and a heading anchor. The
 page ids are the keys of `ROUTES` in `dashboard/src/config/routes.ts`. The check, in one function:

@@ -1,9 +1,9 @@
-"""The four write-free harness readers the dashboard relies on (spec-0002 FR-4 to FR-7, NFR-5, NFR-6).
+"""The four write-free harness readers the dashboard relies on.
 
 events._open_existing() opens the journal read-only, state.is_abandoned / covering_umbrella take an
 optional connection, handoff.owed() is the pure half of uncovered_done_tasks(), and
 update.unstamped_done_tasks() passes a connection through. With conn=None every one of them must
-behave exactly as before; the full existing suite is the other half of that proof.
+behave as the plain call does; the full existing suite is the other half of that proof.
 """
 
 # ruff: noqa: E402  (sys.path is extended before the sibling imports resolve)
@@ -112,7 +112,7 @@ class EventsOpenExistingTest(JournalCase):
         self.assertNotEqual("", events.last_at("task-0001", "gate"))
 
     def test_an_error_while_probing_reads_as_no_journal(self):
-        # NFR-6: the empty value, never an exception, and the connection is not leaked.
+        # The empty value, never an exception, and the connection is not leaked.
         events.append("gate", "task-0001", stage="test", outcome="pass")
         with unittest.mock.patch.object(events, "_has_table", side_effect=RuntimeError("boom")):
             self.assertIsNone(events._open_existing())
@@ -228,7 +228,7 @@ class StateReadersTest(DebtCase):
         state.is_abandoned("task-9004", conn)
         self.assertEqual(1, conn.execute("SELECT 1").fetchone()[0])
 
-    def test_without_a_connection_the_store_is_opened_as_before(self):
+    def test_without_a_connection_the_store_is_opened(self):
         with unittest.mock.patch.object(state, "connect", wraps=state.connect) as spy:
             self.assertFalse(state.is_abandoned("task-0000"))
             self.assertIsNone(state.covering_umbrella("task-0000"))

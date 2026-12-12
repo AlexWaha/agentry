@@ -1,11 +1,10 @@
-"""The approvals level alone can clear a checkpoint (task-0083).
+"""The approvals level alone can clear a checkpoint.
 
-advance.py read `if pending in auto and approvals.granted(pending, sorted(auto))`,
+advance.py must not gate on `pending in auto and approvals.granted(pending, sorted(auto))`,
 where `auto` is the stage's `auto_approve` array from pipeline.json - which ships
-empty. The leading conjunct made the stage list MANDATORY, so the level dial
-could never approve anything on its own: `manual`, `assisted` and `auto` behaved
-identically at `ready`, and a User who set `auto` for a night run was asked for
-the commit anyway.
+empty. A leading conjunct would make the stage list MANDATORY, so the level dial
+could never approve anything on its own: `manual`, `assisted` and `auto` would behave
+identically at `ready`.
 
 These tests pin both halves: the level alone clears the commit, and nothing -
 level, stage list, or both together - clears the push.
@@ -36,7 +35,7 @@ from test_conveyor_gaps import decide_with, run
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 # The shipped shape, as a literal: `ready` carries both checkpoints and NO
-# auto_approve key, which is the configuration the defect was invisible under.
+# auto_approve key, the configuration under which a stage list must not be needed.
 BUILD_PIPELINE = {
     "retry_budget": 3,
     "pipelines": {"build": {"stages": [
@@ -99,11 +98,11 @@ class LevelDrivesTheCheckpointTest(unittest.TestCase):
         self.pipeline = {"retry_budget": 3,
                          "pipelines": {"build": {"stages": stages}}}
 
-    # --- the defect itself -------------------------------------------------
+    # --- the level alone approves ------------------------------------------
 
     def test_auto_level_clears_the_commit_with_an_empty_auto_approve(self):
-        """RED before the fix: `pending in auto` was False, so nothing was
-        approved and the run parked on the User at level `auto`."""
+        """`pending in auto` is False with an empty list, yet nothing may keep the
+        run parked on the User at level `auto`: the level alone approves."""
         self._level(approvals.AUTO)
         self._seed("task-0700")
 
@@ -195,7 +194,7 @@ class LevelDrivesTheCheckpointTest(unittest.TestCase):
 
 
 class NextTaskPickupTest(unittest.TestCase):
-    """The observable difference between `assisted` and `auto` (task-0050): the
+    """The observable difference between `assisted` and `auto`: the
     Stop hook starts the next ready backlog task only at `auto`. decide_with
     runs the REAL approvals.granted against the level it is given."""
 
@@ -221,9 +220,8 @@ class NextTaskPickupTest(unittest.TestCase):
 
 
 class ShippedConfigTest(unittest.TestCase):
-    """Read the REAL .agentry/pipeline.json, not a fixture: `forbid_dev_null`
-    shipped switched off for six days behind three documents claiming otherwise.
-    The level is what drives the commit here, so the stage key stays empty."""
+    """Read the REAL .agentry/pipeline.json, not a fixture: the shipped
+    config is what runs. The level is what drives the commit here, so the stage key stays empty."""
 
     def test_ready_ships_without_an_auto_approve_list(self):
         config = json.loads((PROJECT_ROOT / ".agentry" / "pipeline.json")

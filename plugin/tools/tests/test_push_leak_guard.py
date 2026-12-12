@@ -1,4 +1,4 @@
-"""The leak guard on the push path (task-0041, stage L2).
+"""The leak guard on the push path.
 
 leak_guard.py answers one question about a ref: does it add anything under
 `.agentry/` that origin/main does not already have. These tests drive handle_bash()

@@ -1,8 +1,7 @@
 """Memory is a queried store, not an injected file head.
 
-Injection used to print the top N lines of a markdown layer, so an agent got
-whatever sat at the top of the file (37k tokens of it, on a real project).
-These tests pin the replacement: structured records only, ranked retrieval, a
+Injection delivers structured records, not the top N lines of a markdown layer.
+These tests pin it: structured records only, ranked retrieval, a
 migration that loses nothing, a post-task gate that counts real rows, and a
 retrieval path that stays silent instead of blocking when the store is absent.
 """
@@ -296,7 +295,7 @@ class PostTaskGateTest(StoreTestCase):
 # exactly those keys) and confirmed against inject.payload_text() before it was deleted, which
 # returned "" for every dispatch this project has ever made. No prompt, no
 # description, no task field - so the payload is NOT the query, and these tests
-# feed a realistic one rather than the invented {"prompt": ...} they used to.
+# feed a realistic one rather than an invented {"prompt": ...}.
 LIVE_PAYLOAD = {
     "session_id": "0198f2c4-0000-7000-8000-000000000001",
     "transcript_path": "C:/Users/dev/.claude/projects/x/session.jsonl",
@@ -315,8 +314,8 @@ class InjectTestCase(StoreTestCase):
     Every injection test reads a pipeline config this class WRITES, never the
     shipped .agentry/pipeline.json. A test that passes because of how the
     shipped config happens to be set proves nothing about the code: that is
-    exactly how gates.forbid_dev_null sat switched off for six days with five
-    tests reporting green (task-0070). Absent keys are the default state here,
+    exactly how a gate can sit switched off with its tests reporting green.
+    Absent keys are the default state here,
     so the default-value tests are genuinely testing the fallback.
 
     inject.ACTIVE_DIR is redirected into the sandbox for the same reason: the
@@ -385,12 +384,11 @@ class InjectTestCase(StoreTestCase):
 
 
 class InjectionDeliveryTest(InjectTestCase):
-    """task-0081. Claude Code DISCARDS plain stdout on SubagentStart; only
-    hookSpecificOutput.additionalContext reaches the agent. inject.py printed
-    the block raw from the day it was written, so 100 lessons, 2 patterns and 9
-    module rows were delivered to nobody, silently, at exit 0 - and every
-    static test in this file passed throughout, because they all read stdout
-    directly. THIS is the test that would have caught it. Reverting the
+    """Claude Code DISCARDS plain stdout on SubagentStart; only
+    hookSpecificOutput.additionalContext reaches the agent. A block printed
+    raw would be delivered to nobody, silently, at exit 0, and every
+    static test that reads stdout directly would still pass.
+    THIS is the test that catches it. Reverting the
     json.dumps envelope in inject.main() must fail the first test below with
     "stdout is not JSON, so SubagentStart discards it".
     """
@@ -483,10 +481,10 @@ class InjectionDeliveryTest(InjectTestCase):
 
 
 class InjectionQuerySourceTest(InjectTestCase):
-    """task-0081, second half. The query is the active task file, and the
+    """The query is the active task file, and the
     payload steers nothing - it cannot, it carries no text. These tests pin
-    that so nobody re-adds a payload scavenger whose silent "" return is what
-    hid the delivery defect for as long as it lasted.
+    that so nobody adds a payload scavenger whose silent "" return would
+    hide a delivery failure.
     """
 
     def setUp(self):
@@ -512,8 +510,8 @@ class InjectionQuerySourceTest(InjectTestCase):
         self.assertIn(LESSON["signature"], self.delivered(out))
 
     def test_an_unparseable_payload_no_longer_silences_injection(self):
-        # It used to: the payload was parsed for a query, so garbage stdin
-        # meant an empty query. Now stdin is drained and discarded.
+        # The payload is not parsed for a query, so garbage stdin is drained and
+        # discarded.
         code, out = self.run_inject("the task parked on a merge and stop_gate "
                                     "offered the next backlog task",
                                     ["--db", str(self.db)], stdin="not json at all")
@@ -557,8 +555,8 @@ class InjectionQuerySourceTest(InjectTestCase):
         self.assertEqual(out.getvalue(), "")
 
     def test_a_db_path_that_cannot_even_be_stat_ed_exits_zero_emitting_nothing(self):
-        # The concrete input for main()'s blanket handler, named per NFR-4
-        # rather than asserted from reading: connect_readonly() calls
+        # The concrete input for main()'s blanket handler,
+        # not asserted from reading: connect_readonly() calls
         # Path.is_file() OUTSIDE its own try, and an embedded null byte makes
         # that raise ValueError, which nothing below main() catches.
         code, out = self.run_inject("the task parked on a merge and stop_gate "
@@ -569,11 +567,11 @@ class InjectionQuerySourceTest(InjectTestCase):
 
 
 class InjectionBudgetIsConfigTest(InjectTestCase):
-    """FR-23 / contract C-5: both caps live in .agentry/pipeline.json, and
+    """Both caps live in .agentry/pipeline.json, and
     turning either dial changes the emitted bytes with no code edit.
 
     Every measurement here is of the BLOCK INSIDE the envelope, which is what
-    inject_budget_bytes caps (task-0081). See
+    inject_budget_bytes caps. See
     test_the_budget_caps_the_block_and_not_the_whole_emitted_object below for
     why that boundary was drawn there and not around the JSON.
     """
@@ -595,10 +593,8 @@ class InjectionBudgetIsConfigTest(InjectTestCase):
         # escapes, so the object is always larger than the block. Capping the
         # object instead would shrink the delivered text by an amount that
         # depends on how many newlines and non-ASCII characters the matched
-        # rows happen to hold, and would quietly invalidate task-0011's
-        # measurement of 3565 against this same 3800.
-        # row_chars 100 packs the block tight against a 2000-byte budget (re-measured
-        # when the footer began naming $AGENTRY_ROOT; 120 no longer fills it):
+        # rows happen to hold.
+        # row_chars 100 packs the block tight against a 2000-byte budget:
         # the object is larger than the block by the envelope. Two bytes
         # of headroom is what makes the two readings distinguishable - on the
         # rejected reading at least one of those rows would be dropped.
@@ -675,9 +671,8 @@ class InjectionBudgetIsConfigTest(InjectTestCase):
         # array reaches .get() and raises AttributeError. This is the ONLY
         # path into cfg_int's except clause: without this case that clause is
         # dead in the suite - replacing its `return default` with `raise`
-        # leaves every other injection test green (measured during the test
-        # stage of task-0011), which means nothing would notice if the
-        # fail-open half of NFR-4 were deleted.
+        # leaves every other injection test green, which means nothing would
+        # notice if the fail-open half were deleted.
         self.pipeline_path.write_text(json.dumps([1, 2, 3]), encoding="utf-8")
         _, out = self.inject_corpus()
         self.assertTrue(out.strip())
@@ -703,7 +698,7 @@ class InjectionBudgetIsConfigTest(InjectTestCase):
         self.assertGreater(len(block.encode("utf-8")), 10)  # the floor, not the cap
 
     def test_the_count_line_says_matched_when_nothing_was_dropped(self):
-        # Criterion 5, the regression check: the two spellings of the count
+        # Criterion 5: the two spellings of the count
         # line still follow whether the budget trimmed anything.
         self.write_cfg({"inject_budget_bytes": 200000})
         _, out = self.inject_corpus()

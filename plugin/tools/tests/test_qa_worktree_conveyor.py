@@ -1,4 +1,4 @@
-"""QA for task-0131 (epic-0004 S3): the conveyor drives several tasks, one per worktree.
+"""The conveyor drives several tasks, one per worktree.
 
 Independent of test_worktree_conveyor.py: every case here runs the REAL stop hook,
 approve, diff_checkpoint and supervisor against a sandbox workspace holding a real
@@ -163,7 +163,7 @@ class StopCase(WorkspaceCase):
 
 
 class SlotTableTest(StopCase):
-    """F5, F11, 2.8: slots against max_parallel, parked runs stop blocking the queue."""
+    """Slots against max_parallel, parked runs stop blocking the queue."""
 
     def test_a_busy_run_is_skipped_and_the_next_task_starts_in_the_free_slot(self):
         self.tree(TASK)
@@ -316,7 +316,7 @@ class ExclusiveRunTest(StopCase):
 
 
 class MarkerTest(StopCase):
-    """F6: only a marker with no live run still silences a free slot."""
+    """Only a marker with no live run still silences a free slot."""
 
     def test_a_marker_for_a_task_with_no_run_silences_the_start(self):
         self.tree(TASK, **self.parked(TASK))
@@ -422,7 +422,7 @@ class SerialEquivalenceTest(StopCase):
 
 
 class StartInstructionTest(StopCase):
-    """F10: with the flag on, advance.py creates the branch and the tree."""
+    """With the flag on, advance.py creates the branch and the tree."""
 
     def test_the_text_says_advance_creates_both_and_forbids_git_checkout(self):
         self.queue(NEXT)
@@ -533,7 +533,7 @@ class ReconcilerTest(StopCase):
 
 
 class ResumeTest(StopCase):
-    """F7: resume checks the slots."""
+    """Resume checks the slots."""
 
     def resume(self, task):
         conn = state.connect()
@@ -599,7 +599,7 @@ class ResumeTest(StopCase):
 
 
 class PauseTest(StopCase):
-    """F8: a pause reads the task's tree and fails closed."""
+    """A pause reads the task's tree and fails closed."""
 
     def setUp(self):
         super().setUp()
@@ -679,7 +679,7 @@ class PauseTest(StopCase):
 
 
 class DiffCheckpointTest(StopCase):
-    """F8: the commit-checkpoint diff comes from the task's tree."""
+    """The commit-checkpoint diff comes from the task's tree."""
 
     def setUp(self):
         super().setUp()
@@ -714,14 +714,14 @@ class DiffCheckpointTest(StopCase):
         self.assertIn("task worktree MISSING", text)
         self.assertIn("--- diff ---", text)
 
-    def test_a_legacy_run_is_read_where_it_always_was(self):
+    def test_a_legacy_run_is_read_in_the_checkout(self):
         self.sql("UPDATE runs SET worktree = '' WHERE task = ?", TASK)
         (self.src / "README.md").write_text("trunk edit\n", encoding="utf-8")
         self.assertIn("trunk edit", diff_checkpoint.capped_diff(TASK))
 
 
 class SupervisorTest(StopCase):
-    """F8 progress evidence."""
+    """Progress evidence."""
 
     def setUp(self):
         super().setUp()
@@ -780,7 +780,7 @@ class DispatchLineTest(StopCase):
         finally:
             conn.close()
 
-    def test_a_legacy_run_gets_the_nag_it_always_got(self):
+    def test_a_legacy_run_gets_the_plain_nag(self):
         self.legacy(TASK)
         self.assertEqual(
             f"{TASK} is at stage 'implement'. Finish the stage work (dispatch the owning "
@@ -847,7 +847,7 @@ class ResumeTextTest(StopCase):
         self.assertIn(f"  - {TASK}: stage=implement status=in_progress "
                       f"{worktree.dispatch_line(TASK)}\n", self.text() + "\n")
 
-    def test_a_legacy_run_line_is_the_old_one(self):
+    def test_a_legacy_run_line_is_the_plain_one(self):
         self.legacy(TASK)
         self.assertIn(f"  - {TASK}: stage=implement status=in_progress\n", self.text() + "\n")
 
@@ -858,7 +858,7 @@ class ResumeTextTest(StopCase):
 
 
 class HookBudgetTest(StopCase):
-    """The Stop hook runs with a time budget (task-0124): the new paths run no subprocess."""
+    """The Stop hook runs with a time budget: the new paths run no subprocess."""
 
     def no_subprocess(self):
         return unittest.mock.patch("subprocess.Popen", side_effect=AssertionError("subprocess"))

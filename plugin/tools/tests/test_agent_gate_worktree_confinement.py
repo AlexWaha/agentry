@@ -1,4 +1,4 @@
-"""task-0134 item 2: a subagent writes only inside its own task worktree.
+"""A subagent writes only inside its own task worktree.
 
 The dispatch prompt of an implement, test or docs agent opens with `Task worktree: task-NNNN`
 alone on a line. agent_gate reads it from the agent's OWN transcript (the way `Swarm zone:` is

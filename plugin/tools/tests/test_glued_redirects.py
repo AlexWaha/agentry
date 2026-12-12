@@ -1,16 +1,16 @@
-"""A redirect glued to a word is still a redirect (task-0102).
+"""A redirect glued to a word is still a redirect.
 
-`REDIR_RE` carried a lookbehind that refused a word character before the
-operator, so `echo hi>src/app.py`, `cat a.txt>f`, `python gen.py>f`, `echo x>>f`,
+A lookbehind in `REDIR_RE` that refused a word character before the
+operator would make `echo hi>src/app.py`, `cat a.txt>f`, `python gen.py>f`, `echo x>>f`,
 `ls 2>&1>f` and (after mask_quoted turns the closing quote into `Q`)
-`echo "hi">f` all returned no write target. A readonly or docs agent could
-overwrite any file with them, and a glued path-qualified NUL (`ls>./NUL`) slipped
-past every NUL deny. `orch_check_bash` also read only the FIRST write fragment,
-so `echo x > docs/a.md; echo y > src/app.py` was allowed for the main thread.
+`echo "hi">f` all return no write target. A readonly or docs agent could
+overwrite any file with them, and a glued path-qualified NUL (`ls>./NUL`) would slip
+past every NUL deny. `orch_check_bash` must also read every write fragment,
+not only the FIRST: `echo x > docs/a.md; echo y > src/app.py` is denied for the main thread.
 
-The lookbehind still guards the second `>` of `>>` / `<>`, so descriptor
-duplications and quoted text below must stay no-write. It no longer guards a
-`-` (task-0108): an unquoted `echo x -> f` is a redirect to `f` in the shell.
+The lookbehind guards the second `>` of `>>` / `<>`, so descriptor
+duplications and quoted text below must stay no-write. It does not guard a
+`-`: an unquoted `echo x -> f` is a redirect to `f` in the shell.
 """
 
 from __future__ import annotations
@@ -43,7 +43,7 @@ GLUED = {
 }
 
 # An unquoted arrow is a redirect: the shell splits `a->b` into the word `a-` and
-# `>b`. The old `-` guard in the lookbehind let all of these through (task-0108).
+# `>b`. A `-` guard in the lookbehind would let all of these through.
 ARROWS = {
     "echo a->b": ">b",
     "echo a-->b": ">b",
@@ -140,8 +140,8 @@ class GluedRedirectYieldsItsRealTargetTest(unittest.TestCase):
 
 
 class UnquotedArrowsAreRealRedirectsTest(unittest.TestCase):
-    """task-0108 (task-0102 review M1). The lookbehind skipped a `-`, so a readonly
-    or docs agent could write a file through `echo x -> f`; the shell does."""
+    """The lookbehind must not skip a `-`: otherwise a readonly or docs agent could
+    write a file through `echo x -> f`, and the shell does."""
 
     def test_the_classifier_reports_the_target_after_the_arrow(self):
         for command, expected in ARROWS.items():
@@ -212,7 +212,7 @@ class OrchestratorChecksEveryWriteFragmentTest(unittest.TestCase):
 
 class GluedPathQualifiedNulIsDeniedInEveryProfileTest(unittest.TestCase):
     """The undeletable entry is the NAME, so `ls>./NUL` creates it like `ls>NUL`.
-    Left open by task-0095, whose NUL scan declined path-qualified glued targets."""
+    The NUL scan must not decline path-qualified glued targets."""
 
     QUALIFIED = ("ls>./NUL", "ls>/tmp/NUL", "ls>a/b/nul", "ls>>sub/NUL", "ls 2>&1>./NUL",
                  'ls>"./NUL"', "bash -c 'ls>a/b/nul'", "echo $(ls>/tmp/Nul)")

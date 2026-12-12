@@ -1,4 +1,4 @@
-"""task-0034, FR-60 and FR-61: repository autodetect and the repos{} / lanes{} write.
+"""Repository autodetect and the repos{} / lanes{} write.
 
 Every test builds its own workspace and its own copy of a config in a project
 sandbox. Nothing here opens the real `.agentry/pipeline.json` for writing.
@@ -179,7 +179,7 @@ class WriteTest(unittest.TestCase):
         path.write_text(json.dumps(rows), encoding="utf-8")
         return str(path)
 
-    # --- R7: layout survives ------------------------------------------------
+    # --- layout survives ------------------------------------------------
 
     def test_only_the_repos_and_lanes_values_change_and_every_other_byte_survives(self):
         before = self.put(AWKWARD)
@@ -243,7 +243,7 @@ class WriteTest(unittest.TestCase):
         self.run_cli("--write", str(self.config), "--table", table)
         self.assertEqual(first, self.disk())
 
-    # --- FR-61: what lands in the config --------------------------------------
+    # --- what lands in the config --------------------------------------
 
     def test_the_ceo_correction_is_what_lands_not_the_detection(self):
         workspace = self.root / "ws"

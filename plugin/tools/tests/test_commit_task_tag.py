@@ -1,9 +1,9 @@
-"""task-0059: the commit gate judges a commit by its `[task-NNNN]` tag.
+"""The commit gate judges a commit by its `[task-NNNN]` tag.
 
-Before, `git commit` was judged by the BRANCH name alone. With two tasks worked
-on one branch - what a preemption leaves behind - an approved task could not
+Judging `git commit` by the BRANCH name alone fails with two tasks worked
+on one branch - what a preemption leaves behind: an approved task could not
 commit because an unfinished sibling shared its branch, and when the commit
-message named one task while the branch named another the gate answered about
+message named one task while the branch named another the gate would answer about
 the wrong one without saying so.
 
 Real git repositories, a real run.db in a sandbox, and handle_bash() end to end.
@@ -107,7 +107,7 @@ class CommitTagGateTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn(f"Commit for {TASK_B} is not approved yet", err)
 
-    def test_untagged_commit_is_judged_by_the_branch_as_before(self):
+    def test_untagged_commit_is_judged_by_the_branch(self):
         code, err = self.gate('git commit -m "no tag here"')
         self.assertEqual(code, 2)
         self.assertIn(f"Commit for {TASK_B} is not approved yet", err)

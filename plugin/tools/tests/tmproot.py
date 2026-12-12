@@ -1,19 +1,15 @@
 """Where the test suite is allowed to write: inside the project, nowhere else.
 
-The measured problem this exists for (task-0069): every `tempfile` call in this
-directory ran with no `dir=`, so the 45 throwaway git repositories one run
-builds, plus the supervisor's lock sandboxes, were created under the HOST temp
-directory - `C:\\Users\\<user>\\AppData\\Local\\Temp` on the machine where it
-was found. Twelve `supervisor*.lock` files and nineteen leftover directories
-were still sitting there across sessions, and six `sup-test-*` directories
-survived long enough to be counted while this task was being written.
+The problem this exists for: a `tempfile` call with no `dir=` creates the
+throwaway git repositories and the supervisor's lock sandboxes under the HOST
+temp directory (`C:\\Users\\<user>\\AppData\\Local\\Temp` on Windows), where
+`supervisor*.lock` files and leftover directories pile up across sessions.
 
 Why that is worse than untidy. Every check this project runs looks INSIDE the
 project: the dash scan, the `nul`/`NUL` sweep, `git status`, the gitignore
 audit, every "the tree is clean" assertion. An artifact written outside the
-project cannot be reported by any of them, so the leak was invisible rather
-than known and tolerated - agents reported clean trees for a day while the
-locks piled up.
+project cannot be reported by any of them, so the leak would be invisible
+rather than known and tolerated.
 
 Five layers, so the next test cannot get this wrong by copying an older one:
 
@@ -25,8 +21,7 @@ Five layers, so the next test cannot get this wrong by copying an older one:
    spawns.
 3. An audit hook records every directory and every file this process creates
    outside the project, into `ESCAPES`. This is the only layer that observes
-   rather than prescribes, and the only one that would have caught the original
-   leak on the day it started.
+   rather than prescribes, and the only one that catches a leak the moment it starts.
 4. `test_zz_tmp_policy.py` asserts the invariants for its own process: `ESCAPES`
    is empty, the run directory is empty when the process ends, nothing
    distinctive appeared in the host temp directory, and no test file touches
@@ -57,9 +52,8 @@ from pathlib import Path
 # plugin/tools/tests/tmproot.py -> the project root.
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
-# The one decision. `tmp/` at the project root, per the User's position on
-# task-0069: temp work belongs in a tmp directory inside the project and should
-# never leave it. Gitignored as `/tmp/`.
+# The one decision. `tmp/` at the project root: temp work belongs in a tmp
+# directory inside the project and should never leave it. Gitignored as `/tmp/`.
 TMP_ROOT = PROJECT_ROOT / "tmp"
 
 # Captured BEFORE the redirect below, so the policy test has the real host temp
@@ -76,23 +70,19 @@ HOST_TMP_AT_START = frozenset(os.listdir(HOST_TMP)) if HOST_TMP.is_dir() else fr
 PREFIXES: set[str] = {"tmp", "supervisor"}
 
 # One directory per RUNNING PROCESS under TMP_ROOT, and it is not decoration.
-# MEASURED while building this: a second suite running in the same workspace
-# (the orchestrator verifying while an agent works) put its own sandboxes in
-# TMP_ROOT, and the empty-at-the-end assertion below read them as this run's
-# leak - a `gate_repo_*` from test_pretool_gate_git.py appeared during a run of
-# test_supervisor.py alone. Under the host temp that collision was invisible
-# because nothing asserted anything. Scoping the assertion to this pid keeps it
-# strict about THIS run and blind to other runs, which is the only way it can be
-# both loud and non-flaky.
+# A second suite running in the same workspace (the orchestrator verifying while
+# an agent works) puts its own sandboxes in TMP_ROOT, and the empty-at-the-end
+# assertion below would read them as this run's leak. Scoping the assertion to
+# this pid keeps it strict about THIS run and blind to other runs, which is the
+# only way it can be both loud and non-flaky.
 RUN_ROOT = TMP_ROOT / f"run-{os.getpid()}"
 RUN_ROOT.mkdir(parents=True, exist_ok=True)
 
 # A run killed before its atexit hook leaves an empty `run-<pid>` behind. It is
-# NOT swept at import, and that is a deliberate reversal: the sweep that used to
-# live here was the sole reason the empty-at-the-end assertion needed a "the
-# directory is missing, call it empty" escape hatch, and an escape hatch in the
-# strongest guard this task has is worth more than a tidy directory. A leftover
-# `run-*` is evidence that a run died, which is exactly what this task wants
+# NOT swept at import: a sweep would need a "the directory is missing, call it
+# empty" escape hatch in the empty-at-the-end assertion, and an escape hatch in
+# the strongest guard here is worth more than a tidy directory. A leftover
+# `run-*` is evidence that a run died, which is exactly what should stay
 # visible. _drop_run_root below removes this run's own.
 
 # Layer 2. `tempfile.tempdir` covers this process; the environment variables
@@ -104,11 +94,10 @@ for _var in ("TMPDIR", "TEMP", "TMP"):
 # One consequence of moving in, and it is load-bearing. Two tests in
 # test_pretool_gate_git.py need a directory that is NOT inside any git
 # repository (repo_bootstrap must fall through a non-repo candidate rather than
-# read it as an unborn HEAD). Under the host temp that was free; inside the
-# project every directory is inside THIS repository, so `git -C <sandbox>
-# rev-parse` walked up and found it - measured, the test failed on the move.
-# A ceiling at TMP_ROOT restores the old answer from git itself instead of
-# faking it: discovery stops here, so a sandbox with no `.git` of its own is
+# read it as an unborn HEAD). Inside the project every directory is inside THIS
+# repository, so `git -C <sandbox> rev-parse` would walk up and find it. A
+# ceiling at TMP_ROOT gets the right answer from git itself instead of faking
+# it: discovery stops here, so a sandbox with no `.git` of its own is
 # genuinely not a repository, while a sandbox that ran `git init` still is.
 # Commands run against the project root are unaffected - TMP_ROOT is not above
 # it.
@@ -145,10 +134,9 @@ def _clear_readonly(func, path, exc) -> None:
 def rmtree(path) -> None:
     """Delete a sandbox for real, and say so loudly when it cannot be deleted.
 
-    The old cleanups passed `ignore_errors=True`, which is exactly how the six
-    leftover `sup-test-*` directories survived: a detached grandchild still held
-    its inherited log handle open, the delete failed, and nothing said a word.
-    Here a failure raises, so a cleanup that does not clean up fails the test.
+    A failure raises instead of being ignored (`ignore_errors=True` would hide a
+    directory kept alive by a detached child holding an inherited log handle),
+    so a cleanup that does not clean up fails the test.
     """
     target = Path(path)
     last: OSError | None = None
@@ -212,14 +200,13 @@ LEAK_MARK = "TMPROOT-LEAK:"
 #   os.mkdir          - every directory. Fires for Path.mkdir, os.makedirs,
 #                       shutil, tempfile.mkdtemp and TemporaryDirectory.
 #   open              - every file. Fires for builtin open(), Path.write_text
-#                       and os.open; there is NO `os.open` event, which is why
-#                       an earlier version watching that name saw nothing while
-#                       `open` fired with ('tmp/x.txt', 'w', 33665).
+#                       and os.open; there is NO `os.open` event, so watching that name
+#                       sees nothing while `open` fires with ('tmp/x.txt', 'w', 33665).
 #   tempfile.mkstemp  - mkstemp and NamedTemporaryFile. Does NOT fire for
-#                       mkdtemp, whatever an earlier comment here claimed.
+#                       mkdtemp.
 # `open` also fires on every read in the suite, so the O_CREAT filter in _watch
-# drops those before any path work: measured cost of the whole hook is inside
-# the run-to-run noise (see the task file).
+# drops those before any path work; the cost of the whole hook is inside
+# the run-to-run noise.
 _WATCHED = frozenset({"os.mkdir", "open", "tempfile.mkstemp"})
 
 
@@ -228,9 +215,8 @@ def _watch(event: str, args) -> None:
 
     This is the observational half of the policy. The constants and the static
     grep say where artifacts SHOULD go; this says where they actually went, and
-    it is the only check that would have caught the original leak on the day it
-    started rather than a day later. An audit hook cannot be uninstalled, which
-    is fine - it is only ever armed by importing a test module.
+    it is the only check that catches a leak as it happens. An audit hook cannot
+    be uninstalled, which is fine - it is only ever armed by importing a test module.
     """
     if event not in _WATCHED or not args:
         return
@@ -251,8 +237,8 @@ def _watch(event: str, args) -> None:
 sys.addaudithook(_watch)
 
 
-# Process-wide fixtures built once and copied per test (task-0157): a template git repository costs
-# six git spawns to build and a directory copy to use, where building it in every setUp cost the six
+# Process-wide fixtures built once and copied per test: a template git repository costs
+# six git spawns to build and a directory copy to use, where building it in every setUp would cost the six
 # spawns thousands of times. It lives BESIDE the run directory, not in it, because the policy test
 # asserts the run directory is empty when the suite ends; the atexit hook below removes it.
 SHARED_ROOT = TMP_ROOT / f"shared-{os.getpid()}"
@@ -324,7 +310,7 @@ def _drop_run_root() -> None:
     worth more than the tidiness.
 
     Also reports the leak. test_zz_tmp_policy.py asserts the same two things, but only for the
-    process it runs in; with one process per test module (the parallel runner, task-0157) it
+    process it runs in; with one process per test module (the parallel runner) it
     cannot see another module's leak, so every process says its own on stderr, under LEAK_MARK,
     where the runner reads it and fails the module."""
     leftovers = sorted(p.name for p in RUN_ROOT.iterdir()) if RUN_ROOT.is_dir() else []

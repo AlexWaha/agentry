@@ -1,14 +1,13 @@
-"""QA (backend) unit-level checks of the dashboard server and its four harness refactors (task-0149).
+"""Unit-level edge-case checks of the dashboard server and the harness modules it shares.
 
-These tests were written adversarially, against the code and not against its own tests. Most pin a
-behaviour that already holds (boundary-safe truncation, the date normaliser, the lane regex, the
-plugin manifest path) so a later edit cannot loosen it. Four of them reproduce defects found by QA
-and fail until the owning module is fixed; each says which in its docstring:
+Most pin boundary behaviour (boundary-safe truncation, the date normaliser, the lane regex, the
+plugin manifest path) so a later edit cannot loosen it. Four cover failure paths that must not
+escape:
 
-  * handoff.uncovered_done_tasks() releases busy markers after an internal error      (core)
-  * ws.decode_message() lets RecursionError escape on deeply nested JSON              (realtime)
-  * stores.scan_tasks() raises when a task file vanishes between listing and stat     (core)
-  * stores.scan_tasks() caches a task whose file could not be read as an empty task   (core)
+  * handoff.uncovered_done_tasks() keeps busy markers after an internal error         (core)
+  * ws.decode_message() turns RecursionError on deeply nested JSON into a protocol error (realtime)
+  * stores.scan_tasks() skips a task file that vanishes between listing and stat      (core)
+  * stores.scan_tasks() does not cache a task whose file could not be read            (core)
 """
 
 # ruff: noqa: E402  (sys.path is extended before the sibling imports resolve)
@@ -38,8 +37,8 @@ WAIVER = "---\ntask: {task}\nwaived: true\nreason: swept with its umbrella\n---\
 
 
 class HandoffMarkerReleaseTest(unittest.TestCase):
-    """NFR-5 and NFR-6: uncovered_done_tasks() is owed() plus the marker release, and an internal
-    error inside the check is fail-open WITHOUT side effects, exactly as before the refactor."""
+    """uncovered_done_tasks() is owed() plus the marker release, and an internal
+    error inside the check is fail-open WITHOUT side effects."""
 
     TASK = "task-9002"
 
@@ -93,9 +92,9 @@ class HandoffMarkerReleaseTest(unittest.TestCase):
         self.assertEqual(busy.FRESH, busy.read(self.TASK).status)
 
     def test_an_internal_error_fails_open_and_leaves_every_marker_in_place(self):
-        """DEFECT (core, handoff.py uncovered_done_tasks): owed() swallows the error and returns [],
-        and the wrapper then calls drop_scaffold_markers(set()), which releases the marker of a
-        document nobody validated. Before the refactor the error returned [] with the marker kept."""
+        """handoff.uncovered_done_tasks(): owed() swallows the error and returns [], and the
+        wrapper must not then call drop_scaffold_markers(set()), which would release the marker
+        of a document nobody validated. The error returns [] with the marker kept."""
         busy.acquire(self.TASK, "handoff")
         with unittest.mock.patch.object(handoff, "covered_required", side_effect=RuntimeError("boom")):
             self.assertEqual([], handoff.uncovered_done_tasks())
@@ -107,7 +106,7 @@ class HandoffMarkerReleaseTest(unittest.TestCase):
 
 
 class WsDecodeMessageTest(unittest.TestCase):
-    """FR-42: a text message that is not valid UTF-8 JSON closes with 1007, and nothing a client
+    """A text message that is not valid UTF-8 JSON closes with 1007, and nothing a client
     sends may end its reader thread any other way."""
 
     def test_invalid_utf8_and_invalid_json_are_1007(self):
@@ -122,8 +121,8 @@ class WsDecodeMessageTest(unittest.TestCase):
                 self.assertEqual(expected, ws.decode_message(data))
 
     def test_deeply_nested_json_is_a_protocol_error_not_a_crash(self):
-        """DEFECT (realtime, ws.py decode_message): json.loads raises RecursionError, which is not a
-        ValueError, so it escapes _on_frame and _read_loop and kills the reader thread: the client
+        """ws.py decode_message: json.loads raises RecursionError, which is not a ValueError,
+        and it must not escape _on_frame and _read_loop and kill the reader thread, or the client
         stays registered, is never answered, never times out and holds one of the eight slots."""
         for nested in (b"[" * 30000 + b"]" * 30000, b'{"a":' * 12000 + b"1" + b"}" * 12000):
             with self.subTest(size=len(nested)):
@@ -155,9 +154,10 @@ class TaskScanRobustnessTest(unittest.TestCase):
         self.assertEqual({"task-0001": ("First", "backlog"), "task-0002": ("Second", "backlog")}, found)
 
     def test_a_file_that_vanishes_between_the_listing_and_its_stat_is_skipped(self):
-        """DEFECT (core, stores.py cached_parse): DirEntry.stat() is a system call on Linux and macOS
+        """stores.py cached_parse: DirEntry.stat() is a system call on Linux and macOS
         (on Windows it is served from the listing), so a task file moved out of the folder by
-        advance.py between scandir() and stat() raises FileNotFoundError and the request is a 500."""
+        advance.py between scandir() and stat() raises FileNotFoundError, which must not
+        become a 500."""
         self.write("task-0001", "Stays")
         self.write("task-0002", "Vanishes")
         real_scandir = stores.os.scandir
@@ -181,9 +181,9 @@ class TaskScanRobustnessTest(unittest.TestCase):
         self.assertEqual(["task-0001"], found)
 
     def test_a_transient_read_failure_is_not_cached_as_an_empty_task(self):
-        """DEFECT (core, stores.py read_capped/cached_parse): read_capped turns every OSError into an
-        empty string, the parse of "" is cached against the file's (mtime, size), and the task then
-        stays blank (no title, type or epic) until the file is next modified."""
+        """stores.py read_capped/cached_parse: read_capped turns every OSError into an
+        empty string, and the parse of "" must not be cached against the file's (mtime, size),
+        or the task stays blank (no title, type or epic) until the file is next modified."""
         self.write("task-0001", "Readable")
         with unittest.mock.patch.object(Path, "open", side_effect=PermissionError("sharing violation")):
             stores.scan_tasks(self.root)

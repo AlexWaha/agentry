@@ -1,4 +1,4 @@
-"""epic-0004 / task-0130: the hook gates judge a task by its OWN worktree.
+"""The hook gates judge a task by its OWN worktree.
 
 Every test builds a real workspace under the project's tmp/: a `src` repo on `main`, real
 `git worktree add` trees under `src-wt/`, a run.db of its own and a pipeline.json of its
@@ -73,7 +73,7 @@ SUBAGENT = {"agent_type": "senior-backend-dev", "agent_id": "a1"}
 
 
 def build_template_repo(path: Path) -> None:
-    """The `src` repo of every WorkspaceCase here, built once per process and copied (task-0157)."""
+    """The `src` repo of every WorkspaceCase here, built once per process and copied."""
     tmproot.git_template(path, {"app/main.py": "x = 1\n"}, ("qa@example.com", "QA"), commit="first")
 
 
@@ -128,8 +128,8 @@ class WorkspaceCase(unittest.TestCase):
         rel = f"src-wt/{task}" if tree else ""
         if tree and fields.get("commit_approved") and "approved_tree" not in fields \
                 and (self.root / rel).is_dir():
-            # An approved task in a tree carries the binding of the tree as it stands
-            # (task-0134): the commit and the merge check it against the tree later.
+            # An approved task in a tree carries the binding of the tree as it stands:
+            # the commit and the merge check it against the tree later.
             fields["approved_tree"] = pretool_gate.tree_binding(self.root / rel, snapshot=True)
         conn = state.connect()
         try:
@@ -163,7 +163,7 @@ class WorkspaceCase(unittest.TestCase):
                               cwd=str(cwd or self.root), orch=orch)
 
 
-# --- F4: the review freeze is per task -------------------------------------------------
+# --- the review freeze is per task -------------------------------------------------
 
 class ReviewFreezeTest(WorkspaceCase):
     """The freeze follows the recorded tree, so it holds with the flag off as well (a
@@ -213,7 +213,7 @@ class ReviewFreezeTest(WorkspaceCase):
 
         self.assertEqual(2, self.edit(self.tree_a / "app" / "main.py")[0])
 
-    def test_without_a_path_the_first_review_run_answers_as_before(self):
+    def test_without_a_path_the_first_review_run_answers(self):
         self.register(TASK_A, "review")
         conn = state.connect()
         try:
@@ -233,7 +233,7 @@ class ReviewFreezeTest(WorkspaceCase):
             self.assertEqual(2, self.edit(self.tree_b / "app" / "main.py")[0])
 
 
-# --- D6: the trunk checkout takes no edits ---------------------------------------------
+# --- the trunk checkout takes no edits ---------------------------------------------
 
 class TrunkFreezeEditTest(WorkspaceCase):
     def test_a_code_edit_in_the_trunk_checkout_is_denied(self):
@@ -572,7 +572,7 @@ class MergeFreshnessTest(WorkspaceCase):
         self.assertEqual(0, code, err)
 
 
-# --- 2.7: the commit and branch checks resolve the task's worktree ------------------------
+# --- the commit and branch checks resolve the task's worktree ------------------------
 
 class PlacementTest(WorkspaceCase):
     """Two trees at once, one approved: each commit is judged by the tree it runs in."""
@@ -778,7 +778,7 @@ class DevLayoutDenyTest(WorkspaceCase):
         self.assertEqual({"bash_prelude"}, holders)
 
 
-# --- fix round: every git call is placed by its own -C and cd ---------------------------------
+# --- every git call is placed by its own -C and cd ---------------------------------
 
 class PerCallPlacementTest(WorkspaceCase):
     """Tree A is approved, tree B is not. A command with several git calls is judged call by
@@ -881,7 +881,7 @@ class PerCallPlacementTest(WorkspaceCase):
                 self.assertEqual(2, code)
                 self.assertIn("judged in the repository it runs in", err)
 
-    def test_a_group_without_a_cd_is_placed_as_before(self):
+    def test_a_group_without_a_cd_is_judged_where_it_runs(self):
         code, err = self.verdict("(git commit -m a)", self.tree_a)
         self.assertEqual(0, code, err)
 
@@ -910,7 +910,7 @@ class PerCallPlacementTest(WorkspaceCase):
         code, err = self.verdict(f"cd {self.a} && git commit -F msg.txt")
         self.assertEqual(0, code, err)
 
-    def test_with_the_flag_off_and_no_recorded_tree_the_whole_command_is_judged_as_before(self):
+    def test_with_the_flag_off_and_no_recorded_tree_the_whole_command_is_judged(self):
         self.set_config(False)
         conn = state.connect()
         try:
@@ -1385,7 +1385,7 @@ class ClusteredBranchFlagTest(WorkspaceCase):
         self.assertEqual(0, code, err)
 
 
-# --- R4: no subprocess in the read-only checks -----------------------------------------------
+# --- no subprocess in the read-only checks -----------------------------------------------
 
 class NoSubprocessTest(WorkspaceCase):
     def test_the_freeze_checks_spawn_nothing(self):

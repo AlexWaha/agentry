@@ -1,5 +1,5 @@
-"""Security fix H2 (umbrella task-0118): `repo_scan.py --write` was an unguarded
-writer of the protected pipeline.json. Its `repos{}.stages` command lists are what
+"""`repo_scan.py --write` is a guarded writer of the protected pipeline.json.
+Its `repos{}.stages` command lists are what
 stack_gate.py runs with shell=True, so a dev agent that could write them could
 run anything at the next gate.
 
@@ -10,7 +10,7 @@ Three layers are pinned here:
      orchestrator attests the main thread, and never touches any other file's
      rules;
   3. the write is atomic (temp file in the same directory + os.replace), which
-     also covers the half-written-file case (L2).
+     also covers the half-written-file case.
 
 Every config here lives in a sandbox; the real .agentry/pipeline.json is only
 named, never opened for writing.

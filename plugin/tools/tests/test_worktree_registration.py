@@ -1,4 +1,4 @@
-"""epic-0004 / task-0129: registration creates, records and announces the task's worktree.
+"""Registration creates, records and announces the task's worktree.
 
 Real advance.py runs against a sandbox workspace holding a real git repo. Covered:
 what the flag governs (creation only), what a refusal leaves behind (nothing), the
@@ -348,7 +348,7 @@ class CreateRunTest(WorkspaceCase):
                     self.create(worktree=bad)
                 self.assertIsNone(self.row())
 
-    def test_a_row_without_a_path_journals_the_same_detail_as_before(self):
+    def test_a_row_without_a_path_journals_its_plain_detail(self):
         self.create()
         conn = sqlite3.connect(self.root / ".agentry" / "state" / "events.db")
         try:

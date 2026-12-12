@@ -1,4 +1,4 @@
-"""task-0135: pretool_gate.under_home_claude lets the user's own global
+"""pretool_gate.under_home_claude lets the user's own global
 ~/.claude/CLAUDE.md be edited, and nothing else under ~/.claude/ except plans/.
 
 The home directory is a temp dir patched in as Path.home(), so the real

@@ -1,9 +1,9 @@
-"""task-0161: a hook must decode its stdin payload as UTF-8 whatever the code page is.
+"""A hook must decode its stdin payload as UTF-8 whatever the code page is.
 
 On Windows a hook's stdin is a pipe that Python opens with the ANSI code page. Claude Code writes
 UTF-8, so json.load(sys.stdin) decodes it as cp1252, and the UTF-8 continuation bytes 0x81, 0x8D,
 0x8F, 0x90 (the Cyrillic letters below) are undefined there: UnicodeDecodeError, which each hook's
-fail-open handler turned into "no payload". Every test runs the real entry point as a subprocess
+fail-open handler would turn into "no payload". Every test runs the real entry point as a subprocess
 with a cp1252 stdin and a payload carrying those letters, and asserts the hook ACTS on it.
 """
 
@@ -143,7 +143,7 @@ class Cp1252StdinTest(unittest.TestCase):
         self.assert_fails_open(b'{"agent_type": "\xff\xfe"}')
 
     def test_every_hook_fails_open_on_a_payload_with_a_utf8_bom(self):
-        # json refuses a leading BOM; before the fix the cp1252 decode refused it too. Claude Code
+        # json refuses a leading BOM, and so does a cp1252 decode. Claude Code
         # never writes one, so the pinned behaviour is the quiet fail-open, not a decode.
         self.assert_fails_open(b"\xef\xbb\xbf" + self.payload(agent_type="reviewer"))
 

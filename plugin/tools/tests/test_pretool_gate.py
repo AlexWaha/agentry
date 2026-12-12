@@ -1,7 +1,7 @@
 """Unit tests for the pure gate functions in pipeline/pretool_gate.py.
 
-Covers task-0001's C-2 (planning-and-documentation exemption) additions plus
-the pre-existing branch/dash gate helpers. Only pure functions are exercised
+Covers the planning-and-documentation exemption plus
+the branch/dash gate helpers. Only pure functions are exercised
 here - no subprocess/git calls, no filesystem, no network.
 """
 
@@ -23,7 +23,7 @@ import pretool_gate
 
 
 class MatchesC2Test(unittest.TestCase):
-    """task-0001 FR-21/FR-22: the planning-and-documentation path set."""
+    """The planning-and-documentation path set."""
 
     def test_claude_plans_path_matches(self):
         self.assertTrue(pretool_gate.matches_c2(".agentry/plans/2026-01-01-foo.md"))
@@ -38,11 +38,11 @@ class MatchesC2Test(unittest.TestCase):
         self.assertTrue(pretool_gate.matches_c2("CHANGELOG.md"))
 
     def test_backslash_path_is_normalized(self):
-        # Regression guard: a .md extension would also satisfy the root-markdown
+        # A .md extension would also satisfy the root-markdown
         # branch even without normalization (that regex has no "/" requirement),
         # so this must use a non-.md file to actually isolate the backslash-to-
         # forward-slash normalization instead of accidentally riding the other
-        # branch. See qa-engineer's task-0001 test-stage finding.
+        # branch.
         self.assertTrue(pretool_gate.matches_c2(".agentry\\tasks\\backlog\\task-0043.txt"))
 
     def test_agentry_plans_path_matches(self):
@@ -58,8 +58,7 @@ class MatchesC2Test(unittest.TestCase):
         self.assertTrue(pretool_gate.matches_c2(".agentry/tasks/backlog/task-0043.md"))
 
     def test_paths_explicitly_outside_c2_do_not_match(self):
-        # Contract C-2's explicit exclusion list (spec Data and API Contracts,
-        # and task-0001 Notes) - these must never be swept in by a widened prefix.
+        # The explicit exclusion list - these must never be swept in by a widened prefix.
         outside = (
             "plugin/tools/pipeline/state.py",
             ".claude/agents/reviewer.md",
@@ -86,7 +85,7 @@ class MatchesC2Test(unittest.TestCase):
 
 
 class PlanningOnlyCommitTest(unittest.TestCase):
-    """task-0001 FR-21/FR-22: all-or-nothing over the staged file list."""
+    """All-or-nothing over the staged file list."""
 
     def test_all_staged_files_match_c2_is_exempt(self):
         with unittest.mock.patch.object(
@@ -106,7 +105,7 @@ class PlanningOnlyCommitTest(unittest.TestCase):
 
 
 class IsBookkeepingTest(unittest.TestCase):
-    """Lint-fixed in task-0043 (tuple startswith); behavior must be unchanged."""
+    """Path prefixes that count as bookkeeping."""
 
     def test_dot_claude_path_is_bookkeeping(self):
         self.assertTrue(pretool_gate.is_bookkeeping(".agentry/tasks/backlog/task-0043.md"))
@@ -124,14 +123,14 @@ class IsBookkeepingTest(unittest.TestCase):
 class OrchestratorDenyMessageTest(unittest.TestCase):
     """The message must name every tree the predicate accepts.
 
-    orch_allowed_path() accepted .agentry/ from the FR-13 move onward while the
-    deny message still listed only .claude/ - so the gate behaved correctly and
-    then told the denied orchestrator the wrong place to write instead.
+    If orch_allowed_path() accepts .agentry/ while the deny message lists only
+    .claude/, the gate behaves correctly and then tells the denied orchestrator
+    the wrong place to write instead.
 
-    The earlier version of this test hardcoded its own prefix tuple, which
-    pinned today's three trees instead of the invariant: a FOURTH tree added to
-    the predicate passed, because the test never asked the predicate what it
-    accepts. Both assertions below now read pretool_gate.ORCH_ALLOW_PREFIXES -
+    A test that hardcodes its own prefix tuple pins the current three trees
+    instead of the invariant: a FOURTH tree added to the predicate would pass,
+    because the test never asked the predicate what it accepts. Both assertions
+    below read pretool_gate.ORCH_ALLOW_PREFIXES -
     the single definition the predicate iterates and the message formats - and
     the second test denies the predicate any prefix of its own."""
 
@@ -156,8 +155,8 @@ class OrchestratorDenyMessageTest(unittest.TestCase):
 
     def test_predicate_accepts_no_tree_outside_the_shared_tuple(self):
         # A tree added as a branch inside orch_allowed_path() instead of to the
-        # tuple would be accepted while the message stayed silent - the exact
-        # FR-13 shape. Nothing enumerable proves its absence, so this pins the
+        # tuple would be accepted while the message stayed silent.
+        # Nothing enumerable proves its absence, so this pins the
         # source: the only directory-prefix literals the function may contain
         # are the ones in the shared tuple.
         source = inspect.getsource(pretool_gate.orch_allowed_path)
@@ -207,12 +206,10 @@ class HasForbiddenDashTest(unittest.TestCase):
 
 
 class MaskQuotedRedirectTest(unittest.TestCase):
-    """task-0004 (FR-4 inventory, pretool_gate row): a `>` inside a quoted span
-    is not a redirect.
+    """A `>` inside a quoted span is not a redirect.
 
-    Observed, not hypothetical: a tool call carrying `>` inside a Python format
-    string was denied as shell file-authoring while the FR-4 inventory was being
-    reviewed. The mask preserves length, so a quoted TARGET stays detectable
+    A tool call carrying `>` inside a Python format string must not be denied as
+    shell file-authoring. The mask preserves length, so a quoted TARGET stays detectable
     while a quoted OPERATOR stops matching."""
 
     def test_quoted_comparison_is_not_a_redirect(self):
@@ -243,19 +240,18 @@ class MaskQuotedRedirectTest(unittest.TestCase):
         self.assertEqual("", pretool_gate.redirect_write_target(f"make 2>{unix_null}"))
 
     def test_a_bare_nul_is_a_write_not_a_discard(self):
-        # task-0074: this used to assert "" - the sink reading, inverted on this
-        # host, where the redirect creates a real file. See test_nul_entry.py.
+        # On this host the redirect creates a real file, so it is not a sink.
+        # See test_nul_entry.py.
         self.assertEqual("2>NUL", pretool_gate.redirect_write_target("make 2>NUL"))
 
 
 class RepoBootstrapOrderingTest(unittest.TestCase):
-    """task-0001: repo_bootstrap() must be evaluated before current_branch().
+    """repo_bootstrap() must be evaluated before current_branch().
 
     On a genuinely unborn repo, git plumbing for the current branch is
     unreliable (no HEAD to resolve), so the bootstrap exemption has to
     short-circuit the commit check before current_branch()/task_from_branch()
-    ever run. This was the original agent's stated reason for the ordering in
-    handle_bash() and it must survive the delete-and-hand-restore intact.
+    ever run.
     """
 
     def _patched(self, **overrides):
@@ -285,29 +281,25 @@ class RepoBootstrapOrderingTest(unittest.TestCase):
 
 
 class ForbidDevNullGateTest(unittest.TestCase):
-    """The Unix-redirect deny, driven rather than assumed (task-0067).
+    """The Unix-redirect deny, driven rather than assumed.
 
-    The gate has existed since onboarding and `gates.forbid_dev_null` shipped as
-    `false`, so the deny at check_destructive_and_repl() never ran: the rule was
-    stated in CLAUDE.md, in rules/quality-standard.md and in the user's global
-    instructions, and enforced nowhere. It rested on everyone remembering, and
-    during this very task the orchestrator used the redirect and was allowed.
+    With `gates.forbid_dev_null` off, the deny at check_destructive_and_repl()
+    never runs: a rule stated only in CLAUDE.md and rules/quality-standard.md
+    rests on everyone remembering. These tests drive the real gate.
 
-    What is true on this host, both spellings finally measured (task-0070 test
-    stage, git-bash MINGW64, 2026-09-14):
+    What is true on this host (git-bash MINGW64) for both spellings:
 
       * `2>/dev/null` DISCARDS the output and creates nothing. MSYS2 provides a
-        real character device (`test -c /dev/null` succeeds). The reason this
-        gate carried for months - that it "creates a literal `nul` file" - was
-        folklore, and this deny is policy, not physics.
+        real character device (`test -c /dev/null` succeeds). This deny is
+        policy, not physics: it does not create a literal `nul` file.
       * `2>NUL` is the spelling that actually breaks. bash has no device named
         NUL, so it opens a file: `ls missing 2>NUL` in an empty directory leaves
         a 63-byte entry named NUL containing the error text. Windows then
         resolves that name as the reserved device, so Python cannot unlink it
         (WinError 5) and only a bash `rm -f` clears it.
 
-    So the correct advice is still "do not redirect", but for one spelling out of
-    two, and for a different reason than was written down.
+    So the advice is "do not redirect": for one spelling because it breaks, for
+    the other by policy.
 
     The forbidden token is assembled from pieces on purpose. This file is read by
     humans grepping for the pattern, and a test that has to contain the thing it
@@ -330,8 +322,7 @@ class ForbidDevNullGateTest(unittest.TestCase):
     def test_the_shipped_config_has_the_gate_switched_on(self):
         # The flag itself, read from the project's real pipeline.json. Every
         # other assertion here forces the value, so without this one the suite
-        # would stay green with the gate disabled again - which is exactly how
-        # it went unnoticed.
+        # would stay green with the gate disabled, and nobody would notice.
         self.assertTrue(pretool_gate.gates_cfg().get("forbid_dev_null"),
                         "gates.forbid_dev_null is off in .agentry/pipeline.json")
 
@@ -344,20 +335,16 @@ class ForbidDevNullGateTest(unittest.TestCase):
                 # The message has to say WHY, or the next person just works
                 # around it. It names the environment and what to do instead.
                 #
-                # task-0070 test stage: it used to assert the message calls this
-                # redirect the thing that "creates a literal `nul` file". That
-                # claim was measured FALSE on this host - /dev/null is a real
-                # character device under MINGW64, the output is discarded and
-                # nothing is created. So the assertion now pins the corrected
-                # reason (policy, not filesystem) plus a guard against the
-                # folklore coming back. Same coupling, true claim.
+                # /dev/null is a real character device under MINGW64, the output
+                # is discarded and nothing is created. So the assertion pins the
+                # true reason (policy, not filesystem) plus a guard against the
+                # message claiming it "creates a literal `nul` file".
                 self.assertIn("denied by project policy", msg)
                 self.assertNotIn("creates a literal `nul` file", msg)
-                # task-0070: it used to name `>NUL` / `2>NUL` as the alternative,
-                # which reproduces the defect - measured under git-bash, `ls
-                # missing 2>NUL` in an empty directory creates a regular file
-                # named NUL. The message must warn against that form rather than
-                # recommend it, and must point at what actually works.
+                # Under git-bash, `ls missing 2>NUL` in an empty directory creates
+                # a regular file named NUL. The message must warn against that
+                # form rather than recommend it, and must point at what actually
+                # works.
                 self.assertIn("Do not use >NUL or 2>NUL", msg)
                 self.assertIn("Drop the redirect", msg)
                 self.assertIn("tmp/", msg)
@@ -372,8 +359,8 @@ class ForbidDevNullGateTest(unittest.TestCase):
     def test_the_nul_forms_are_denied_by_the_bare_nul_check_not_by_this_gate(self):
         # This gate is a substring test for the Unix path, and `NUL` has no
         # slash in it, so it does not match these forms. They are the forms that
-        # DO leave a file behind, while the one this gate denies does not. Since
-        # task-0095 check_bare_nul() denies them in handle_bash for every
+        # DO leave a file behind, while the one this gate denies does not.
+        # check_bare_nul() denies them in handle_bash for every
         # profile, the dev profile included - so the message must be the
         # real-file note, not this gate's policy text.
         for form in ("2>NUL", ">NUL", ">NUL 2>&1"):
@@ -393,10 +380,9 @@ class ForbidDevNullGateTest(unittest.TestCase):
 
 
 class PipedTestSuiteGateTest(unittest.TestCase):
-    """H: piping a test-suite run into a pager/filter deadlocks in Git Bash on
-    Windows (task-0082) - a test child can inherit the pipe's write end, so
-    the sink never sees EOF. Three measured instances on 2026-09-14, four more
-    on 2026-09-29, all on `unittest discover` or the suite piped through
+    """Piping a test-suite run into a pager/filter deadlocks in Git Bash on
+    Windows: a test child can inherit the pipe's write end, so the sink never
+    sees EOF. It happens on `unittest discover` or the suite piped through
     `| tail` from the orchestrator's own shell."""
 
     def drive(self, command: str, flag: bool = True) -> tuple[int, str]:
@@ -451,7 +437,7 @@ class PipedTestSuiteGateTest(unittest.TestCase):
 
     def test_a_narrowed_unittest_run_with_no_discover_token_is_denied(self):
         # `python -m unittest <module>` spawns test children like the full suite
-        # does, so the pipe hazard is the same (task-0123).
+        # does, so the pipe hazard is the same.
         command = "python -m unittest .claude.tools.tests.test_pretool_gate | tail"
         code, msg = self.drive(command)
         self.assertEqual(2, code, msg)
@@ -495,7 +481,7 @@ class PipedTestSuiteGateTest(unittest.TestCase):
 
 
 class MainFailOpenTest(unittest.TestCase):
-    """NFR-4: an internal error in the gate allows the action rather than
+    """An internal error in the gate allows the action rather than
     bricking the session. Forces a real exception inside main()'s dispatch and
     confirms the outer try/except still returns 0 (allow)."""
 
@@ -527,29 +513,21 @@ class MainFailOpenTest(unittest.TestCase):
             self.assertEqual(pretool_gate.main(), 0)
 
     def test_unreadable_stdin_fails_open(self):
-        # json.loads, not json.load: the gate now reads stdin's raw bytes and
-        # decodes UTF-8 itself, so patching the old entry point asserted nothing.
+        # json.loads, not json.load: the gate reads stdin's raw bytes and
+        # decodes UTF-8 itself, so patching json.load would assert nothing.
         with unittest.mock.patch("json.loads", side_effect=OSError("boom")):
             self.assertEqual(pretool_gate.main(), 0)
 
 
 class QuotingAwareRedirectTest(unittest.TestCase):
-    """task-0078: the gate denied text that merely DESCRIBES the redirect.
+    """The gate must not deny text that merely DESCRIBES the redirect.
 
-    Denial 1, measured 2026-09-14 while closing task-0070 and reproduced here
-    against the unchanged code before the fix. The commit message documenting
-    the redirect measurement was written through a heredoc, and the gate read
-    the literal in the MESSAGE BODY as the act itself:
-
-        Redirect to /dev/null is denied by project policy
-        (gates.forbid_dev_null). The reason once given on this deny was wrong
-        and has been removed: measured on this host 2026-09-14 under git-bash
-        MINGW64, /dev/null IS a real character device here, ...
+    A commit message documenting the redirect, written through a heredoc, must
+    not be read as the act itself: the literal in the MESSAGE BODY is data.
 
     The rule itself is untouched - `gates.forbid_dev_null` is the User's and only
-    the User relaxes it. What changed is that the gate now asks whether a REDIRECT
-    OPERATOR sits outside quotes, instead of asking whether the literal appears
-    anywhere in the command text.
+    the User relaxes it. The gate asks whether a REDIRECT OPERATOR sits outside
+    quotes, not whether the literal appears anywhere in the command text.
 
     The forbidden token is assembled from pieces for the same reason
     ForbidDevNullGateTest does it: this file is read by humans grepping for the
@@ -612,16 +590,9 @@ class QuotingAwareRedirectTest(unittest.TestCase):
 
 
 class HeredocBodyIsDataTest(unittest.TestCase):
-    """task-0078 denial 4, measured 2026-09-16 and again 2026-09-29: the
-    orchestrator writing a TASK FILE through a heredoc was denied because the
-    markdown DESCRIBED a trunk push. Verbatim:
-
-        This push cannot be resolved to a target branch, so the gate refuses
-        rather than guessing (an unresolvable push gates). Run git push
-        directly instead of wrapping it in another shell, and name the branch:
-        git push -u origin <type>/task-<id>. The User merges via a PR.
-
-    The command wrote markdown; no git ran."""
+    """The orchestrator writing a TASK FILE through a heredoc must not be denied
+    because the markdown DESCRIBES a trunk push. The command writes markdown; no
+    git runs."""
 
     TASK_FILE = ("cat > .agentry/tasks/backlog/task-0100.md <<'EOF'\n"
                  "## Notes\n\nSolo mode still needs a real git push origin main "
@@ -660,16 +631,11 @@ class HeredocBodyIsDataTest(unittest.TestCase):
 
 
 class GitVerbInProseTest(unittest.TestCase):
-    """task-0078 denial 2, measured 2026-09-14: recording the lesson about
-    denial 1 into the memory store was itself denied, because the branch gate
-    saw a git verb inside a `--fix` PROSE FIELD of a memory.py call and applied
-    branch rules to a command that touches no repository at all:
+    """A git verb inside a `--fix` PROSE FIELD of a memory.py call must not make
+    the branch gate apply branch rules to a command that touches no repository.
 
-        task-XXXX has no row in the run store (...), so the checkpoint approval
-        cannot be verified and the gate refuses rather than assuming approval.
-
-    The old second layer was `f"git {sub}" in command.lower()` - a substring net
-    that cannot tell an invocation from a mention."""
+    A substring net such as `f"git {sub}" in command.lower()` cannot tell an
+    invocation from a mention."""
 
     PROSE = ('python plugin/tools/memory/memory.py --record --kind lesson '
              '--fix "never let a git commit message quote the forbidden literal"')
@@ -702,7 +668,7 @@ class GitVerbInProseTest(unittest.TestCase):
 
 
 class ExecutedNamesTest(unittest.TestCase):
-    """The position rule behind denial 3: a script NAME in an argument is not an
+    """The position rule: a script NAME in an argument is not an
     invocation of that script."""
 
     def test_an_interpreter_runs_its_script_argument(self):
@@ -759,16 +725,15 @@ class ExecutedNamesTest(unittest.TestCase):
 
 
 class HeredocQuoteAwarenessTest(unittest.TestCase):
-    """task-0078 re-implementation, C1: strip_heredocs() scanned the raw text
-    with no notion of quoting and swallowed an unterminated body to the end of
-    the text, so a quoted MENTION of a heredoc opener deleted every command
-    after it.
+    """strip_heredocs() must have a notion of quoting and must not swallow an
+    unterminated body to the end of the text, or a quoted MENTION of a heredoc
+    opener deletes every command after it.
 
         echo "see <<EOF in docs"
         git push origin main
 
-    stripped to `echo "see  in docs"` and the push became invisible to every
-    gate. Heredoc stripping must never delete text that would otherwise be
+    must not be stripped to `echo "see  in docs"`, which hides the push from
+    every gate. Heredoc stripping must never delete text that would otherwise be
     scanned: the opener is recognised only outside quotes, and a missing
     terminator keeps the remaining lines."""
 
@@ -815,10 +780,10 @@ class HeredocQuoteAwarenessTest(unittest.TestCase):
 
 
 class NestedRedirectTest(unittest.TestCase):
-    """task-0078 re-implementation, C3: redirects_to_dev_null() never recursed
-    into a nested shell body, unlike redirect_write_target() and git_invokes()
-    next to it, so `bash -c 'ls >/dev/null'` was allowed where the bare form was
-    denied. `eval` carries the same body in a different wrapper."""
+    """redirects_to_dev_null() recurses into a nested shell body, like
+    redirect_write_target() and git_invokes() next to it, so `bash -c 'ls >/dev/null'`
+    is denied like the bare form. `eval` carries the same body in a different
+    wrapper."""
 
     UNIX_NULL = "/" + "dev" + "/" + "null"
 
@@ -863,12 +828,11 @@ class NestedRedirectTest(unittest.TestCase):
 
 
 class CommandSubstitutionTest(unittest.TestCase):
-    """task-0078 re-implementation, H1: `$( ... )` and backticks run a command
-    the shell splits differently from shlex - `echo $(git push origin main)`
-    tokenises to `$(git`, `push`, `main)`, so the git regex never matched a
-    `git` token and the push was invisible. Quoted, `"$(git push)"` is one
-    token and equally invisible. The inner text is now analysed as a command in
-    its own right."""
+    """`$( ... )` and backticks run a command the shell splits differently from
+    shlex - `echo $(git push origin main)` tokenises to `$(git`, `push`, `main)`,
+    so a git regex over tokens would never match a `git` token. Quoted,
+    `"$(git push)"` is one token. The inner text is analysed as a command in its
+    own right."""
 
     UNIX_NULL = "/" + "dev" + "/" + "null"
 
@@ -909,13 +873,11 @@ class CommandSubstitutionTest(unittest.TestCase):
 
 
 class MaskLineAlignmentTest(unittest.TestCase):
-    """task-0078 second review, C1: mask_quoted() replaced the newlines INSIDE a
-    quoted span with filler, so `mask_quoted(cmd).split("\\n")` produced fewer
-    lines than `cmd.split("\\n")` and split_heredocs() indexed `masked[i]` off
-    the end. The IndexError propagated to main(), which catches Exception and
-    allows - so a multi-line quoted argument did not merely evade one check, it
-    switched the whole gate off. Measured before the fix: all three of these
-    exited 0."""
+    """mask_quoted() must keep the newlines INSIDE a quoted span, so
+    `mask_quoted(cmd).split("\\n")` has as many lines as `cmd.split("\\n")`.
+    Otherwise split_heredocs() indexes `masked[i]` off the end, the IndexError
+    propagates to main(), which catches Exception and allows - and a multi-line
+    quoted argument would switch the whole gate off."""
 
     UNIX_NULL = "/" + "dev" + "/" + "null"
     HIDDEN_PUSH = "git commit -m 'msg\n<<' && git push origin main"
@@ -928,7 +890,7 @@ class MaskLineAlignmentTest(unittest.TestCase):
                                  len(pretool_gate.mask_quoted(command).split("\n")))
 
     def test_split_heredocs_does_not_raise_on_a_multiline_quoted_argument(self):
-        pretool_gate.split_heredocs(self.HIDDEN_PUSH)  # used to raise IndexError
+        pretool_gate.split_heredocs(self.HIDDEN_PUSH)  # must not raise IndexError
 
     def test_the_push_behind_a_multiline_quote_is_resolved(self):
         self.assertTrue(pretool_gate.git_invokes(self.HIDDEN_PUSH, "push"))
@@ -953,7 +915,7 @@ class MaskLineAlignmentTest(unittest.TestCase):
 
 
 class ParserTotalityFuzzTest(unittest.TestCase):
-    """task-0078 second review, C1 guard. A gate that raises is an ALLOW here
+    """A gate that raises is an ALLOW here
     (every main() catches Exception by design, so a bug cannot brick the agent),
     which makes totality over arbitrary text a security property rather than a
     style preference. Every parser in the file is run over a small cross product
@@ -994,12 +956,12 @@ class ParserTotalityFuzzTest(unittest.TestCase):
 
 
 class SubstitutionDepthTest(unittest.TestCase):
-    """task-0078 second review, H1: exceeding MAX_SHELL_DEPTH was an ALLOW, and
-    every `$(` cost a level, so `echo $($($($(git push origin main))))` - two
-    free characters per level - ran past the ceiling and was allowed against a
-    protected branch (measured, exit 0). A substitution is not a nested shell:
-    the bodies are flattened onto the one depth charge the outermost pays, and
-    running out of depth is now a deny."""
+    """Exceeding MAX_SHELL_DEPTH must not be an ALLOW, and a `$(` must not cost a
+    level, or `echo $($($($(git push origin main))))` - two free characters per
+    level - would run past the ceiling and be allowed against a protected
+    branch. A substitution is not a nested shell: the bodies are flattened onto
+    the one depth charge the outermost pays, and running out of depth is a
+    deny."""
 
     def test_a_four_deep_substituted_push_is_resolved(self):
         self.assertTrue(pretool_gate.git_invokes(
@@ -1034,9 +996,9 @@ class SubstitutionDepthTest(unittest.TestCase):
 
 
 class ModuleInterpreterFlagTest(unittest.TestCase):
-    """task-0078 second review, M1: exec_names_of() read the script an
-    interpreter is handed as an argument or on stdin, but never its `-m`
-    operand, so `python3 -m approve` named no script and passed every profile."""
+    """exec_names_of() reads the script an interpreter is handed as an argument
+    or on stdin, and its `-m` operand too, so `python3 -m approve` names a
+    script and is judged by every profile."""
 
     COMMAND = ("cd plugin/tools/pipeline && "
                "python3 -m approve --task task-0078 --gate commit")

@@ -1,13 +1,13 @@
-"""A push is judged by the ref it pushes, not by the branch checked out (task-0111).
+"""A push is judged by the ref it pushes, not by the branch checked out.
 
-Observed live on 2026-10-06: with `bugfix/task-0110` checked out and a recorded
-`approve.py --trunk-push`, `git push origin main` was denied as "Push for task-0110
-is not approved yet". handle_bash() took the task from HEAD and never looked at the
-refspec, so the solo-mode trunk publication needed the trunk checked out, which
-forced the orchestrator to wait for (or disturb) an in-flight task's working tree.
+With a task branch checked out and a recorded `approve.py --trunk-push`,
+`git push origin main` must not be denied as "Push for task <id> is not approved
+yet": handle_bash() looks at the refspec, so the solo-mode trunk publication does
+not need the trunk checked out and the orchestrator never has to wait for (or
+disturb) an in-flight task's working tree.
 
-Every class below drives handle_bash() against a real git repo. The first group was
-red on the unchanged code; the second pins what must NOT loosen.
+Every class below drives handle_bash() against a real git repo. The first group pins
+the ref-based judgement; the second pins what must NOT loosen.
 """
 
 # ruff: noqa: E402  (sys.path is extended before the sibling imports resolve)
@@ -94,8 +94,8 @@ def trunk_checked_out(runs: dict | None = None):
 
 
 class TrunkPushFromTaskBranchTest(unittest.TestCase):
-    """Red on the unchanged code: HEAD's task was asked for an approval that the
-    pushed ref never needed."""
+    """HEAD's task must not be asked for an approval that the pushed ref never
+    needs."""
 
     def test_the_trunk_push_is_allowed_in_every_ref_form_with_the_task_unapproved(self):
         for command in TRUNK_SPELLINGS:
@@ -162,8 +162,8 @@ class TrunkPushFromTaskBranchTest(unittest.TestCase):
 
 
 class MixedPushNeedsBothApprovalsTest(unittest.TestCase):
-    """Red on the unchanged code only in the sense that it was refused for the
-    wrong reason; the allow cases are what the fix has to get right."""
+    """A mixed push must be refused for the right reason; the allow cases are
+    what the ref-based judgement has to get right."""
 
     MIXED = ("git push origin main bugfix/task-9111",
              "git push origin main HEAD",
@@ -202,7 +202,7 @@ class MixedPushNeedsBothApprovalsTest(unittest.TestCase):
         self.assertEqual(2, code)
 
     def test_from_the_trunk_checkout_the_trunk_approval_alone_does_not_cover_the_task(self):
-        """HEAD names no task there, so the old code let the task branch ride on
+        """HEAD names no task there, so the task branch must not ride on
         the trunk approval."""
         command = f"git push origin main {BRANCH}"
         with trunk_checked_out({TASK: {}}) as repo:
@@ -222,7 +222,7 @@ class MixedPushNeedsBothApprovalsTest(unittest.TestCase):
 
 
 class TaskPushStillNeedsItsApprovalTest(unittest.TestCase):
-    """Must stay denied, as it was before the fix."""
+    """A push of a task branch must stay denied."""
 
     TASK_PUSHES = ("git push origin bugfix/task-9111",
                    "git push -u origin bugfix/task-9111",
@@ -509,7 +509,7 @@ class FanOutPushTest(unittest.TestCase):
 
 
 class TrunkMarkerNamesTheRemoteTest(unittest.TestCase):
-    """task-0113 gap 1. `git push <url> main` and `git push upstream main` both
+    """`git push <url> main` and `git push upstream main` both
     resolved to ['main'] and spent a marker that was meant for origin."""
 
     def test_a_push_to_another_remote_or_a_url_is_refused_and_leaves_the_marker(self):
@@ -664,8 +664,8 @@ class ApproveTrunkPushRecordsTheRemoteTest(unittest.TestCase):
 
 
 class PlanningOnlyCommitChainTest(unittest.TestCase):
-    """task-0113 gap 2. A planning-only commit returned allow() before the push
-    was looked at: its task check never ran and the trunk marker was never spent."""
+    """A planning-only commit must not return allow() before the push is looked
+    at: its task check runs and the trunk marker is spent."""
 
     COMMIT = 'git commit -m "plan notes"'
 
@@ -736,9 +736,9 @@ class PlanningOnlyCommitChainTest(unittest.TestCase):
 
 
 class AbbreviatedAndAliasedPushSpellingsTest(unittest.TestCase):
-    """task-0113 gap 3. git accepts any unambiguous prefix of a long option and a
-    bare `:` or `heads/main` as refspecs; none of them was recognised, so each could
-    publish main with only a task approval."""
+    """git accepts any unambiguous prefix of a long option and a bare `:` or
+    `heads/main` as refspecs; each must be recognised, or it could publish main
+    with only a task approval."""
 
     FAN_OUT = ("git push --al origin", "git push --all origin", "git push --mir origin",
                "git push --mi origin", "git push --bra origin", "git push --b origin",
@@ -815,9 +815,8 @@ class AbbreviatedAndAliasedPushSpellingsTest(unittest.TestCase):
 
 
 class RefWithACaretStaysClosedTest(unittest.TestCase):
-    """task-0113 gap 4, pinned because it is the documented behavior: since
-    task-0111 a source that is neither a branch name nor the trunk names no task,
-    so `main^0:main` from the trunk checkout is refused even with the marker."""
+    """A source that is neither a branch name nor the trunk names no task, so
+    `main^0:main` from the trunk checkout is refused even with the marker."""
 
     def test_main_caret_zero_to_main_is_refused_and_leaves_the_marker(self):
         with trunk_checked_out() as repo:

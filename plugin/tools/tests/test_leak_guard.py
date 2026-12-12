@@ -1,4 +1,4 @@
-"""task-0041 L1: the leak guard in throwaway git repos.
+"""The leak guard in throwaway git repos.
 
 A bare-less origin is not needed: `origin/main` is just a ref, so each case
 creates it with `update-ref` after the seed commit.

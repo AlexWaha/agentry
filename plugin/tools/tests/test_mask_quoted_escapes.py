@@ -1,15 +1,14 @@
-"""mask_quoted follows the shell's quoting, not a regex (task-0108).
+"""mask_quoted follows the shell's quoting, not a regex.
 
-The regex `'[^']*'|"[^"]*"` ended a double-quoted span at an ESCAPED quote, so the
-tail of `ssh h "psql -e \\"select 1 where price>0\\""` was scanned as live shell
-and its `>` read as a redirect. The task-0102 corpus diff (49,252 real commands)
-found 35 of those denials once the glued form was caught too. The scanner now
+The regex `'[^']*'|"[^"]*"` would end a double-quoted span at an ESCAPED quote, so the
+tail of `ssh h "psql -e \\"select 1 where price>0\\""` would be scanned as live shell
+and its `>` read as a redirect. The scanner
 treats a backslash-escaped quote as text, pairs the quotes of a `$( ... )` inside
 double quotes among themselves, and masks comments.
 
 Every case here is judged against what bash does, in both directions: text that
 bash reads as quoted must stop looking like a redirect, and a redirect bash
-would execute must still be found - the old mask HID `echo \\" > f \\"`.
+would execute must still be found - a mask must not HIDE `echo \\" > f \\"`.
 """
 
 from __future__ import annotations
@@ -45,7 +44,7 @@ NESTED_TEXT = (
     'echo "$(grep -c "it(" f)"; grep "b->c" f',
 )
 
-# Real redirects bash executes. The first three were invisible to the old mask.
+# Real redirects bash executes. A regex mask would hide the first three.
 STILL_WRITES = {
     'echo \\" > f \\"': "> f",
     "echo \\' > f \\'": "> f",
@@ -97,7 +96,7 @@ class NestedQuotesInASubstitutionTest(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertEqual("", pretool_gate.redirect_write_target(command))
 
-    def test_a_substitution_body_cut_at_a_quoted_paren_is_the_old_defect(self):
+    def test_a_substitution_body_is_not_cut_at_a_quoted_paren(self):
         # The parenthesis count read the `(` in "it(" as structure and cut the body
         # in the wrong place, so a later quoted arrow was scanned as live text.
         body = pretool_gate.command_substitutions('echo "$(grep -c "it(" f)"; grep "b->c" f')
@@ -178,7 +177,7 @@ class OtherContextsStayUnmaskedTest(unittest.TestCase):
     def test_a_heredoc_body_a_shell_could_run_is_scanned(self):
         # runs_a_shell() cannot tell `cat <<EOF` from `bash <<EOF` once the body
         # has an unbalanced quote and a shebang, so the body is kept and its
-        # redirects count. A false positive, not a hole; the fix is in runs_a_shell.
+        # redirects count. A false positive, not a hole; the precision belongs to runs_a_shell.
         command = "cat > s.sh <<'EOF'\n#!/bin/bash\n# don't\n> \"$OUT\"\nEOF"
         self.assertEqual(['> s.sh', '> "$OUT"'], list(pretool_gate.redirect_write_fragments(command)))
 
@@ -219,9 +218,9 @@ class MaskIsTotalAndLinearTest(unittest.TestCase):
 
 
 class RedirectPatternsAreLinearOnDigitRunsTest(unittest.TestCase):
-    """task-0108 (task-0102 review L5). `\\d*` ahead of the operator retried from
-    every digit of a run, so n digits cost n^2 steps: 40,000 of them took 10.6 s
-    in REDIR_RE and 10.2 s in NUL_REDIR_RE, after which the gate timed out."""
+    """`\\d*` ahead of the operator must not retry from every digit of a run:
+    n digits would cost n^2 steps, and 40,000 of them in REDIR_RE or NUL_REDIR_RE
+    would run the gate into its timeout."""
 
     def test_a_long_digit_run_costs_milliseconds(self):
         text = "1" * 40000

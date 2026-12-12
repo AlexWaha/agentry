@@ -1,4 +1,4 @@
-"""Security fix M2 (umbrella task-0118): hooks/refusal_notice.py must not be
+"""hooks/refusal_notice.py must not be
 spoofable. The notice appears only when the command really RUNS advance.py for a
 task, the output starts with the JSON document, the document is a refusal for
 that same task, and the text shown is the fixed template - never the raw `human`

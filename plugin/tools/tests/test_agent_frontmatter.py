@@ -1,7 +1,7 @@
 """Agent frontmatter invariants: 31 files, every field present, every value legal.
 
-FR-56 to FR-59 of spec-0001. The counts are the point: a field dropped from one
-file out of 31 is invisible in review and silently changes how that agent runs.
+The counts are the point: a field dropped from one file out of 31 is invisible in
+review and silently changes how that agent runs.
 Every accepted-value set below was read out of the Claude Code binary
 (2.1.270; `omitClaudeMd` out of 2.1.296), not assumed: `color` from the subagent palette map, `effort` from
 the effort enum, `cacheTtl` from the experimental schema ("5m" or "1h").
@@ -27,31 +27,31 @@ AGENT_COUNT = 31
 # Claude Code subagent color palette.
 COLORS = {"red", "blue", "green", "yellow", "purple", "orange", "pink", "cyan"}
 EFFORTS = {"low", "medium", "high", "xhigh", "max"}
-# Routing rule, User decision 2026-09-29 (.agentry/project/token-policy.md,
-# "Routing"): every agent defaults to sonnet; the only named exception is
-# architect (opus). fable is not an accepted model anywhere (task-0093).
+# Routing rule (.agentry/project/token-policy.md, "Routing"): every agent defaults
+# to sonnet; the only named exception is architect (opus). fable is not an accepted
+# model anywhere.
 MODELS = {"opus", "sonnet"}
 DEFAULT_MODEL = "sonnet"
 MODEL_EXCEPTIONS = {"architect": "opus"}
 # rules/communication.md: an agent that inherits a prompting session mode routes
 # its permission prompts through the main conversation, where they read as the
-# orchestrator interrupting the User. Recorded incident, so the value is pinned.
+# orchestrator interrupting the User. The value is pinned.
 PERMISSION_MODE = "bypassPermissions"
-# NFR-5 forbids em dash and en dash everywhere. Built from codepoints, never
+# Em dash and en dash are forbidden everywhere. Built from codepoints, never
 # written literally, so this file passes the same gate it pins.
 FORBIDDEN_DASHES = (chr(0x2014), chr(0x2013))
 
-# task-0116 D3: agent -> (gate profile, the tools its `allow_scripts:` key names).
+# agent -> (gate profile, the tools its `allow_scripts:` key names).
 ALLOW_SCRIPT_AGENTS = {
     "performance-benchmarker": ("readonly", ("k6", "lighthouse", "npx")),
     "evidence-collector": ("readonly", ("playwright", "npx")),
     "accessibility-auditor": ("readonly", ("axe", "lighthouse", "pa11y", "npx")),
 }
 
-# task-0106: omitClaudeMd on exactly these 19 and no others. The key is read from the
+# omitClaudeMd on exactly these 19 and no others. The key is read from the
 # 2.1.296 binary (agent schema: "Run this agent without the user, project and local
 # CLAUDE.md instruction files when it runs as a subagent; managed policy files are
-# kept"; the frontmatter parser takes true or "true"). Measured on 2.1.296: it removes
+# kept"; the frontmatter parser takes true or "true"). On 2.1.296 it removes
 # the user CLAUDE.md, the project CLAUDE.md files and the .claude/rules walk, and
 # leaves nested CLAUDE.md files (docs/technical/claude-code-2.1.296-delta.md,
 # section 5). The profile is docs or readonly on purpose: those two profiles are
@@ -69,7 +69,7 @@ OMIT_CLAUDE_MD_AGENTS = {
     "technical-writer", "ux-researcher", "ux-ui-designer",
 }
 
-# FR-57: cacheTtl on exactly these eight and no others.
+# cacheTtl on exactly these eight and no others.
 CACHE_TTL_AGENTS = {
     "senior-backend-dev", "senior-frontend-dev", "qa-engineer", "devops-engineer",
     "data-engineer", "rapid-prototyper", "reviewer", "security-engineer",
@@ -77,7 +77,7 @@ CACHE_TTL_AGENTS = {
 
 # Every authority below is PARSED, never transcribed. A transcription passes
 # once the authority changes and the agent files do not, which is the exact
-# drift FR-56 and FR-58 exist to catch: they say "matches the plan's Phase 5
+# drift the model, effort and maxTurns checks exist to catch: they say "matches the plan's Phase 5
 # table" and "matches the MAX_TURNS map", not "matches this copy of them".
 # Each parse asserts its own yield, so a format change fails loudly here
 # instead of silently yielding an empty map that nothing can contradict.
@@ -92,7 +92,7 @@ CACHE_TTL_AGENTS = {
 def _phase_5() -> dict[str, tuple[str, str]]:
     """The Model and Effort columns of the plan's Phase 5 table.
 
-    The Model column is superseded by the routing rule (task-0093) and is no
+    The Model column is superseded by the routing rule and is no
     longer asserted against; only the Effort column is still authoritative.
     """
     text = PLAN.read_text(encoding="utf-8")
@@ -107,7 +107,7 @@ def _phase_5() -> dict[str, tuple[str, str]]:
 
 
 def _departments() -> dict[str, set[str]]:
-    """FR-59: department membership, from the team roster in .claude/CLAUDE.md."""
+    """Department membership, from the team roster in .claude/CLAUDE.md."""
     text = ROSTER.read_text(encoding="utf-8")
     chunks = re.split(r"\*\*(Technical|Support|Business|Content & Growth) department", text)
     depts = {}
@@ -121,7 +121,7 @@ def _departments() -> dict[str, set[str]]:
 
 
 def _max_turns() -> dict[str, int]:
-    """FR-58: the MAX_TURNS map, from apply_optimization.py itself."""
+    """The MAX_TURNS map, from apply_optimization.py itself."""
     match = re.search(r"^MAX_TURNS = (\{.*\})$", APPLY_OPTIMIZATION.read_text(encoding="utf-8"),
                       re.MULTILINE)
     assert match, f"no MAX_TURNS map in {APPLY_OPTIMIZATION}"
@@ -138,7 +138,7 @@ PROFILES = {"dev", "docs", "readonly"}
 
 
 def _profile(text: str) -> str | None:
-    """The gate profile an agent declares in its own `profile:` key (task-0038)."""
+    """The gate profile an agent declares in its own `profile:` key."""
     return _scalar(text, "profile")
 
 
@@ -185,7 +185,7 @@ class AgentFrontmatterTest(unittest.TestCase):
                 self.assertEqual(_scalar(text, "permissionMode"), PERMISSION_MODE)
 
     def test_model_matches_the_routing_rule(self):
-        """FR-56 (task-0093): sonnet by default, architect is the one exception.
+        """Sonnet by default, architect is the one exception.
 
         Walks a fresh Glob of AGENTS_DIR rather than trusting self.agents, so a
         filtering bug that silently drops a file cannot hide a missed check -
@@ -237,7 +237,7 @@ class AgentFrontmatterTest(unittest.TestCase):
                 )
 
     def test_every_agent_declares_a_profile_and_no_hooks(self):
-        # task-0038: Claude Code ignores `hooks:` on plugin agents and ${CLAUDE_PLUGIN_ROOT}
+        # Claude Code ignores `hooks:` on plugin agents and ${CLAUDE_PLUGIN_ROOT}
         # exists only inside plugin hooks, so the gates are registered once at plugin level
         # and read the profile from this key. A `hooks:` block left behind would run a gate
         # twice, or against a path that no longer exists.
@@ -256,7 +256,7 @@ class AgentFrontmatterTest(unittest.TestCase):
         self.assertEqual({n: _profile(t) for n, t in self.agents.items()}, roster)
 
     def test_allow_script_flags_are_on_exactly_the_three_named_readonly_agents(self):
-        # task-0116 D3: the readonly and docs profiles are default-deny on Bash, and
+        # The readonly and docs profiles are default-deny on Bash, and
         # the measuring agents get their tools by name in `allow_scripts:`. A fourth
         # agent growing a flag, or one of these losing it, is a change the User decides.
         found = {}

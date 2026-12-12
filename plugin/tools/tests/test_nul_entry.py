@@ -1,7 +1,6 @@
-"""A bare NUL is a real file on this host, not a discard sink (task-0074, and
-the absorbed task-0076).
+"""A bare NUL is a real file on this host, not a discard sink.
 
-Measured 2026-09-14 under git-bash MINGW64 and re-measured for this task: bash
+Under git-bash MINGW64 bash
 has no device named NUL, so a redirect to a bare `NUL` opens a REGULAR FILE in
 the current directory. Win32 then resolves that name as the reserved device,
 which is why Python reports `is_file()` False for it, `exists()` True for it in
@@ -11,12 +10,12 @@ every directory whether or not the entry is there, and cannot unlink it
 Two halves, one artifact:
 
 * The gates (`redirect_write_target`, reached by agent_gate's readonly and docs
-  profiles and by the orchestrator gate) used to list `nul` as a discard sink,
-  so an agent that could not write could create the one file nothing can
+  profiles and by the orchestrator gate) must not list `nul` as a discard sink,
+  or an agent that could not write could create the one file nothing can
   delete. Pure string tests, run on every platform.
-* `session_start.cleanup_nul()` could not remove the entry it exists to remove.
+* `session_start.cleanup_nul()` must remove the entry it exists to remove.
   These tests need a REAL entry, so they run only on Windows with Git bash, and
-  they build it the way task-0070 did: `touch` through the pinned Git bash, no
+  they build it with `touch` through the pinned Git bash, no
   shell redirect in any spelling. A bare `bash` from Python on this host is WSL
   bash, a different operating system, so the binary is pinned and `uname` is
   asserted before any of it is believed.
@@ -148,7 +147,7 @@ class BareNulIsARealFileGateTest(unittest.TestCase):
 
     def test_the_control_a_real_target_is_denied_by_the_same_profiles(self):
         # Without this a red result above could mean the harness never denies a
-        # redirect at all, which is a different bug from the one claimed.
+        # redirect at all, which is a different bug from the one tested for.
         for handler in (agent_gate.handle_readonly, agent_gate.handle_docs):
             with self.subTest(handler=handler.__name__):
                 code, msg = self.bash_call(handler, "ls > out.txt")
@@ -164,11 +163,10 @@ class BareNulIsARealFileGateTest(unittest.TestCase):
 
 
 class PathQualifiedNulStaysDeniedTest(unittest.TestCase):
-    """Already caught before this task, and it must stay caught: a fix that
+    """A path-qualified NUL is denied, and must stay denied: a check that
     REPLACED the working comparison (basename, endswith, a new regex) instead of
-    adding to it would turn each of these into an allow. Green on unchanged
-    code by design - the value is in what it refuses to let the fix trade away
-    (lesson a-mechanical-rename-finds-strings-not-meanings)."""
+    adding to it would turn each of these into an allow. The value is in what it
+    refuses to let a change trade away."""
 
     TARGETS = ("./NUL", "sub/NUL", "sub/nul", "../NUL", "E:/proj/tmp/NUL", "C:\\x\\Nul")
 
@@ -194,7 +192,7 @@ class PathQualifiedNulStaysDeniedTest(unittest.TestCase):
 
 
 class NulColonIsOnlyCaughtByTheTextNetTest(unittest.TestCase):
-    """task-0108 (task-0102 review L2). NUL_REDIR_RE is a second net behind the
+    """NUL_REDIR_RE is a second net behind the
     fragment loop of check_bare_nul(), and `ls>NUL:` is the one spelling ONLY it
     catches: the loop reports the target `NUL:`, whose last path component is
     not `nul`. Delete the net and this is the test that goes red."""
@@ -231,7 +229,7 @@ class NulColonIsOnlyCaughtByTheTextNetTest(unittest.TestCase):
 
 class NamesContainingNulAreNotMatchedTest(unittest.TestCase):
     """No substring matching: a legitimate write to `nullable.py` or `annul.txt`
-    is judged exactly as before."""
+    is judged by its real name."""
 
     NAMES = ("nullable.py", "annul.txt", "nul.txt", "NULL")
 
@@ -268,7 +266,7 @@ class NamesContainingNulAreNotMatchedTest(unittest.TestCase):
 
 @needs_git_bash
 class ExistsIsATrapTest(unittest.TestCase):
-    """Why the fix lists the directory instead of asking about the path."""
+    """Why the cleanup lists the directory instead of asking about the path."""
 
     def test_exists_is_true_for_the_name_in_a_directory_with_no_such_entry(self):
         root = tmproot.sandbox(self, "nulexists")

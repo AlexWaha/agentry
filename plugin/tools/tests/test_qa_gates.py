@@ -1,13 +1,13 @@
-"""QA coverage for task-0125 (shared abbreviation helper, shared Bash prelude) and task-0123
-(narrowed unittest / pytest runs piped into a filter), added on top of the developer's
-test_gate_prelude and test_piped_narrowed_suite.
+"""Coverage of the shared abbreviation helper, the shared Bash prelude and narrowed
+unittest / pytest runs piped into a filter, on top of test_gate_prelude and
+test_piped_narrowed_suite.
 
-What this file adds:
-- the refactored git option abbreviation compared with the pre-refactor body, token by token;
+What this file covers:
+- the git option abbreviation compared with a reference body, token by token;
 - every prelude cause in several spellings, through the real profile handlers;
 - the false-positive list for the widened pipe matcher (commands that must stay allowed);
 - more denied shapes (interpreter flags, quoting, wrappers, sink spellings);
-- the fix round: abbreviated option spellings (`--wai`, `sed --i`), the pipe matcher inside
+- abbreviated option spellings (`--wai`, `sed --i`), the pipe matcher inside
   nested bodies and across a whole pipe chain, and wrappers that take an option value.
 """
 
@@ -239,7 +239,7 @@ class PreludeOrderAgainstTheSuiteGuardTest(unittest.TestCase):
     """readonly and docs ran: approve, waive, setter, piped suite, protected write, memory
     target. bash_prelude puts the piped-suite check after the whole prelude. A command with
     two causes may therefore name the other cause first for these two profiles: accepted by
-    the User in the plan (D1), pinned here as the behaviour (finding QA-G1)."""
+    the User in the plan, pinned here as the behaviour."""
 
     PIPED = "python -m unittest discover -s tests | tail"
     MEMORY = "python plugin/tools/memory/memory.py --export --out /etc/x.json"
@@ -362,7 +362,7 @@ class MoreDeniedShapesTest(unittest.TestCase):
         ("python -m unittest tests.x | grep FAIL | wc -l", "grep"),
     )
     # Decided, not accidental: help and version output never spawns a child, but the matcher
-    # reads spelling only, and these were already denied for pytest before task-0123.
+    # reads spelling only, and these are denied for pytest too.
     HARMLESS_BUT_DENIED = (
         "pytest --version | head",
         "pytest --help | head",
@@ -397,11 +397,11 @@ class MoreDeniedShapesTest(unittest.TestCase):
 
 
 class AbbreviatedWaiveFlagTest(unittest.TestCase):
-    """Finding QA-G4 (High, present on main before task-0125): handoff.py takes its options
-    through argparse, which accepts any unambiguous prefix, so `--wai TASK` records a waiver
-    exactly like `--waive TASK`. runs_waive used to read the literal token only, and handoff.py
-    is on the readonly and docs allowlists, so every profile could record a User waiver this
-    way. It now asks the shared is_long_option_prefix."""
+    """handoff.py takes its options through argparse, which accepts any unambiguous prefix,
+    so `--wai TASK` records a waiver exactly like `--waive TASK`. handoff.py is on the
+    readonly and docs allowlists, so runs_waive must not read the literal token only, or
+    every profile could record a User waiver this way. It asks the shared
+    is_long_option_prefix."""
 
     H = "python plugin/tools/pipeline/handoff.py"
 
@@ -438,7 +438,7 @@ class AbbreviatedWaiveFlagTest(unittest.TestCase):
 
 
 class OtherLiteralOptionMatchesTest(unittest.TestCase):
-    """The audit of finding QA-G4 over the rest of the Bash prelude: every option a gate keys
+    """The audit of the rest of the Bash prelude: every option a gate keys
     on is matched with the abbreviation rule of the program that parses it."""
 
     def test_sed_in_place_is_read_in_every_abbreviation(self):
@@ -492,7 +492,7 @@ def nest(command: str, levels: int) -> str:
 
 
 class ShapesTheMatcherSeesInNestedBodiesTest(unittest.TestCase):
-    """Finding QA-G2 (Medium): a test run inside `$( )`, a backtick, `bash -c` or an `eval`
+    """A test run inside `$( )`, a backtick, `bash -c` or an `eval`
     has the same pipe hazard as one at the top level, and `$(python -m unittest x | tail)` is
     the shape an agent reaches for when told to capture. Also the whole pipe chain (`| tee
     f | tail`, `{ run; } | tail`) and wrappers that take an option value before the command."""

@@ -1,8 +1,7 @@
 """The handoff chain gets three size contracts, and none of them may brick the pipeline.
 
-FR-32 (a byte cap on a handoff doc), FR-33 (inject the newest in full and the
-rest as index lines), FR-34 (an epic thread doc capped at 4096 bytes), contract
-C-5 for the config keys.
+A byte cap on a handoff doc, injection of the newest in full and the rest as
+index lines, an epic thread doc capped at 4096 bytes, and the config keys.
 
 Three things these tests exist to pin, in order of how much a mistake costs:
 
@@ -13,10 +12,10 @@ Three things these tests exist to pin, in order of how much a mistake costs:
    DISABLE the cap, not to reject the document - including the ones nothing
    else reaches, because an untested fail-open branch is a branch that gets
    deleted by a refactor without anyone noticing.
-2. **The exemption really exempts.** The User's decision of 2026-09-15 was that
-   the cap binds new documents only; the 18 already over it are grandfathered.
-   `test_an_exempt_task_passes_while_an_identical_one_fails` is that decision
-   encoded: same bytes, same cap, opposite verdicts, the exempt list the only
+2. **The exemption really exempts.** The cap binds new documents only; documents
+   already over it are grandfathered.
+   `test_an_exempt_task_passes_while_an_identical_one_fails` pins that:
+   same bytes, same cap, opposite verdicts, the exempt list the only
    difference.
 3. **Sizes are real bytes on disk.** Every document in these tests is padded to
    an exact `os.path.getsize`, never approximated, because the boundary is what
@@ -93,9 +92,9 @@ def write_sized(path: Path, template: str, size: int, **fields) -> Path:
     boundary, and "about 6200 bytes" cannot tell a working cap from an
     off-by-one. ASCII padding, so one character is one byte.
 
-    `newline="\\n"` is load-bearing on Windows and was found by running this:
-    the default translates every \\n to \\r\\n on write, so the first version of
-    these tests asked for 4200 bytes and put 4212 on disk. The cap counts bytes
+    `newline="\\n"` is load-bearing on Windows:
+    the default translates every \\n to \\r\\n on write, so a test asking for
+    4200 bytes would put 4212 on disk. The cap counts bytes
     from `os.path.getsize`, so the file has to be written with the byte count
     the test intends."""
     body = template.format(pad="", **fields)
@@ -111,7 +110,7 @@ def write_sized(path: Path, template: str, size: int, **fields) -> Path:
 
 
 class CapTest(unittest.TestCase):
-    """FR-32: the byte cap, both sides of the boundary the AC names."""
+    """The byte cap, both sides of the boundary."""
 
     CAP: ClassVar[dict] = {"enabled": True, "min_section_chars": 40,
                            "min_total_chars": 500, "max_total_bytes": 6144}
@@ -138,15 +137,14 @@ class CapTest(unittest.TestCase):
         self.assertEqual([], self.check(self.doc(6100)))
 
     def test_the_boundary_itself_passes(self):
-        # "larger than 6144" in FR-32, so 6144 exactly is not larger.
+        # The cap is "larger than 6144", so 6144 exactly is not larger.
         self.assertEqual([], self.check(self.doc(6144)))
 
     def test_one_byte_over_the_boundary_is_rejected(self):
         self.assertNotEqual([], self.check(self.doc(6145)))
 
     def test_an_exempt_task_passes_while_an_identical_one_fails(self):
-        # The User decision of 2026-09-15, encoded: the cap applies to new
-        # documents only. Same byte count, same cap; the exempt list is the
+        # The cap applies to new documents only. Same byte count, same cap; the exempt list is the
         # only difference between the two verdicts.
         old = self.doc(9000, task="task-0081")
         new = self.doc(9000, task="task-0100")
@@ -172,7 +170,7 @@ class CapTest(unittest.TestCase):
 
 
 class CapFailsOpenTest(unittest.TestCase):
-    """NFR-4 and the Definition of Done: an unusable cap disables the cap.
+    """An unusable cap disables the cap.
 
     Each value here is a separate test rather than a loop, so a failure names
     the value that broke rather than "subTest 3". The document is 9000 bytes in
@@ -223,7 +221,7 @@ class CapFailsOpenTest(unittest.TestCase):
 
 
 class InjectionTest(unittest.TestCase):
-    """FR-33: the newest document in full, every older one as one index line."""
+    """The newest document in full, every older one as one index line."""
 
     def setUp(self):
         self.tmp = tmproot.sandbox(self, "handoff-inject")
@@ -278,12 +276,11 @@ class InjectionTest(unittest.TestCase):
 
 
 class InjectionBudgetTest(unittest.TestCase):
-    """The block has a ceiling of its own, and FR-32 does not provide one.
+    """The block has a ceiling of its own, which the per-document cap does not provide.
 
     Grandfathered documents are exempt from the per-document cap but not from
     being injected, and the index grows by one line per completed task forever,
-    so without this the context-budget epic leaks through its own handoff
-    mechanism."""
+    so without this the injected context grows with every completed task."""
 
     ENABLED: ClassVar[dict] = {"enabled": True}
 
@@ -324,9 +321,8 @@ class InjectionBudgetTest(unittest.TestCase):
                 if ln.startswith("- task-")]
 
     def test_the_oldest_index_lines_go_before_the_document_is_touched(self):
-        # The order the User chose on 2026-09-15, after the reverse order was
-        # built and measured: this block's contract is the newest document in
-        # full, so pointers are spent before content is.
+        # This block's contract is the newest document in full, so pointers
+        # are spent before content is.
         block = self.render(inject_budget_bytes=9300)
         self.assertLessEqual(self.size(block), 9300)
         self.assertNotIn("truncated to fit", block)
@@ -401,7 +397,7 @@ class ChainOrderTest(unittest.TestCase):
         return path
 
     def test_a_touched_old_document_does_not_take_the_full_size_slot(self):
-        # The measured scenario: a rescaffold or a path sweep rewrites an old
+        # A rescaffold or a path sweep rewrites an old
         # document's mtime. Under mtime ordering that document would have been
         # injected in full and the real newest one demoted to an index line.
         self.write("task-0090", "2026-01-01", 9_000_000)   # old, touched today
@@ -424,7 +420,7 @@ class ChainOrderTest(unittest.TestCase):
 
 
 class ThreadTest(unittest.TestCase):
-    """FR-34 and contract C-10: one thread doc per epic, capped at 4096."""
+    """One thread doc per epic, capped at 4096."""
 
     CFG: ClassVar[dict] = {"enabled": True, "thread_max_bytes": 4096}
 
@@ -477,7 +473,7 @@ class ThreadTest(unittest.TestCase):
 
 
 class ShippedConfigTest(unittest.TestCase):
-    """The keys C-5 names, in the file that ships, with the values it names.
+    """The config keys, in the file that ships, with the values it names.
 
     Read from .agentry/pipeline.json rather than from a fixture: a test that
     only proves the code can read a cap it was handed is how a config key goes

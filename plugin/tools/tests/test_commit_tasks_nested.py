@@ -1,4 +1,4 @@
-"""Security fix L1 (umbrella task-0118): pretool_gate.commit_tasks recurses into
+"""pretool_gate.commit_tasks recurses into
 nested shell bodies, so a commit hidden in `sh -c` / `bash -c` / eval / a
 substitution is counted and judged as the task its message tags.
 """

@@ -1,4 +1,4 @@
-"""QA coverage for task-0122 (`approve.py --abandon`), on top of test_approve_abandon.
+"""Coverage for `approve.py --abandon`, on top of test_approve_abandon.
 
 Probes the readers and neighbours of an abandoned run that the dev tests do not
 reach: the Stop hook (owed list, dependency check, drift reconciler), the debt

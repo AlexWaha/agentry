@@ -1,6 +1,6 @@
-"""task-0046 S1: the append-only event journal (pipeline/events.py).
+"""The append-only event journal (pipeline/events.py).
 
-Pins the contract the writers (S2) code against: the closed kind set, the
+Pins the contract the writers code against: the closed kind set, the
 append-only triggers, fail-open on an unwritable path, concurrent writers, the
 two aggregate queries against a seeded journal, and the one-time copy of the
 legacy gate_log rows that never touches the live table.

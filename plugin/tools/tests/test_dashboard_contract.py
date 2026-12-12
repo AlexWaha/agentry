@@ -1,4 +1,4 @@
-"""Contract test (FR-120): the Vitest fixtures are validated against what the server really answers.
+"""Contract test: the Vitest fixtures are validated against what the server really answers.
 
 Every file under dashboard/src/test/fixtures/<group>/ is `{"route": "/api/v1/...", "body": {"data", "meta"}}`.
 The fixture is requested from a sandbox server and the two bodies must have the same keys and the same JSON
@@ -146,7 +146,7 @@ class LiveContractTest(unittest.TestCase):
         root = tmproot.mkdtemp("dash_contract_")
         cls.addClassCleanup(tmproot.rmtree, root)
         project = sandbox.build_project(root / "project", "small")
-        # A code index, so the codegraph routes answer with data and their fixtures are compared (FR-120).
+        # A code index, so the codegraph routes answer with data and their fixtures are compared.
         sandbox.make_codegraph(
             project,
             ["plugin/tools/hooks/a.py", "plugin/tools/pipeline/b.py", "plugin/tools/memory/c.py"],

@@ -1,12 +1,12 @@
-"""task-0121: the handoff and memory debt readers honour an umbrella.
+"""The handoff and memory debt readers honour an umbrella.
 
-After task-0118 merged, its 15 swarm subtasks were swept to done/ and each one then
+When an umbrella merges, its swarm subtasks are swept to done/ and each one would then
 read as an undocumented, unstamped done task, blocking every registration until the
 User approved a waiver per subtask. `state.covering_umbrella()` names the done
 umbrella that documents a subtask, and both readers skip a covered subtask.
 
 Everything here runs on a sandbox copy of the folder layout (tmproot.sandbox); the
-live `.agentry` is never read or written. The layout mirrors the real case: one done
+live `.agentry` is never read or written. The layout mirrors the real layout: one done
 umbrella listing 15 done subtasks of the same epic, some with User waiver docs.
 """
 
@@ -73,7 +73,7 @@ class UmbrellaDebtTest(unittest.TestCase):
         listed = SUBTASKS if listed is None else listed
         self.put(folder or self.done, UMBRELLA,
                  f"epic: {epic}\numbrella: {flag}\nsubtasks: [{', '.join(listed)}]")
-        # The umbrella flag, epic and list are read from the run row (task-0124), and
+        # The umbrella flag, epic and list are read from the run row, and
         # only a row at `done` with the commit approved covers anything.
         conn = state.connect()
         try:

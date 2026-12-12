@@ -1,7 +1,7 @@
-"""FX-3 of task-0120: an allowed program's own flag is a file write.
+"""An allowed program's own flag is a file write.
 
-Two repros from the QA report, both exit 0 through the readonly and docs gates before
-this fix, and both verified with the real tools:
+Two cases, both of which must not exit 0 through the readonly and docs gates, and both
+verified with the real tools:
 
   * `git log -1 --pretty=format:auto --output=.agentry/state/approvals` writes exactly
     `auto` into the approvals file; the same trick with a JSON `--pretty` writes a valid
@@ -10,7 +10,7 @@ this fix, and both verified with the real tools:
     markdown export: pipeline.json, a state file or gate code (a broken gate script exits
     non-2, which is an allow). `--db FILE` creates a store at any path.
 
-The fix is two layers. agent_gate refuses a git call that is not a read (default-deny
+The gate has two layers. agent_gate refuses a git call that is not a read (default-deny
 subcommand plus the options that write or run a program) for readonly and docs, and a
 memory.py `--out`/`--db` outside .agentry/memory/ and tmp/ for every profile; memory.py
 refuses the state tree, pipeline.json and .claude/ itself. Every gate test runs on a
@@ -51,7 +51,7 @@ FORGE_TRUNK_MARKER = ("git log -1 --pretty=format:'{\"trunk\":\"main\"}' "
 class GitWritingCallTest(unittest.TestCase):
     """readonly and docs: a git call is a read or it is refused."""
 
-    # Every spelling here writes a file or runs a program, and exits 0 on the old gate.
+    # Every spelling here writes a file or runs a program, and must be refused.
     WRITING = (
         FORGE_APPROVALS,
         FORGE_TRUNK_MARKER,
@@ -158,7 +158,7 @@ class GitWritingCallTest(unittest.TestCase):
         self.assertEqual(before, target.read_text(encoding="utf-8"))
 
     def test_a_real_git_log_output_flag_does_write_which_is_why_it_is_refused(self):
-        """The premise, measured: git itself writes the file the flag names."""
+        """The premise: git itself writes the file the flag names."""
         out = self.proj / "docs" / "written.txt"
         repo = self.proj / "repo"
         repo.mkdir()
@@ -194,7 +194,7 @@ class GitWritingCallTest(unittest.TestCase):
 
 
 class DevGitWriteTargetTest(unittest.TestCase):
-    """FX-3b: the dev profile keeps git, but a git option that names a file git writes is
+    """The dev profile keeps git, but a git option that names a file git writes is
     judged like a redirect target - protected state, pipeline.json and the live harness are
     refused, a target the gate cannot resolve is refused, ordinary working files are not."""
 
@@ -508,7 +508,7 @@ class MemoryScriptTargetGuardTest(unittest.TestCase):
 
 
 class RealHookRepro(unittest.TestCase):
-    """The QA repros through the process Claude Code starts. The gate refuses them before
+    """The same cases through the process Claude Code starts. The gate refuses them before
     anything runs, so no file of the real tree is at risk."""
 
     @staticmethod

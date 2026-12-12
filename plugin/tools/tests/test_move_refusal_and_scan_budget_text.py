@@ -1,8 +1,8 @@
-"""task-0120 fixer round: four small pins that had no test.
+"""Four small pins: the move refusal text, bookkeeping paths, the scan budget text and a corrupt journal.
 
   * advance.py says the move was refused when a done/ copy sits next to the
     leftover active/ copy, instead of claiming the file is "already in done".
-  * pretool_gate.is_bookkeeping derives from ORCH_ALLOW_PREFIXES (task-0119 AC2).
+  * pretool_gate.is_bookkeeping derives from ORCH_ALLOW_PREFIXES.
   * a command over the scan budget is denied by every agent profile with the
     "too complex to check" text, a plain unbalanced quote keeps its own text.
   * the events.py query CLI reports a corrupt events.db in one line, exit 2.

@@ -1,14 +1,14 @@
-"""task-0057: the busy marker has an owner and a lifecycle, not just a timeout.
+"""The busy marker has an owner and a lifecycle, not just a timeout.
 
-Every check here pins one thing the old marker got wrong:
+Every check here pins one property of it:
 
-- it recorded the pid of advance.py, which exits at once, so any liveness check
-  over it would have called every healthy run dead;
-- nothing released it when the covered work raised, and nothing stopped one
-  marker being written for two tasks;
-- a stale marker looked exactly like no marker, so the hook's nag never said why
+- it records the pid of a process that stays alive, not of advance.py, which
+  exits at once;
+- it is released when the covered work raises, and one marker cannot be written
+  for two tasks;
+- a stale marker is distinguishable from no marker, so the hook's nag says why
   a marker that was supposed to silence it did not;
-- three modules each knew the marker's file name.
+- one module owns the marker's file name.
 """
 
 from __future__ import annotations
@@ -99,7 +99,7 @@ class SessionOwnerTest(MarkerCase):
 
         marker = busy.read("task-0007")
         self.assertIsNone(marker.owner_pid)
-        # Owner unknown: the timeout is the only end, as before this task.
+        # Owner unknown: the timeout is the only end.
         self.assertEqual(busy.FRESH, marker.status)
 
     def test_a_junk_session_pid_records_no_owner(self):
@@ -162,7 +162,7 @@ class OwnerLivenessTest(MarkerCase):
 
 
 class MarkerStartTimeTest(MarkerCase):
-    """task-0073: the supervisor ages a dispatch from Marker.started."""
+    """The supervisor ages a dispatch from Marker.started."""
 
     RECORDED_AT = 1_700_000_000.0
 
@@ -355,7 +355,7 @@ class FailOpenTest(MarkerCase):
                 self.assertFalse(stop_gate.busy_marker_fresh("task-0007"))
 
     def test_an_old_format_marker_is_ignored_for_liveness(self):
-        # Written before this task: `pid` was the writer's, already dead. It must
+        # Written in the old format: `pid` was the writer's, already dead. It must
         # not be read as an owner, or every leftover one becomes OWNER_GONE by
         # accident of a field name.
         busy.path("task-0007").write_text(json.dumps({

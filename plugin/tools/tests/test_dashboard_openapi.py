@@ -1,4 +1,4 @@
-"""docs/technical/dashboard-api.yaml against the server (spec-0002 FR-16).
+"""docs/technical/dashboard-api.yaml against the server.
 
 There is no YAML or JSON-schema library in the standard library, so this module carries a reader for
 the subset of YAML the file uses and a validator for the subset of JSON Schema it uses. Both are

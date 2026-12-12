@@ -1,4 +1,4 @@
-"""task-0119 (M3): state._head_field is the one task-file field reader; task_repo
+"""state._head_field is the one task-file field reader; task_repo
 and task_branch are thin wrappers over it, and codebase_sync takes its repo list
 from git_state.repos().
 """
@@ -39,7 +39,7 @@ class HeadFieldTest(unittest.TestCase):
         (self.dirs[where] / f"{task}.md").write_text(text, encoding="utf-8")
 
     def register(self, task):
-        """Create the run, which records the file's `branch:` (task-0124)."""
+        """Create the run, which records the file's `branch:`."""
         conn = state.connect()
         try:
             state.create_run(conn, task, "feature", "implement")

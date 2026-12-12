@@ -1,6 +1,6 @@
-"""QA additions for task-0134 (tree-bound approvals, confinement to the task worktree).
+"""Edge cases of tree-bound approvals and confinement to the task worktree.
 
-What the two feature files do not pin, found while verifying the acceptance criteria:
+What the two feature files do not pin:
 
 - the binding is the same value from the working tree and from the committed tip under
   `core.autocrlf` (this is Windows, where it is on by default) and for names with spaces

@@ -1,13 +1,11 @@
-"""The temp-location policy, asserted rather than trusted (task-0069).
+"""The temp-location policy, asserted rather than trusted.
 
-The guard this replaces was not a weak guard, it was no guard: nineteen
-`tempfile` calls with no `dir=`, and nothing anywhere that would notice. Twelve
-`supervisor*.lock` files and nineteen directories accumulated in the user
-profile across sessions while every round reported a clean tree, because every
-check this project runs looks inside the project and the artifacts were outside
-it. Absence of a report was read as absence of a leak.
+Every check this project runs looks inside the project, so an artifact written
+outside it (a `tempfile` call with no `dir=`, a `supervisor*.lock` file in the user
+profile) is invisible to them. Absence of a report must not be read as absence of
+a leak.
 
-So the invariants are tests now, and the strongest of them is the last one: a
+So the invariants are tests, and the strongest of them is the last one: a
 full green run leaves the project-local temp directory EMPTY. That is the
 assertion that cannot rot quietly, because a single leaked directory fails it.
 
@@ -44,8 +42,7 @@ STDLIB_DEFAULT_PREFIX = "tmp"
 # Any route to the module: attribute access (`tempfile.mkdtemp(`,
 # `tempfile.TemporaryDirectory(`), a from-import that hides the module name
 # (`from tempfile import mkdtemp`), and an alias that hides it just as well
-# (`import tempfile as tf`, which is what the first mutation written for this
-# test used to slip past an attribute-only pattern). Prose that merely mentions
+# (`import tempfile as tf`, which slips past an attribute-only pattern). Prose that merely mentions
 # the module does not match.
 TEMPFILE_USE = re.compile(r"\btempfile\s*\.|^\s*import\s+tempfile\b"
                           r"|^\s*from\s+tempfile\s+import\b", re.MULTILINE)
@@ -162,11 +159,10 @@ class CleanupIsEnforcedTest(unittest.TestCase):
                          f"{created[0]} survived a setUp that raised")
 
     def test_a_failed_delete_raises_instead_of_being_ignored(self):
-        # How the six leftover `sup-test-*` directories survived: rmtree ran
-        # with ignore_errors=True, the delete failed because a detached
-        # grandchild still held an inherited handle, and nothing said a word.
-        # Here the same failure is loud. Simulated by a path that cannot be
-        # removed because it is a file with a directory's name in the call.
+        # rmtree with ignore_errors=True would hide a delete that fails because a
+        # detached grandchild still holds an inherited handle. Here that failure
+        # is loud. Simulated by a path that cannot be removed because it is a
+        # file with a directory's name in the call.
         doomed = tmproot.sandbox(self, "policy_undeletable_")
         with unittest.mock.patch.object(tmproot.shutil, "rmtree",
                                         side_effect=PermissionError("held open")):
@@ -246,18 +242,17 @@ class NothingEscapedTest(unittest.TestCase):
                          f"{tmproot.PROJECT_ROOT}")
 
     def test_nothing_new_appeared_in_the_host_temp_directory(self):
-        # The invariant the task asks for: no artifact created outside the
+        # The invariant: no artifact created outside the
         # project tree during a full run. Compared against the listing taken
         # when tmproot was first imported, and filtered to names ONLY the suite
         # hands out (every prefix sandbox() was asked for, plus the supervisor
         # lock and this run's own directory) so an unrelated application
         # writing to the host temp mid-run cannot make this flaky.
         #
-        # The stdlib's bare `tmp` default is NOT in that filter (task-0157). It
+        # The stdlib's bare `tmp` default is NOT in that filter. It
         # is the one name every other Python process on the machine also
-        # produces: the task-0156 gate failed on 18 `tmp*` directories that
-        # were another session's browser profiles and video frames, written
-        # while this suite ran. A listing cannot say who made a directory, so a
+        # produces: `tmp*` directories may be another session's browser profiles
+        # and video frames, written while this suite ran. A listing cannot say who made a directory, so a
         # `tmp*` name here proves nothing about this run. A `tmp*` leak by this
         # suite is caught where the author CAN be told: in-process by the audit
         # hook (test_nothing_was_created_outside_the_project_tree_during_the_run)
@@ -294,7 +289,7 @@ class NothingEscapedTest(unittest.TestCase):
                         f"a child process wrote its default temp directory to {stray}")
 
     def test_the_project_temp_directory_is_empty_when_the_suite_ends(self):
-        # The strongest criterion in task-0069, and the reason the rest cannot
+        # The strongest criterion, and the reason the rest cannot
         # rot: every sandbox this suite created has to be gone by now. A cleanup
         # that silently gives up, a fixture that forgets addCleanup, or a new
         # test that makes its own directory all show up here as a name.
@@ -306,10 +301,8 @@ class NothingEscapedTest(unittest.TestCase):
         # RUN_ROOT itself is removed at interpreter exit, so a green run leaves
         # TMP_ROOT as it found it.
         # A hard assertion, with no "the directory is missing, call it empty"
-        # branch. That branch existed only because tmproot used to sweep other
-        # processes' run directories at import and could race a live sibling.
-        # The sweep is gone, so the escape hatch is gone with it - an escape
-        # hatch in the strongest guard this task has was the wrong trade.
+        # branch: tmproot does not sweep other processes' run directories, so
+        # an escape hatch in the strongest guard would be the wrong trade.
         self.assertTrue(tmproot.RUN_ROOT.is_dir(),
                         f"{tmproot.RUN_ROOT} vanished mid-run")
         leftovers = sorted(p.name for p in tmproot.RUN_ROOT.iterdir())
@@ -329,7 +322,7 @@ class NothingEscapedTest(unittest.TestCase):
 
 class EveryProcessReportsItsOwnLeakTest(unittest.TestCase):
     """The two end-of-run assertions above look only at THIS process. With one process per test
-    module (the parallel runner, task-0157) a leak in any other module would pass the gate, so
+    module (the parallel runner) a leak in any other module would pass the gate, so
     tmproot prints LEAK_MARK at exit when its own process leaked, and the runner fails on it.
     Each case runs a real child that imports tmproot, as a test module does."""
 

@@ -1,10 +1,10 @@
 """apply_optimization.py must never turn a model family alias into a pinned id.
 
-task-0093: the routing rule (token-policy.md "Routing") lives on the alias
-(`sonnet` by default, `opus` for architect). `apply_optimization.py` used to
-carry a `MODEL_PINS` map that rewrote `model: sonnet` to `model: claude-sonnet-5`
+The routing rule (token-policy.md "Routing") lives on the alias
+(`sonnet` by default, `opus` for architect). `apply_optimization.py` must not
+carry a `MODEL_PINS` map that rewrites `model: sonnet` to `model: claude-sonnet-5`
 at fleet-rollout time - exactly the kind of pin the routing rule forbids. This
-test proves the rewrite is gone and stays gone: it runs the real
+test proves no such rewrite exists: it runs the real
 `patch_agents()` function against a scratch copy of this repo's own 31 agent
 files (never the live `.claude/agents/`) and asserts nothing pinned comes out
 the other side, and that the routing defaults survive the pass unchanged.
@@ -75,16 +75,15 @@ class ApplyOptimizationModelAliasTest(unittest.TestCase):
         self.assertEqual(after["qa-engineer"], "sonnet")
 
     def test_effort_max_no_longer_includes_qa_engineer(self):
-        # Regression guard for the drift found while auditing EFFORT_MAX
-        # against the Phase 5 plan: qa-engineer's effort is "high", not "max".
+        # qa-engineer's effort is "high", not "max".
         self.assertNotIn("qa-engineer", apply_optimization.EFFORT_MAX)
         self.assertEqual(apply_optimization.EFFORT_MAX,
                           {"reviewer", "security-engineer"})
 
     def test_no_model_pins_map_reintroduced(self):
-        # A successor to MODEL_PINS is exactly the regression this file
-        # exists to catch; fail loudly the moment one reappears rather than
-        # rely only on the behavioural assertions above.
+        # A successor to MODEL_PINS is exactly what this file exists to
+        # catch; fail loudly the moment one appears rather than rely only on
+        # the behavioural assertions above.
         self.assertFalse(hasattr(apply_optimization, "MODEL_PINS"))
 
 

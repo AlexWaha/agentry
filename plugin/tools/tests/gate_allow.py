@@ -1,6 +1,6 @@
 """Shared assertion for tests that pin "this read stays allowed" across agent profiles.
 
-task-0116 made the readonly and docs profiles default-deny on Bash: a program that is
+The readonly and docs profiles are default-deny on Bash: a program that is
 not on agent_gate.ALLOWED_PROGRAMS is refused whatever it does. Several older tests
 pin that a script or redirect CHECK does not misfire on a harmless command, and run
 that command through every profile with `make`, `python -c`, a function definition or

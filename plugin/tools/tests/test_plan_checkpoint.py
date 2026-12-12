@@ -1,12 +1,9 @@
-"""The plan flow's `approval` stage is a real checkpoint (task-0089).
+"""The plan flow's `approval` stage is a real checkpoint.
 
-`pipelines.plan` declared an `approval` stage owned by the User, spelled its key
-`checkpoint` (singular, read by nobody), and advance.stage_checkpoints() then
-filtered every name that was not `commit` or `push` out of the list. A hand-run
-`advance.py --task X` at `approval` therefore walked straight to `breakdown`
-and nothing recorded that a human was skipped.
+A hand-run `advance.py --task X` at `approval` must not walk straight to
+`breakdown` with nothing recording that a human was skipped.
 
-These tests pin the repair: the stage names its checkpoint in the plural like
+These tests pin: the stage names its checkpoint in the plural like
 every other stage, advance.py parks on it and refuses to move until it is
 approved, the approval is a durable run.db column, no level can grant it, and a
 subagent cannot record it.

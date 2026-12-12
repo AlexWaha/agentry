@@ -1,4 +1,4 @@
-"""task-0028, FR-43 and FR-44: stack_gate.py resolves its commands and paths from
+"""stack_gate.py resolves its commands and paths from
 the `repos{}` config, and an empty stage is an explicit pass, never a failure.
 
 Each test writes its own config into a temp workspace, so none of them depends
@@ -57,7 +57,7 @@ class StackGateTest(unittest.TestCase):
                 contextlib.redirect_stdout(out):
             return stack_gate.main(), out.getvalue()
 
-    # --- FR-43: empty is a pass, loudly -------------------------------------
+    # --- empty is a pass, loudly -------------------------------------
 
     def test_an_empty_command_list_passes_and_names_the_repo_and_stage(self):
         self.config({"agentry": {"path": ".", "stack": "python",
@@ -86,7 +86,7 @@ class StackGateTest(unittest.TestCase):
             self.assertEqual(0, code, stage)
             self.assertIn(f"agentry: no {stage} gate - explicit pass", printed)
 
-    # --- FR-44: commands and paths come from the config ---------------------
+    # --- commands and paths come from the config ---------------------
 
     def test_the_commands_run_in_the_repo_path_and_return_their_exit_code(self):
         (self.root / "svc").mkdir()
@@ -149,7 +149,7 @@ class StackGateTest(unittest.TestCase):
         self.assertEqual("", resolve(entries, "frontend"))
         self.assertEqual("", resolve(entries, ""))
 
-    # --- fail open: NFR-4 ---------------------------------------------------
+    # --- fail open ---------------------------------------------------
 
     def test_no_repos_config_is_a_not_configured_pass_that_says_nothing_was_checked(self):
         (self.root / ".agentry" / "pipeline.json").write_text("{}", encoding="utf-8")

@@ -1,4 +1,4 @@
-"""task-0038 S3: the two roots (tools/paths.py) and what hangs off them.
+"""The two roots (tools/paths.py) and what hangs off them.
 
 PLUGIN_ROOT is where the code sits; PROJECT_ROOT is CLAUDE_PROJECT_DIR and nothing
 else - never a walk up from the cwd, because src/ and every src-wt/<task>/ tree carry
@@ -135,13 +135,13 @@ class EnvironmentHandoffTest(unittest.TestCase):
 
     def test_the_suite_never_writes_into_an_inherited_env_file(self):
         """A live session exports its own CLAUDE_ENV_FILE and session_start.main()
-        appends to it; tests/__init__.py must clear it (task-0039). The child runs
+        appends to it; tests/__init__.py must clear it. The child runs
         a test that drives main() unpatched on that point, with the variable set."""
         target = tmproot.sandbox(self, "envfile_") / "host-session-env.sh"
         target.write_bytes(b"# host session env\n")
         proc = subprocess.run(
             [PYTHON, "-m", "unittest", "discover", "-s", "plugin/tools", "-p", "test_human_output.py",
-             "-k", "test_without_a_blocked_run_the_output_is_the_same_plain_text_as_before"],
+             "-k", "test_without_a_blocked_run_the_output_is_plain_text"],
             cwd=str(TOOLS_DIR.parent.parent), capture_output=True, text=True, timeout=120,
             env={**os.environ, "CLAUDE_ENV_FILE": str(target)})
         out = proc.stdout + proc.stderr

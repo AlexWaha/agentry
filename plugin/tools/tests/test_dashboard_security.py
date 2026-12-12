@@ -1,4 +1,4 @@
-"""The security model of the dashboard server (spec-0002 FR-54 to FR-63).
+"""The security model of the dashboard server.
 
 Most checks run against a DashboardServer started on a thread in this process (fast, and it lets
 a test patch a route or the mimetypes registry); the token, log-silence and launch-line checks run

@@ -1,4 +1,4 @@
-"""stores.py: the read-only data access of the dashboard (spec-0002 FR-1 to FR-3, FR-10, FR-12, FR-15).
+"""stores.py: the read-only data access of the dashboard.
 
 Everything runs on sandbox folders (tmproot.sandbox); no harness module is needed here.
 """
@@ -83,7 +83,7 @@ class RoConnectTest(unittest.TestCase):
             conn.execute("SELECT 1")
 
     def test_the_file_can_be_renamed_and_renamed_back_after_use(self):
-        # On Windows a leaked handle makes os.replace fail (spec FR-3 / NFR-13).
+        # On Windows a leaked handle makes os.replace fail.
         db = make_db(self.root / "real.db")
         with stores.store(db) as conn:
             conn.execute("SELECT * FROM t").fetchall()

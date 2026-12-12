@@ -1,4 +1,4 @@
-"""task-0030, FR-45: `lanes{}` binds each lane to one repo, and the Stop hook
+"""`lanes{}` binds each lane to one repo, and the Stop hook
 offers a lane only the backlog tasks bound to that repo.
 
 Three layers. `state.lanes()` / `lane_repo()` read the config; `read_backlog()`
@@ -241,7 +241,7 @@ GOOD_TASK = {"id": "task-0002", "deps": [], "repo": "web"}
 
 class UnknownRepoDecideTest(unittest.TestCase):
     """decide() names a task whose repo is no key of repos{}: through the
-    run-less FR-37 counter, only when the lane has nothing else to start."""
+    run-less counter, only when the lane has nothing else to start."""
 
     def setUp(self):
         self.tmp = tmproot.sandbox(self, "lane_unknown_")
@@ -394,7 +394,7 @@ class TwoLanesDrivenForRealTest(unittest.TestCase):
                              .read_text(encoding="utf-8"))
         self.assertEqual({"key": "repo:task-0005", "count": 1}, counter)
 
-    def test_without_lanes_both_lanes_see_the_whole_backlog_as_before(self):
+    def test_without_lanes_both_lanes_see_the_whole_backlog(self):
         root = self.workspace({"0001": "web", "0002": "api"}, cfg=config(lanes=None))
         for lane in ("", "backend"):
             with self.subTest(lane=lane):
