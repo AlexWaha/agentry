@@ -1028,6 +1028,15 @@ profile). What each layer does and does not cover:
     writing commands; `zones.py --prove` and `--release` for every subagent.
 - **Swarm zones** (see "Swarm mode") bind the dev profile only, and inherit the
   interpreter and `npm install` holes above.
+- **The orchestrator gate's shell writers.** `orch_unplaced_write` judges the
+  operands of `cp`, `mv`, `rm`, `ln`, `mkdir`, `chmod`, `touch`, `install`, `dd of=`,
+  `find -delete` and the like where each one resolves, after a `cd` before it.
+  Still blind: (1) a directory change it does not track (`popd`, `cd -`, a bare
+  `cd`, `cd ~`, the end of a subshell); (2) writers it does not read (`xargs
+  <writer>`, `find -exec` and `-fprint`, rsync, `tar -x -C`, unzip, `curl -o`,
+  `sort -o`, robocopy, xcopy, `cmd /c copy`, PowerShell, `$cmd` as argv0);
+  (3) git calls that rewrite the working tree; (4) a redirect target, which
+  resolves against the project root and not against the `cd` in front of it.
 
 ### Deploying a harness change (the GitHub release flow)
 

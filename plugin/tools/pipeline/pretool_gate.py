@@ -1663,10 +1663,63 @@ def orch_check_edit(file_path: str) -> int:
                 f".claude/rules/orchestration.md)")
 
 
-def orch_check_bash(command: str) -> int:
+# What the shell rewrites before a command runs, so the word as written does not say
+# where the write lands: a variable or substitution, a leading `~`, a brace expansion.
+ORCH_EXPANSION_RE = re.compile(r"[$`]|^~|\{[^{}]*(?:,|\.\.)[^{}]*\}")
+# Returned by orch_unplaced_write for a command text the tokeniser cannot read.
+ORCH_UNTOKENISED = "<untokenisable command>"
+ORCH_GIT_LOCK_RE = re.compile(r"(?:^|/)\.git/index\.lock$", re.IGNORECASE)
+
+
+def orch_housekeeping(name: str, tok: str) -> bool:
+    """`rm` of a stray NUL entry (any directory) or of a git `index.lock`: the session
+    cleanup the quality standard documents, allowed wherever it points."""
+    path = tok.replace("\\", "/")
+    return name == "rm" and (path.rsplit("/", 1)[-1].lower() == "nul"
+                             or bool(ORCH_GIT_LOCK_RE.search(path)))
+
+
+def orch_unplaced_write(command: str, cwd: str = "") -> str:
+    """The first path a shell writer (cp, mv, rm, mkdir, touch, ln, chmod, install,
+    find -delete, ...) names that lies outside the orchestrator allowlist, else ''. The
+    operands are agent_gate's, the same reader the trunk freeze and the swarm zones
+    use, each judged where it resolves: against the directory its own command runs in,
+    after any `cd` before it. An operand the shell expands (ORCH_EXPANSION_RE) cannot
+    be placed, so it is returned as written. A command text that cannot be tokenised
+    while it holds a mutating command returns ORCH_UNTOKENISED. `rm` of a NUL entry or
+    of `.git/index.lock` is the documented cleanup (orch_housekeeping). The main thread
+    fails open on an error, as trunk_bash_write does. The import is lazy because
+    agent_gate imports this module."""
+    try:
+        import agent_gate
+
+        for text in orch_scan_texts(command):
+            if agent_gate.walk_segments(text, cwd) is None and agent_gate.bash_mutates(text):
+                return ORCH_UNTOKENISED
+        triples = [(tok, dirs, name)
+                   for tok, dirs, name in agent_gate.write_operands(command, cwd, paths_only=True)
+                   if name]
+        triples.extend((tok, dirs, "")
+                       for tok, dirs in agent_gate.trunk_write_operands(command, cwd, git=False))
+        for tok, dirs, name in triples:
+            tok = tok.strip().strip("'\"")
+            if not tok or orch_housekeeping(name, tok):
+                continue
+            if ORCH_EXPANSION_RE.search(tok):
+                return tok
+            for base in dirs:
+                if not orch_allowed_path(os.path.join(base, msys_to_win(strip_streams(tok)))):
+                    return tok
+    except Exception:
+        return ""
+    return ""
+
+
+def orch_check_bash(command: str, cwd: str = "") -> int:
     """Deny shell-based file authoring by the orchestrator: redirects and tee
-    into non-allowlisted paths, in-place editors, patch application. Pipeline
-    tooling, read-only git and the approval-gated commit/push flow stay intact."""
+    into non-allowlisted paths, writers (cp, mv, rm, ...) naming one, in-place
+    editors, patch application. Pipeline tooling, read-only git and the
+    approval-gated commit/push flow stay intact."""
     if not orch_enabled():
         return allow()
     for frag in redirect_write_fragments(command):
@@ -1694,6 +1747,20 @@ def orch_check_bash(command: str) -> int:
         if ORCH_PATCH_RE.search(masked):
             return deny("Orchestrator never applies patches (patch / git apply). Dispatch "
                         "the owning agent instead. (orchestrator_gate)")
+    target = orch_unplaced_write(command, cwd)
+    if target:
+        if target == ORCH_UNTOKENISED:
+            why = ("the command cannot be tokenised (an unbalanced quote?) and holds a "
+                   "mutating command, so where it writes cannot be judged. Quote it plainly")
+        elif ORCH_EXPANSION_RE.search(target):
+            why = (f"'{target}' comes from a shell expansion the gate cannot place. Write the "
+                   f"path literally")
+        else:
+            why = (f"'{target}' is named by a shell writer (cp, mv, rm, mkdir, ...) and lies "
+                   f"outside the bookkeeping allowlist ({', '.join(ORCH_ALLOW_PREFIXES)}, "
+                   f"README*, root CLAUDE.md)")
+        return deny(f"Orchestrator never writes files outside the allowlist: {why}, or dispatch "
+                    f"the owning agent instead. (orchestrator_gate)")
     return allow()
 
 
@@ -4417,7 +4484,7 @@ def handle_bash(command: str, cwd: str = "", orch: bool = False) -> int:
             check_bare_nul(command),                    # NUL is a real file
             check_piped_test_suite(command),            # H
             check_commit_attribution(command),         # D
-            orch_check_bash(command) if orch else allow(),  # orchestrator profile
+            orch_check_bash(command, cwd) if orch else allow(),  # orchestrator profile
         ):
             if check != 0:
                 return check

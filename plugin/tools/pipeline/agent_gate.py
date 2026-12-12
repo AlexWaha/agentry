@@ -1019,9 +1019,20 @@ def option_operands(args: list, value_options: frozenset) -> list:
     return out
 
 
+def is_nul_cleanup(tests: list) -> bool:
+    """Whether the find expression after its start points is exactly the documented
+    cleanup of a stray NUL entry: `-iname nul -delete`, `-name` too, with an optional
+    leading `-type f`. Anything else around it (`-o`, a second test) is not."""
+    low = [tok.lower() for tok in tests]
+    if low[:2] == ["-type", "f"]:
+        low = low[2:]
+    return len(low) == 3 and low[0] in ("-iname", "-name") and low[1] == "nul" and low[2] == "-delete"
+
+
 def find_write_targets(args: list) -> list:
     """The start points of a `find` that deletes or writes (an action of its own, or an
-    -exec of a writer), else []. A read-only find, `-exec grep` included, yields nothing."""
+    -exec of a writer), else []. A read-only find, `-exec grep` included, yields nothing,
+    and so does the exact NUL cleanup (is_nul_cleanup)."""
     writes = any(tok in FIND_WRITE_ACTIONS for tok in args)
     for n, tok in enumerate(args):
         if tok in FIND_EXEC_ACTIONS and n + 1 < len(args) and base_name(args[n + 1]) in TRUNK_WRITER_NAMES:
@@ -1033,6 +1044,8 @@ def find_write_targets(args: list) -> list:
         if tok.startswith("-") or tok in ("(", ")", "!", ","):
             break
         starts.append(tok)
+    if is_nul_cleanup(args[len(starts):]):
+        return []
     return starts or ["."]
 
 
@@ -1074,24 +1087,24 @@ def git_writes_tree(sub: str, args: list) -> bool:
     return sub == "stash" and bool(args) and args[0].lower() in ("pop", "apply")
 
 
-def trunk_write_operands(command: str, cwd: str = "", _depth: int = 0):
+def trunk_write_operands(command: str, cwd: str = "", _depth: int = 0, git: bool = True):
     """Yield (operand, directories it may resolve against) for what `command` writes
     through the writers only the trunk freeze judges: touch, rmdir, unlink, install, dd
-    of=, patch, `find -delete`, and the git calls that rewrite the working tree (their
-    operand is the directory the call runs in, placed by its own -C and the cd in front
-    of it). Nested shell bodies are walked too."""
+    of=, patch, `find -delete`, and (unless `git` is False) the git calls that rewrite
+    the working tree (their operand is the directory the call runs in, placed by its own
+    -C and the cd in front of it). Nested shell bodies are walked too."""
     for segment, cur in walk_segments(command, cwd) or []:
         i = pretool_gate.argv0_index(segment)
         if i is not None:
             name, args = base_name(segment[i]), real_arguments(segment[i + 1:])
             for tok in trunk_command_targets(name, args):
                 yield tok, [cur]
-        for sub, gargs, opts in pretool_gate.git_calls_in(segment):
+        for sub, gargs, opts in pretool_gate.git_calls_in(segment) if git else ():
             if git_writes_tree(sub, gargs):
                 yield ".", [pretool_gate.place_of(opts, cur)]
     if _depth < pretool_gate.MAX_SHELL_DEPTH:
         for body in pretool_gate.nested_command_bodies(command):
-            yield from trunk_write_operands(body, cwd, _depth + 1)
+            yield from trunk_write_operands(body, cwd, _depth + 1, git)
 
 
 def writes_protected_state(command: str, _depth: int = 0, cwd: str = "") -> str:

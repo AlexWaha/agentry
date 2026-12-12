@@ -75,7 +75,7 @@ PRETOOL_DENIES = {
     "check_merge_source": 5, "check_nul_redirect": 1, "check_piped_test_suite": 1,
     "check_push_target": 4, "check_trunk_merge": 2,
     "evaluate": 1, "finish": 1,
-    "handle_bash": 3, "handle_edit": 4, "judge_git": 9, "orch_check_bash": 4,
+    "handle_bash": 3, "handle_edit": 4, "judge_git": 9, "orch_check_bash": 5,
     "orch_check_edit": 1, "placement_deny": 1, "plan_deny": 1, "trunk_freeze_deny": 1,
     "unc_deny": 1,
 }
@@ -181,7 +181,7 @@ class DenySiteAccountingTest(unittest.TestCase):
                          "a deny() was added or removed in pretool_gate.py: decide whether "
                          "it asks the User for something (then give it human=) and update "
                          "this table")
-        self.assertEqual(50, sum(every.values()))
+        self.assertEqual(51, sum(every.values()))
         self.assertEqual(PRETOOL_ASKING, asking)
         self.assertEqual(PLAN_DENY_CALLERS, via_plan)
 

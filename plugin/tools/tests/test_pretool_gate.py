@@ -929,7 +929,7 @@ class ParserTotalityFuzzTest(unittest.TestCase):
                "command_substitutions", "substitution_bodies",
                "nested_command_bodies", "executed_names", "shell_c_bodies",
                "eval_operands", "redirect_write_target", "redirects_to_dev_null",
-               "runs_approve_script", "check_bare_nul")
+               "runs_approve_script", "check_bare_nul", "orch_unplaced_write")
 
     def test_no_parser_raises_on_any_quote_newline_heredoc_combination(self):
         for noise in self.NOISE:
