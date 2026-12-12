@@ -218,7 +218,7 @@ def resume_run(conn, run: dict) -> tuple[str, str]:
         # A run in its own worktree takes a SLOT back, whatever its stage, and the
         # slots are the limit; it never competes for the `src/` checkout. An
         # umbrella has no tree and holds `src/` itself, so it is exclusive in both
-        # directions (plan 2.12): it does not resume beside a tree run, and a tree
+        # directions: it does not resume beside a tree run, and a tree
         # run does not resume beside it. Doubt about the live set is "not now".
         try:
             rows = worktree.live()

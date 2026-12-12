@@ -4319,9 +4319,9 @@ def judge_git(command: str, cwd: str, orch: bool, placed: bool = False) -> int:
         if verdict != 0:
             return verdict
 
-    # A commit is judged by the checked-out branch; a push by the refs it pushes
-    #. A merge-only command needs no run row: check_trunk_merge above
-    # is the whole check.
+    # A commit is judged by the checked-out branch; a push by the refs it pushes.
+    # A merge-only command needs no run row: check_trunk_merge above is the
+    # whole check.
     head_task = task_from_branch(branch)
     planning = False
     if is_commit and not head_task:
@@ -4333,7 +4333,7 @@ def judge_git(command: str, cwd: str, orch: bool, placed: bool = False) -> int:
         planning = True
     # A commit is judged as the task its message tags, the branch's
     # task only when it carries no tag. A tag naming another task is a request to
-    # borrow that task's approval, so it is checked below (R3).
+    # borrow that task's approval, so it is checked below.
     commit_ts = ([t for t in commit_tasks(command, branch, cwd) if t]
                  if is_commit and not planning else [])
     push_tasks = pushed_tasks(command, branch, local) if is_push else []
@@ -4365,7 +4365,7 @@ def judge_git(command: str, cwd: str, orch: bool, placed: bool = False) -> int:
                 f"{f'={state.LANE!r}' if state.LANE else ' (unset)'} and that the state "
                 f"directory is writable.")
         if tagged_elsewhere:
-            # R3: the tag must not let a commit pick another task's approval. The
+            # The tag must not let a commit pick another task's approval. The
             # branch and the tag disagree, so say so, and accept the tag only for a
             # task that is registered, unfinished, and declares (`branch:` in its
             # frontmatter, frozen into the run row at registration - the field

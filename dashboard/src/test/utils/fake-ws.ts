@@ -5,7 +5,7 @@ import type { WsMessage } from "@/types/api";
 /*
  * A scriptable stand-in for the browser WebSocket. installFakeWebSocket() replaces the global, so the
  * ws-client connects to it. The test drives the server side: open(), receive(message), serverClose().
- * Everything the client sends is recorded in `sent` (the client sends nothing).
+ * Everything the client sends is recorded in `sent` (protocol v1: the client sends nothing).
  */
 
 const CONNECTING = 0;

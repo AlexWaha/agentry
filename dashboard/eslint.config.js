@@ -6,7 +6,7 @@ import path from "node:path";
 import tseslint from "typescript-eslint";
 
 /*
- * Import boundaries. One direction only:
+ * Import boundaries (frontend-standards). One direction only:
  *   shared (components, lib, config, types, i18n) -> features/<x> -> app
  * A feature imports only shared code and itself. Shared code imports no feature. app/ composes features
  * and test/ may reach into any of them. Implemented as a local rule so no third-party plugin is needed.

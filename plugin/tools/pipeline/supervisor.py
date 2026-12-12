@@ -159,8 +159,9 @@ one evidence-free stretch.
 CONCLUSION, and its limit. These signals cannot tell a read-only agent that is
 thinking from a hung one, and no interval is free of false reports: a short
 interval flags dispatches that go on to finish, a long one takes too long to
-speak. `hung_seconds` is 1800, and the label is report-only so that the cost of
-a false one is a log line, not live work. The residual - a read-only agent past
+speak. Of the dispatches that finish, about 9% run past 1200s, 4% past 1800s
+and 2% past 3600s, so `hung_seconds` is 1800, and the label is report-only so
+that the cost of a false one is a log line, not live work. The residual - a read-only agent past
 thirty minutes - is stated here, not hidden. A stronger signal exists: the
 agent's own transcript is appended on every tool call. It is not used because
 its path is a Claude Code internal (a per-user home directory, a mangled project
@@ -205,8 +206,9 @@ STALLED and reported.
 
 SURFACING A BLOCKED RUN: THE STOP HOOK OWNS IT, NOT THIS PROCESS
 ----------------------------------------------------------------
-A run parked `blocked` is not advanceable, so stop_gate.py skips it, and
-classify() answers HEALTHY for it, so this process takes no action. Two
+A run parked `blocked` is not advanceable, so a hook that only drives
+advanceable runs would skip it; stop_gate.py surfaces it. classify() answers
+HEALTHY for it, so this process takes no action. Two
 watchdogs that are each individually right can leave a task nobody is driving
 with silence from both, so one of them must own surfacing it.
 
@@ -769,7 +771,7 @@ def observe(entry: dict, run: dict, now_ts: float) -> dict:
     `last_climb` - the poll time of the most recent climb, or absent. Cleared
     wherever the counts are cleared, so it can never outlive them.
 
-    THREE things reset the counts, and the third one was missing:
+    THREE things reset the counts:
     a stage change, because that is real progress; a poll that saw no climb,
     which resets `loop_ticks` only, because that count claims adjacency and has
     to measure it; and `continuations` DECREASING, which resets both, because the
@@ -1278,13 +1280,13 @@ def poll_once(cfg: dict, act: bool = True) -> dict:
                    f"Pipeline state untouched.")
         events.append(event)
 
-    # What the idle counter in poll_loop reads. Counting EVENTS was the defect
-    #: a run parked blocked or at a checkpoint still yields an event
-    # on every poll, so the counter never advanced and the daemon outlived any
-    # blocked task. The event stays, because the log line is the evidence the
-    # run was looked at; what changed is the question the counter asks - "is any
-    # run still moving?" - which is answered from the runs themselves via
-    # state.is_parked(), the one definition the Stop hook and advance.py share.
+    # What the idle counter in poll_loop reads. A run parked blocked or at a
+    # checkpoint still yields an event on every poll, so counting events would
+    # never advance the counter and the daemon would outlive any blocked task.
+    # The event stays, because the log line is the evidence the run was looked
+    # at; the counter asks "is any run still moving?", which is answered from
+    # the runs themselves via state.is_parked(), the one definition the Stop
+    # hook and advance.py share.
     in_flight = any(not state.is_parked(r) for r in runs if r.get("stage") != "done")
 
     prune_registry(reg, runs)

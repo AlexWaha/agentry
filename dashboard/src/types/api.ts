@@ -1,6 +1,6 @@
 /*
  * The data and API contracts of the dashboard server. The memory row shapes follow the memory.db columns.
- * An untyped field is a string; an absent text is "" and never null, except the fields marked nullable here.
+ * A field the contract leaves untyped is a string; an absent text is "" and never null, except the fields marked nullable here.
  */
 
 export type Folder = "backlog" | "active" | "done";
@@ -423,7 +423,7 @@ export interface ErrorMessage {
   payload: { code: "bad_message"; message: string };
 }
 
-/** Server to client. The client sends nothing. */
+/** Server to client (protocol v1). The client sends nothing. */
 export type WsMessage =
   | HelloMessage
   | EventsAppendedMessage

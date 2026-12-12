@@ -18,7 +18,7 @@ LIFECYCLE
 
 ONE MARKER, ONE TASK. The file is per task, and acquire() refuses anything that
 is not a single task id. Writing one marker for two tasks is what let a dispatch
-for task-AAAA keep task-BBBB's run reading as busy.
+for task-12 keep task-13's run reading as busy.
 
 LIVENESS IS A FACT, THE TIMEOUT IS A BACKSTOP. The marker records its owner: the
 Claude Code SESSION's pid. A marker whose owner is gone reads OWNER_GONE and is
@@ -67,7 +67,7 @@ from pathlib import Path
 
 import state
 
-# Exactly one task id. fullmatch, so "task-AAAA,task-BBBB" and "task-AAAA x" fail.
+# Exactly one task id. fullmatch, so "task-12,task-13" and "task-12 x" fail.
 TASK_RE = re.compile(r"task-\d+")
 
 # Set by Claude Code in the environment of every command it runs. See the
