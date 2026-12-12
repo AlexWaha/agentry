@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Post-task memory-update gate - mirrors the handoff-debt machinery.
+"""Post-task memory-update gate.
 
 Every completed task must get a memory review before the next task starts:
-distill the task's handoff doc into the store (Gotchas -> lessons, reusable code
--> patterns, touched modules -> module rows) with
-`$AGENTRY_ROOT/tools/memory/memory.py --record`, then stamp. "Nothing to record" is a
+distill the task (its done file, its merge diff and `events.py --task`) into the
+store (Gotchas -> lessons, reusable code -> patterns, touched modules -> module
+rows) with `$AGENTRY_ROOT/tools/memory/memory.py --record`, then stamp. "Nothing to record" is a
 legal outcome (--none) - the gate forces the REVIEW, not fabricated content.
 
 The stamp counts ROWS IN THE STORE (.agentry/memory/memory.db), not lines in a
@@ -15,7 +15,7 @@ refused unless the store gained at least one row since the previous stamp. So
 Stamps live in .agentry/state/memory/<task>.json (gitignored with state/).
 Config: pipeline.json "memory": {"enabled": bool, "baseline": "task-NNNN"}.
 Missing block = feature OFF. Enforced by advance.py (refuses to register the
-next task while memory debt exists, beside the handoff gate) and stop_gate.py
+next task while memory debt exists) and stop_gate.py
 (blocks the stop while it stands, regardless of what is in flight).
 
 CLI:
@@ -65,8 +65,8 @@ def _num(task_id: str):
 
 
 def covered_required(task: str) -> bool:
-    """Same baseline semantics as handoff.covered_required: tasks at or below
-    the configured baseline are grandfathered; unparseable ids are exempt."""
+    """Tasks at or below the configured baseline are grandfathered; unparseable
+    ids are exempt."""
     if not enabled():
         return False
     n = _num(task)

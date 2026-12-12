@@ -55,7 +55,7 @@ preloaded `deep-review` skill.
 ## Workflow
 
 1. Absorb context per `rules/pipeline.md` (task file, acceptance criteria,
-   spec, handoffs); read the memory rows injected at dispatch and query the store
+   spec); read the memory rows injected at dispatch and query the store
    for recurring issues (`python "$AGENTRY_ROOT/tools/memory/memory.py" --query "<area>"`).
 2. Scope the change; run the deep-review procedure lens by lens.
 3. Classify findings Critical/High/Medium/Low; every finding carries file:line,

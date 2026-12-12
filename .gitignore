@@ -75,14 +75,12 @@ env/
 .agentry/tasks/active/*
 .agentry/tasks/done/*
 .agentry/tasks/epics/*
-.agentry/tasks/handoffs/*
 
 # Keep the empty-directory placeholders so git tracks the skeleton itself.
 !.agentry/tasks/backlog/.gitkeep
 !.agentry/tasks/active/.gitkeep
 !.agentry/tasks/done/.gitkeep
 !.agentry/tasks/epics/.gitkeep
-!.agentry/tasks/handoffs/.gitkeep
 
 # Local session notes, not part of the published repo
 docs/memory/

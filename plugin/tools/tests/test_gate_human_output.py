@@ -75,7 +75,7 @@ PRETOOL_DENIES = {
     "check_merge_source": 5, "check_nul_redirect": 1, "check_piped_test_suite": 1,
     "check_push_target": 4, "check_trunk_merge": 2,
     "evaluate": 1, "finish": 1,
-    "handle_bash": 3, "handle_edit": 5, "judge_git": 9, "orch_check_bash": 4,
+    "handle_bash": 3, "handle_edit": 4, "judge_git": 9, "orch_check_bash": 4,
     "orch_check_edit": 1, "placement_deny": 1, "plan_deny": 1, "trunk_freeze_deny": 1,
     "unc_deny": 1,
 }
@@ -85,7 +85,7 @@ PRETOOL_DENIES = {
 # and handle_edit.
 PRETOOL_ASKING = {"check_merge_source": 1, "judge_git": 2, "plan_deny": 1}
 PLAN_DENY_CALLERS = {"handle_bash": 1, "handle_edit": 1}
-AGENT_DENIES = {"bash_prelude": 6, "check_program": 1, "evaluate": 2, "handle_dev": 7,
+AGENT_DENIES = {"bash_prelude": 5, "check_program": 1, "evaluate": 2, "handle_dev": 7,
                 "handle_docs": 3, "handle_readonly": 1, "handle_web": 1,
                 "lexical_bash_checks": 1,
                 "memory_target_deny": 1, "git_target_deny": 1, "restricted_bash": 2,
@@ -181,7 +181,7 @@ class DenySiteAccountingTest(unittest.TestCase):
                          "a deny() was added or removed in pretool_gate.py: decide whether "
                          "it asks the User for something (then give it human=) and update "
                          "this table")
-        self.assertEqual(51, sum(every.values()))
+        self.assertEqual(50, sum(every.values()))
         self.assertEqual(PRETOOL_ASKING, asking)
         self.assertEqual(PLAN_DENY_CALLERS, via_plan)
 
@@ -191,7 +191,7 @@ class DenySiteAccountingTest(unittest.TestCase):
                          "a deny() was added or removed in agent_gate.py: a role boundary "
                          "asks the User for nothing; if this one does, it needs a human= "
                          "channel that agent_gate does not have yet")
-        self.assertEqual(27, sum(every.values()))
+        self.assertEqual(26, sum(every.values()))
         self.assertEqual({}, asking)
         self.assertEqual({}, via_plan)
 
@@ -443,10 +443,9 @@ class RefusalHarness(unittest.TestCase):
             patcher = unittest.mock.patch.object(target, attr, value)
             patcher.start()
             self.addCleanup(patcher.stop)
-        for name in ("handoff_debt", "memory_debt"):
-            patcher = unittest.mock.patch.object(advance, name, return_value=[])
-            patcher.start()
-            self.addCleanup(patcher.stop)
+        patcher = unittest.mock.patch.object(advance, "memory_debt", return_value=[])
+        patcher.start()
+        self.addCleanup(patcher.stop)
         patcher = unittest.mock.patch.object(state, "load_pipeline", return_value=BUILD_PIPELINE)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -553,13 +552,6 @@ class RefusalsThatAskNobodyTest(RefusalHarness):
         self.assertIn("Acceptance Criteria", doc["message"])
         self.assertNotIn("human", doc)
 
-    def test_handoff_debt(self):
-        debt = [{"task": "task-8000", "reason": "no handoff doc"}]
-        with unittest.mock.patch.object(advance, "handoff_debt", return_value=debt):
-            doc = self.refusal()
-        self.assertIn("handoff debt", doc["message"])
-        self.assertNotIn("human", doc)
-
     def test_memory_debt(self):
         with unittest.mock.patch.object(advance, "memory_debt",
                                         return_value=[{"task": "task-8000", "reason": "x"}]):
@@ -569,7 +561,6 @@ class RefusalsThatAskNobodyTest(RefusalHarness):
 
     def test_refusal_human_is_empty_for_all_of_them(self):
         for reason in ("task-1: no 'spec:' field in frontmatter.",
-                       "task-1: handoff debt blocks registration",
                        "task-1: memory debt blocks registration",
                        "task-1: the file sits in tasks/done", ""):
             with self.subTest(reason=reason):

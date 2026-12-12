@@ -1,8 +1,8 @@
 """`approve.py --task T --abandon --reason TEXT` retires a task without a merge.
 
 The User drops a task for good; the run goes to stage `done` with stage_status
-`abandoned`, the file moves to done/, git is never touched, and the handoff and
-memory debt readers owe nothing for it. Everything runs on a sandbox copy of the
+`abandoned`, the file moves to done/, git is never touched, and the memory
+debt reader owes nothing for it. Everything runs on a sandbox copy of the
 folder layout and run store (tmproot.sandbox); the live ones are never touched.
 """
 
@@ -29,7 +29,6 @@ import agent_gate
 import approve
 import events
 import git_state
-import handoff
 import state
 import tmproot
 import update
@@ -48,9 +47,8 @@ class AbandonCase(unittest.TestCase):
         tasks = self.root / ".agentry" / "tasks"
         self.dirs = {"backlog": tasks / "backlog", "active": tasks / "active",
                      "done": tasks / "done"}
-        self.handoffs = tasks / "handoffs"
         self.stamps = self.root / ".agentry" / "state" / "memory"
-        for folder in (*self.dirs.values(), self.handoffs, self.stamps):
+        for folder in (*self.dirs.values(), self.stamps):
             folder.mkdir(parents=True)
         state_dir = self.root / ".agentry" / "state"
         config = lambda: {"enabled": True, "baseline": ""}  # noqa: E731
@@ -62,7 +60,6 @@ class AbandonCase(unittest.TestCase):
             unittest.mock.patch.object(events, "STATE_DIR", state_dir),
             unittest.mock.patch.object(update, "DONE_DIR", self.dirs["done"]),
             unittest.mock.patch.object(update, "STAMP_DIR", self.stamps),
-            unittest.mock.patch.object(handoff, "cfg", side_effect=config),
             unittest.mock.patch.object(update, "cfg", side_effect=config),
         ]
         for patcher in patches:
@@ -350,17 +347,13 @@ class AdvanceOnAbandonedRunTest(AbandonCase):
 
 class DebtReadersTest(AbandonCase):
 
-    def handoff_debt(self) -> list:
-        return [d["task"] for d in handoff.uncovered_done_tasks()]
-
     def memory_debt(self) -> list:
         return [d["task"] for d in update.unstamped_done_tasks()]
 
-    def test_an_abandoned_done_task_owes_neither_a_doc_nor_a_stamp(self):
+    def test_an_abandoned_done_task_owes_no_stamp(self):
         self.put("active")
         self.register()
         self.abandon()
-        self.assertEqual([], self.handoff_debt())
         self.assertEqual([], self.memory_debt())
 
     def test_a_neighbouring_merged_done_task_is_still_reported(self):
@@ -369,12 +362,10 @@ class DebtReadersTest(AbandonCase):
         self.abandon()
         self.put("done", OTHER)
         self.register(OTHER, stage="done", commit_approved=1)
-        self.assertEqual([OTHER], self.handoff_debt())
         self.assertEqual([OTHER], self.memory_debt())
 
     def test_a_done_file_with_no_run_row_is_still_reported(self):
         self.put("done")
-        self.assertEqual([TASK], self.handoff_debt())
         self.assertEqual([TASK], self.memory_debt())
 
     def test_is_abandoned_is_false_when_the_store_cannot_be_read(self):

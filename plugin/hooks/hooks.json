@@ -328,16 +328,6 @@
             "statusMessage": "Agent rules: completeness index..."
           }
         ]
-      },
-      {
-        "matcher": "architect|product-manager|sprint-prioritizer|rapid-prototyper|spec-developer|senior-backend-dev|senior-frontend-dev|data-engineer|devops-engineer|qa-engineer|reviewer|security-engineer",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python \"${CLAUDE_PLUGIN_ROOT}/tools/pipeline/handoff.py\" --inject",
-            "timeout": 10
-          }
-        ]
       }
     ],
     "SubagentStop": [

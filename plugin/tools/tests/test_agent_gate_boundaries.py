@@ -228,7 +228,7 @@ class FailClosedTest(unittest.TestCase):
     # name on agent_gate or pretool_gate -> where it lives
     PRE_STEPS = (
         (agent_gate, "unparseable"), (agent_gate, "program_hit"), (agent_gate, "runs_approve_script"),
-        (agent_gate, "runs_waive"), (agent_gate, "sets_pipeline_state"),
+        (agent_gate, "sets_pipeline_state"),
         (pretool_gate, "check_piped_test_suite"), (agent_gate, "writes_protected_state"),
         (agent_gate, "memory_target_deny"), (agent_gate, "bash_mutates"),
         (pretool_gate, "check_nul_redirect"), (agent_gate, "lexical_bash_checks"),
@@ -288,7 +288,7 @@ class FailClosedTest(unittest.TestCase):
                 self.assertEqual(0, self.run_evaluate(profile, {"tool_name": "Read", "tool_input": {}})[0])
 
     def test_dev_still_fails_open(self):
-        for name in ("runs_approve_script", "runs_waive", "sets_pipeline_state", "writes_protected_state"):
+        for name in ("runs_approve_script", "sets_pipeline_state", "writes_protected_state"):
             with self.subTest(step=name), \
                     unittest.mock.patch.object(agent_gate, name, side_effect=RuntimeError("boom")):
                 self.assertEqual(0, self.run_evaluate("dev", self.bash_payload("ls docs"))[0])
@@ -300,7 +300,7 @@ class FailClosedTest(unittest.TestCase):
     def test_the_allowlist_decides_before_any_lexical_check_can_matter(self):
         # Every lexical check raises; the refusal for an unlisted program is still the
         # allowlist's own, reached by calling the handler directly (no evaluate()).
-        steps = ("runs_approve_script", "runs_waive", "sets_pipeline_state", "writes_protected_state",
+        steps = ("runs_approve_script", "sets_pipeline_state", "writes_protected_state",
                  "memory_target_deny", "bash_mutates")
         with contextlib.ExitStack() as stack:
             for name in steps:
@@ -328,7 +328,7 @@ class FailClosedTest(unittest.TestCase):
             "sys.argv = ['agent_gate', '--profile', 'readonly']; "
             "p = {'tool_name': 'Bash', 'tool_input': {'command': 'ls'}, 'cwd': '.'}; "
             "pretool_gate.read_payload = lambda: p; "
-            "agent_gate.runs_waive = m.Mock(side_effect=RuntimeError('boom')); "
+            "agent_gate.runs_approve_script = m.Mock(side_effect=RuntimeError('boom')); "
             "raise SystemExit(agent_gate.main())")
         proc = subprocess.run([sys.executable, "-c", code], capture_output=True, timeout=60)
         self.assertEqual(2, proc.returncode, proc.stderr.decode("utf-8", "replace"))

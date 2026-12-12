@@ -19,8 +19,6 @@ Wired to Claude Code's `PreToolUse` event (matchers: Bash, Edit|Write|MultiEdit|
     branch - see check_trunk_merge();
   - a code file is edited while the active task sits in the read-only `review`
     stage (bookkeeping under .claude/, .agentry/ and docs/ is always allowed);
-  - a code file is edited while handoff debt exists and no task is mid-stage
-    (config flag handoff.hard_edit_gate - see tools/pipeline/handoff.py);
   - the ORCHESTRATOR (main thread) writes outside its bookkeeping allowlist
     (.claude/, .agentry/, docs/, README*, root CLAUDE.md) - config block
     pipeline.json "orchestrator_gate". The orchestrator formalizes, delegates,
@@ -4034,33 +4032,6 @@ def is_bookkeeping(path: str) -> bool:
             or bool(README_RE.search(p)) or is_root_claude_md(path))
 
 
-def handoff_freeze_task() -> str:
-    """Hard edit gate (config flag handoff.hard_edit_gate): while a completed
-    task lacks its handoff doc AND no task is mid-stage, code edits are frozen -
-    the debt must be paid first. A task already in an editing stage keeps
-    working (it registered before the debt appeared). Lazy import + fail-open:
-    '' means no freeze."""
-    try:
-        import handoff
-        if not handoff.cfg().get("hard_edit_gate"):
-            return ""
-        pipeline = state.load_pipeline()
-        conn = state.connect()
-        try:
-            editing = any(r["stage"] in state.editing_stages(pipeline, state.run_pipeline(r))
-                          and r["stage_status"] != state.ST_BLOCKED
-                          and not state.is_paused(r)
-                          for r in state.all_runs(conn))
-        finally:
-            conn.close()
-        if editing:
-            return ""
-        debt = handoff.uncovered_done_tasks()
-        return debt[0]["task"] if debt else ""
-    except Exception:
-        return ""
-
-
 # --- per-task plan approval ---------------------------------------
 # The build flow's first steps are `plan` (the owning agent writes what it intends
 # to change and why) and `plan-approval` (the User's checkpoint). Until the plan
@@ -4552,12 +4523,6 @@ def handle_edit(file_path: str, content: str = "", orch: bool = False, cwd: str 
                     f"are blocked. To change code, send it back: python "
                     f"\"$AGENTRY_ROOT/tools/pipeline/approve.py\" --task {review['task']} --reject "
                     f"--reason \"<why>\"")
-    frozen = handoff_freeze_task()
-    if frozen:
-        return deny(f"Handoff debt: completed task {frozen} has no valid handoff doc - code edits "
-                    f"are frozen (handoff.hard_edit_gate) until the next task's assignee writes it. "
-                    f"Scaffold: python \"$AGENTRY_ROOT/tools/pipeline/handoff.py\" --for {frozen}, then fill "
-                    f".agentry/tasks/handoffs/{frozen}.md. Check: handoff.py --check.")
     return allow()
 
 

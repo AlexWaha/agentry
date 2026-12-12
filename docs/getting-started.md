@@ -112,7 +112,7 @@ This walk-through uses the default build flow. Words in `code` are stages or com
 
 The task reaches `done` only when git confirms the branch is merged. The file moves to `done/`.
 
-**8. Let the handoff run.** Before the next task can start, the previous one needs a short handoff note and a memory review. Claude writes both, so you only need to know why the next task starts a little late.
+**8. Let the memory review run.** Before the next task can start, the previous one needs a memory review. Claude writes it, so you only need to know why the next task starts a little late.
 
 **9. Open the dashboard (optional).** Type `/agentry:dashboard`. Claude starts the read-only server in the background, opens your browser and gives you one URL of the form `http://127.0.0.1:<port>/#token=<token>`. The token belongs to this launch, so treat the URL like a password. The page shows the task you just ran. Type `/agentry:dashboard stop` to end it. See [Dashboard](dashboard.md).
 

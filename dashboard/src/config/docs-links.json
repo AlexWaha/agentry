@@ -6,7 +6,7 @@
   "task": { "path": "docs/pipeline.md", "anchor": "the-build-pipeline" },
   "activity": { "path": "docs/pipeline.md", "anchor": "when-something-stops" },
   "metrics": { "path": "docs/dashboard.md", "anchor": "pages" },
-  "memory": { "path": "docs/pipeline.md", "anchor": "" },
+  "memory": { "path": "docs/pipeline.md", "anchor": "memory-between-tasks" },
   "graphs": { "path": "docs/dashboard.md", "anchor": "pages" },
   "harness": { "path": "docs/agents.md", "anchor": "" }
 }

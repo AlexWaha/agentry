@@ -88,7 +88,7 @@ IDENTITY_KEYS = ("agent_type", "subagent_type", "agent_name")
 # Same shape as state.LANE_RE. A name that cannot address a file never reaches
 # the filesystem.
 AGENT_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
-# The frontmatter block, the same regex advance.py:64 and handoff.py:47 use.
+# The frontmatter block, the same regex advance.py uses.
 FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?)\n---\s*\n", re.DOTALL)
 RULES_KEY_RE = re.compile(r"^rules:[ \t]*(.*)$", re.MULTILINE)
 BLOCK_ITEM_RE = re.compile(r"^[ \t]+-[ \t]*(.+?)[ \t]*$")

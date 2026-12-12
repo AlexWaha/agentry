@@ -28,16 +28,16 @@ nothing exclusive is live - a legacy run holding `src/`, or an umbrella (see
 parallel_slots() and the free-slot test in decide()). With the flag off or
 `max_parallel` 1 every decision below is the serial one, unchanged.
 
-Documentation owed by COMPLETED tasks - a missing handoff doc, an unstamped
-memory review - is read on every stop and blocks it, regardless of what is in
-flight. Neither check sits inside the free-slot branch, which would switch them
-off whenever any task is parked on the User, the normal state of a pipeline with
-a human in it. Only the free-slot question reads the free slot.
+The memory review owed by COMPLETED tasks - an unstamped one - is read on every
+stop and blocks it, regardless of what is in flight. The check does not sit
+inside the free-slot branch, which would switch it off whenever any task is
+parked on the User, the normal state of a pipeline with a human in it. Only the
+free-slot question reads the free slot.
 
 No block repeats for ever. Every branch that blocks ON A RUN goes through
 charge(), which spends one of that stage's `continuation_ceiling` continuations
 and parks the run BLOCKED when the budget is gone. Every branch that blocks on
-something with NO run row - documentation owed by a completed task, a backlog
+something with NO run row - a memory review owed by a completed task, a backlog
 task not yet registered - goes through bounded_block() instead, because
 `continuations` is a column of a run and there is none to charge. The two
 exceptions are deliberate and are the two blocks that cannot repeat: surfacing
@@ -112,19 +112,18 @@ AWAITING_BLOCKED = "blocked"
 # the hook stops demanding and hands it to the User instead (decide(), step 5).
 # The debt block is the file's only unbounded one, and it is bounded because the
 # argument for letting it repeat - the agent can clear it - has a degenerate
-# case: a handoff doc that keeps failing min_section_chars, or a store that
-# keeps refusing the stamp. Then the demand is unsatisfiable and repeating it is
+# case: a store that keeps refusing the stamp. Then the demand is unsatisfiable and repeating it is
 # exactly the stop loop line 26 promises never to create.
 DEBT_NAG_CEILING = 3
 DEBT_NAG_FILE = "debt-nag.json"
 
 # The key namespaces the top-of-decide() reconciliation actually evaluates: it
-# is handed the live `handoff:` and `memory:` demands, and nothing else. A key
+# is handed the live `memory:` demands, and nothing else. A key
 # outside these was NOT LOOKED AT, which is not the same as dead, and clearing
 # it would pin its count at 1 for ever - no escalation and no mute. Adding a
 # namespace here without also feeding its live keys to clear_debt_nags()
 # reintroduces exactly that.
-RECONCILED_PREFIXES = ("handoff:", "memory:")
+RECONCILED_PREFIXES = ("memory:",)
 
 # Where the reason-repeat backstop keeps its count, and what it defaults to when
 # `stop_hook_repeat_ceiling` is missing from pipeline.json. Three, not two:
@@ -180,7 +179,7 @@ STOP_HOOK_ACTIVE = False
 
 # What decide() is holding when block() is reached, so the backstop can park the
 # looping run without re-opening the database or threading a parameter through
-# eleven call sites. A single-shot CLI process with exactly one decide() call is
+# eight call sites. A single-shot CLI process with exactly one decide() call is
 # the only reason a module global is honest here; an empty context simply means
 # "nothing to park", which is the case for every block() outside decide().
 _CTX: dict = {"conn": None, "runs": (), "left": []}
@@ -370,9 +369,9 @@ def park_looping_run(reason: str) -> str | None:
 
     The task is read out of the reason text because that is where it already is:
     every run-bearing block in decide() names its task first, and the
-    alternative was passing a task through eleven call sites to be discarded at
-    ten of them. A reason whose first task id has no run - a completed task's
-    documentation, a backlog task not yet registered, a run already retired to
+    alternative was passing a task through eight call sites to be discarded at
+    seven of them. A reason whose first task id has no run - a completed task's
+    memory review, a backlog task not yet registered, a run already retired to
     `done` - parks nothing and returns None, which is what makes the caller
     escalate instead of going quiet.
 
@@ -406,9 +405,9 @@ def block(reason: str, human: str, event: str | None = None) -> int:
     """Block the stop unless this exact reason has already been repeated to no
     effect, in which case park the loop and let the session end.
 
-    Every one of the eleven block sites in decide() reaches the hook's channel
+    Every one of the eight block sites in decide() reaches the hook's channel
     through here, including bounded_block()'s two, so the bound is structural
-    rather than enumerated: a twelfth branch inherits it by existing.
+    rather than enumerated: a ninth branch inherits it by existing.
 
     Two conditions, and both matter:
 
@@ -428,7 +427,7 @@ def block(reason: str, human: str, event: str | None = None) -> int:
     "return allow() and hope". If the reason names a live run, that run is
     parked BLOCKED, which is louder than the block it replaces: the next stop
     surfaces it through decide() step 2 with a different reason, naming the User.
-    If it names no run - both documentation demands, and the start-the-next-task
+    If it names no run - the memory demands, and the start-the-next-task
     branch, which is unbounded on purpose - there is nothing to park, so it
     escalates in the same breath, once, naming the card. Only after that does it
     go quiet, and only about that exact sentence.
@@ -638,7 +637,7 @@ def any_busy_marker_fresh() -> bool:
 
     The per-task reader above answers "is work in flight on THIS run", which is
     all the in-flight branch needs. Every other branch is about a task that has
-    no run of its own - a completed task's documentation, the next backlog task,
+    no run of its own - a completed task's memory review, the next backlog task,
     a drift reconciliation - and the question there is "is anything in flight at
     all", because the agent that would clear it is the one that was dispatched.
 
@@ -653,10 +652,10 @@ def any_busy_marker_fresh() -> bool:
         return False
 
 
-def doc_busy_marker_fresh(runs: list[dict]) -> bool:
-    """True when a fresh busy marker belongs to a task that has NO live run - a
-    handoff doc being scaffolded for a finished task, say. Only that kind still
-    silences the hook once several tasks may run at once.
+def runless_busy_marker_fresh(runs: list[dict]) -> bool:
+    """True when a fresh busy marker belongs to a task that has NO live run - work
+    on a finished task, say. Only that kind still silences the hook once several
+    tasks may run at once.
 
     A marker of a live run says "this run is being worked", which the step 2 loop
     already honours for that run alone, and the run holds a slot whatever its
@@ -769,19 +768,10 @@ def holds_tree(r: dict, pipeline: dict) -> bool:
     ))
 
 
-def handoff_debt() -> list:
-    """Completed tasks still lacking a valid handoff doc. Lazy import + fail-open
-    so a partially synced clone missing handoff.py cannot break the Stop hook."""
-    try:
-        import handoff
-        return handoff.uncovered_done_tasks()
-    except Exception as exc:
-        return state.checker_failed("stop_gate.handoff_debt", exc, [])
-
-
 def memory_debt() -> list:
     """Completed tasks whose memory review was not stamped (tools/memory/
-    update.py). Lazy import + fail-open like handoff_debt."""
+    update.py). Lazy import + fail-open, so a partially synced clone missing
+    update.py cannot break the Stop hook."""
     try:
         p = str(Path(__file__).resolve().parents[1] / "memory")
         if p not in sys.path:
@@ -794,8 +784,8 @@ def memory_debt() -> list:
 
 def debt_nags(key: str) -> int:
     """How many consecutive stops have now been blocked on this exact debt,
-    counting the current one. A different `key` - another task, or the other
-    kind of debt - starts the count again, so progress resets the budget.
+    counting the current one. A different `key` - another task, say -
+    starts the count again, so progress resets the budget.
 
     The count has to outlive the process: the Stop hook is a fresh interpreter
     per event, `stop_hook_active` in the payload says only that a hook already
@@ -843,7 +833,7 @@ def charge(conn, r: dict, ceiling: int) -> bool:
     invariant, and it is enforced by there being no other writer of
     `continuations` in this file. The branches that block on something with no
     run row cannot: `continuations` is a column of a run, and a completed task's
-    unpaid documentation or an unregistered backlog task has none. Those are
+    unpaid memory review or an unregistered backlog task has none. Those are
     bounded by bounded_block() instead, on the nag file.
 
     The counter is per STAGE, not per run: advance.py zeroes it on every stage
@@ -871,9 +861,9 @@ def charge(conn, r: dict, ceiling: int) -> bool:
 
 
 # The ways out of a spent bound, worded for the model and for the human. Debt is
-# the default; a caller whose demand is not documentation passes its own pair.
+# the default; a caller whose demand is not a memory review passes its own pair.
 DEBT_OPTIONS = (
-    ("pay it, waive it (handoff.py --waive / update.py --stamp --none), "
+    ("pay it, waive it (update.py --stamp --none), "
      "or change the baseline in pipeline.json"),
     "pay it, waive it, or change the baseline in pipeline.json")
 
@@ -950,21 +940,19 @@ def clear_debt_nags(live_keys=()) -> None:
     next demand gets its full budget rather than inheriting a spent one.
 
     Keyed rather than all-or-nothing: the file holds ONE key, and clearing only
-    when EVERY debt was absent left a spent key alive whenever any other debt
-    happened to be outstanding at the same moment. If that same key then
-    recurred - a handoff doc edited back below `min_section_chars`, say -
-    `debt_nags` resumed above the ceiling and `bounded_block` allowed
-    immediately, so the demand was never uttered even once. A stale key is a
-    spent budget for a demand nobody is making.
+    when EVERY debt was absent would leave a spent key alive whenever any other
+    demand happened to be outstanding at the same moment. If that same key then
+    recurred, `debt_nags` would resume above the ceiling and `bounded_block`
+    would allow immediately, so the demand would never be uttered even once. A
+    stale key is a spent budget for a demand nobody is making.
 
     `live_keys` carries only the demands the caller EVALUATED, and a key is
     cleared only when its namespace was evaluated and it was not among them.
-    An empty `live_keys` therefore means "no handoff or memory debt", never
-    "nothing is owed anywhere": the caller does not evaluate `main-handoff:`
-    (site 6), whose source costs a `git log` on every stop, and reading its
-    absence as death would unlink that key on every stop it spoke on, so the
-    count would sit at 1 and could neither escalate nor go quiet. See
-    RECONCILED_PREFIXES before adding a namespace."""
+    An empty `live_keys` therefore means "no memory debt", never "nothing is
+    owed anywhere": a key from a demand the caller does not evaluate here would
+    be read as dead and unlinked on every stop it spoke on, so its count would
+    sit at 1 and could neither escalate nor go quiet. See RECONCILED_PREFIXES
+    before adding a namespace."""
     try:
         p = state.STATE_DIR / DEBT_NAG_FILE
         try:
@@ -977,16 +965,6 @@ def clear_debt_nags(live_keys=()) -> None:
         p.unlink()
     except OSError:
         pass
-
-
-def latest_undocumented():
-    """Latest task-tagged commit on main lacking a handoff doc (single-task
-    backlog case - see handoff.latest_main_task_undocumented). Fail-open."""
-    try:
-        import handoff
-        return handoff.latest_main_task_undocumented()
-    except Exception as exc:
-        return state.checker_failed("stop_gate.latest_undocumented", exc, None)
 
 
 def reconcile_status_drift(conn) -> tuple[list, list]:
@@ -1122,30 +1100,27 @@ def decide() -> int:
         pipeline = state.load_pipeline()
         ceiling = int(pipeline.get("continuation_ceiling", 30))
 
-        # 1. Documentation owed by COMPLETED tasks, read BEFORE anything else.
+        # 1. The memory review owed by COMPLETED tasks, read BEFORE anything else.
         #
         # Not inside the free-slot branch: that condition - "some task is waiting
         # for the User" - is the normal state of a pipeline with a human in it,
-        # and it would switch the only report of undocumented work off for as long
-        # as it held. Whether a
-        # finished task is documented is true or false regardless of what is in
-        # flight.
+        # and it would switch the only report of an unreviewed task off for as long
+        # as it held. Whether a finished task was reviewed is true or false
+        # regardless of what is in flight.
         #
         # And not after the run loop below either: step 2 returns on every stop
         # that has a run to drive, so a spent nag key would never be revisited
         # while any task was in flight, and the same demand recurring afterwards
         # would be allowed without being uttered once. The count is bookkeeping,
         # so it is reconciled on EVERY stop, before any branch can return.
-        debt = handoff_debt()
         mem_debt = memory_debt()
-        clear_debt_nags({f"handoff:{d['task']}" for d in debt}
-                        | {f"memory:{d['task']}" for d in mem_debt})
+        clear_debt_nags({f"memory:{d['task']}" for d in mem_debt})
 
         # 2. Continue an in-flight, actionable run.
         #
-        # ORDERING DECISION, recorded because the eleven block sites
+        # ORDERING DECISION, recorded because the block sites
         # below are read in this order and the order is the policy:
-        #   1. documentation debt is only READ above, never returned on: it is
+        #   1. memory debt is only READ above, never returned on: it is
         #      raised from step 3 and step 5, after the runs have been driven;
         #   2. this loop returns on the first run that needs driving, so while
         #      one does, steps 3 to 6 do not run at all;
@@ -1155,7 +1130,7 @@ def decide() -> int:
         #      3, so the next task may start while it waits.
         # The drift reconciler (step 4) is deliberately NOT reachable while a run
         # is in flight. Its mutations are file moves and run closures, and the
-        # moving of a merged task into done/ is what creates handoff debt; doing
+        # moving of a merged task into done/ is what creates memory debt; doing
         # either underneath a run that an agent is editing is the wrong time.
         # A task file moved back to backlog/ while its run stays in flight is not a
         # reconciler job: step B leaves a backlog/ file alone as a deliberate
@@ -1332,9 +1307,7 @@ def decide() -> int:
 
         # Nothing above was driveable. If ANY task has a fresh busy marker, a
         # dispatched agent is working right now and every branch below would be
-        # talking over it: demanding a handoff doc from the agent writing it
-        # (a closed loop, since the instruction is to do what is already being
-        # done), offering a new task on top of its tree, or reconciling drift
+        # talking over it: offering a new task on top of its tree, or reconciling drift
         # underneath it.
         #
         # This is safe because it has a clock. Silencing the debt on a condition
@@ -1344,13 +1317,13 @@ def decide() -> int:
         # by the branches below.
         #
         # With several slots (parallel_slots() above 1) only a marker that belongs
-        # to no live run still silences everything: that is a doc scaffold,
-        # which the paragraph above is about. A live run's marker is that run's
+        # to no live run still silences everything: that is work on a finished
+        # task, which the paragraph above is about. A live run's marker is that run's
         # alone - the loop above skipped the run - and the run already counts as a
         # slot, so letting it silence the whole queue would put the serial rule
         # back in a conveyor that is supposed to start the next task meanwhile.
         slots = parallel_slots()
-        if doc_busy_marker_fresh(runs) if slots > 1 else any_busy_marker_fresh():
+        if runless_busy_marker_fresh(runs) if slots > 1 else any_busy_marker_fresh():
             return allow()
 
         # 3. Nothing holding the working tree -> start the next ready backlog task.
@@ -1470,30 +1443,16 @@ def decide() -> int:
                 # task, or the swarm start when t is a subtask of a swarm epic.
                 tail = (swarm_tail(swarm_epic) if swarm_epic else
                         f"run: python \"$AGENTRY_ROOT/tools/pipeline/advance.py\" --task {t['id']}.")
-                # Handoff chain: the next task's assignee documents the previous
-                # completed task BEFORE registering new work (forced context
-                # absorption - see tools/pipeline/handoff.py).
-                if debt:
-                    d = debt[0]
-                    return bounded_block(
-                        f"handoff:{d['task']}",
-                        f"Handoff debt on completed task {d['task']}",
-                        f"Before starting {t['id']}: completed task {d['task']} has no valid "
-                        f"handoff doc ({d['reason']}). Dispatch {t['id']}'s assignee (see its "
-                        f"frontmatter) to scaffold it: python \"$AGENTRY_ROOT/tools/pipeline/handoff.py\" "
-                        f"--for {d['task']}, then fill every section of "
-                        f".agentry/tasks/handoffs/{d['task']}.md in its own words, reading "
-                        f".agentry/project/project-context.md and {t['id']}'s spec first. Then "
-                        f"{tail} Do not ask the user.")
-                # Memory chain: after the handoff doc exists, distill it into the
-                # memory store BEFORE new work (tools/memory/update.py).
+                # Memory chain: distill the finished task into the memory store
+                # BEFORE new work (tools/memory/update.py).
                 if mem_debt:
                     d = mem_debt[0]
                     return bounded_block(
                         f"memory:{d['task']}",
                         f"Memory debt on completed task {d['task']}",
                         f"Before starting {t['id']}: completed task {d['task']} has not been "
-                        f"distilled into the memory store. From its handoff doc, record one row "
+                        f"distilled into the memory store. From tasks/done/{d['task']}.md, its merge "
+                        f"diff on main and events.py --task {d['task']}, record one row "
                         f"per item with python \"$AGENTRY_ROOT/tools/memory/memory.py\" --record: Gotchas "
                         f"-> --kind lesson (--signature, --trigger, --what, --why, --fix); "
                         f"reusable code shapes -> --kind pattern (--name, --use-when, --body); "
@@ -1503,28 +1462,6 @@ def decide() -> int:
                         f"the review found nothing worth recording), and refresh the module-map "
                         f"heads: python \"$AGENTRY_ROOT/tools/memory/codebase_sync.py\" --stamp. Then "
                         f"{tail} Do not ask the user.")
-                # Single-task backlog: the previous work's documentation is the
-                # ONLY context source - the latest task-tagged commit on main
-                # must be documented (read it, or generate it) before implementing.
-                if len(ready) == 1:
-                    latest = latest_undocumented()
-                    if latest:
-                        # Its OWN namespace, not `handoff:`. This demand comes
-                        # from latest_undocumented(), which the reconciliation
-                        # above does not call, so a `handoff:` key here would be
-                        # cleared on every stop as an unevaluated stranger and
-                        # its count would never leave 1.
-                        return bounded_block(
-                            f"main-handoff:{latest['task']}",
-                            f"Handoff debt on merged task {latest['task']}",
-                            f"Before starting {t['id']} (the only ready task): the latest "
-                            f"task commit on main - {latest['task']} "
-                            f"({latest['sha'][:12]}) - has {latest['reason']}. Dispatch "
-                            f"{t['id']}'s assignee to generate it first: python "
-                            f"\"$AGENTRY_ROOT/tools/pipeline/handoff.py\" --for {latest['task']}, fill "
-                            f"every section of .agentry/tasks/handoffs/{latest['task']}.md in "
-                            f"its own words from the commit diff (git show "
-                            f"{latest['sha'][:12]}), then {tail} Do not ask the user.")
                 if swarm_epic:
                     reason, human = swarm_demand(t["id"], swarm_epic)
                 else:
@@ -1574,7 +1511,7 @@ def decide() -> int:
         if conflicts:
             return done_conflict_block(conflicts[0])
 
-        # 5. Documentation debt that step 3 had no ready task to gate - the last
+        # 5. Memory debt that step 3 had no ready task to gate - the last
         # thing before the session is allowed to end. It BLOCKS rather than
         # merely mentioning, for three reasons worth keeping in the code:
         #
@@ -1585,44 +1522,29 @@ def decide() -> int:
         #     branch exists to end.
         #   - It cannot fight edit-serialization. Step 2 returns first for every
         #     run that is actually being driven, so nothing reaching here is
-        #     mid-advance, and paying the debt writes to
-        #     .agentry/tasks/handoffs/ and the memory store, never to the
-        #     working tree a parked task still owns.
+        #     mid-advance, and paying the debt writes to the memory store, never
+        #     to the working tree a parked task still owns.
         #   - It may repeat where the surfacing of a BLOCKED run may not (step 2
         #     raises that one ONCE), because the agent reading this message can
-        #     clear the debt itself - write the doc, record the rows, or --waive
-        #     it with the User's approval - while a blocked run is clearable only
-        #     by the User.
+        #     clear the debt itself - record the rows, or stamp it with
+        #     --none with the User's approval - while a blocked run is
+        #     clearable only by the User.
         #
         # "May repeat" is not "may repeat forever", and the difference is
         # DEBT_NAG_CEILING. The argument above assumes the demand is
-        # satisfiable, and it has a degenerate case: a doc that keeps failing
-        # min_section_chars, or a store that keeps refusing the stamp. After the
-        # ceiling the hook says so once, hands the decision to the User, and goes
-        # quiet - a bound, not a retreat to the silence this branch ended.
+        # satisfiable, and it has a degenerate case: a store that keeps
+        # refusing the stamp. After the ceiling the hook says so once, hands
+        # the decision to the User, and goes quiet - a bound, not a retreat to
+        # the silence this branch ended.
         #
         # After the drift reconciliation above, not before: moving a merged task
         # into done/ is what CREATES debt, so paying first would only raise it
         # again on the next stop.
         #
-        # Same bound as the step 3 copies of these two demands, through the same
-        # key: it is one debt, and which branch happens to raise it depends only
-        # on whether a backlog task existed to gate. Two budgets for one demand
+        # Same bound as the step 3 copy of this demand, through the same key: it
+        # is one debt, and which branch happens to raise it depends only on
+        # whether a backlog task existed to gate. Two budgets for one demand
         # would mean paying twice as many stops to escalate it.
-        if debt:
-            d = debt[0]
-            return bounded_block(
-                f"handoff:{d['task']}",
-                f"Handoff debt on completed task {d['task']}",
-                f"Documentation debt is outstanding and there is no other work to drive: "
-                f"completed task {d['task']} has no valid handoff doc ({d['reason']}). "
-                f"Nothing else in the harness can act on this - the supervisor only logs "
-                f"it, and cannot reach this session. Dispatch the assignee of the next task to scaffold it: "
-                f"python \"$AGENTRY_ROOT/tools/pipeline/handoff.py\" --for {d['task']}, then fill every "
-                f"section of .agentry/tasks/handoffs/{d['task']}.md in its own words from "
-                f".agentry/tasks/done/{d['task']}.md, its merge diff on main and the gate log. "
-                f"If the User has decided the doc is not owed, the User waives it: handoff.py --waive "
-                f"{d['task']} --reason \"...\". Do not ask the user whether to write it.")
         if mem_debt:
             d = mem_debt[0]
             return bounded_block(
@@ -1630,7 +1552,8 @@ def decide() -> int:
                 f"Memory debt on completed task {d['task']}",
                 f"Memory debt is outstanding and there is no other work to drive: completed "
                 f"task {d['task']} has not been distilled into the memory store. From "
-                f".agentry/tasks/handoffs/{d['task']}.md record one row per item with python "
+                f"tasks/done/{d['task']}.md, its merge diff on main and events.py --task "
+                f"{d['task']}, record one row per item with python "
                 f"\"$AGENTRY_ROOT/tools/memory/memory.py\" --record: Gotchas -> --kind lesson "
                 f"(--signature, --trigger, --what, --why, --fix); reusable code shapes -> "
                 f"--kind pattern (--name, --use-when, --body); touched modules -> --kind "

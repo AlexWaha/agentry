@@ -56,9 +56,7 @@ EVENTS = ("commit", "push", "blocked", "gate-failure")
 # User, the two audiences have been merged again.
 MODEL_ONLY = ("advance.py", "approve.py", "AskUserQuestion", "Do not ask", "--reject")
 
-DEBT = [{"task": "task-0067", "reason": "no handoff doc"}]
 MEM_DEBT = [{"task": "task-0067"}]
-LATEST = {"task": "task-0066", "sha": "a" * 40, "reason": "no handoff doc"}
 
 # The escape sequences Claude Code lets through (build 2.1.295): BEL, and OSC
 # 0/1/2/9/99/777 ended by BEL or ESC \, at most 4096 bytes, an OSC 9 body that
@@ -128,10 +126,7 @@ class BlockPathsSpeakToTheHumanTest(unittest.TestCase):
         ),
         ("start the next ready task", {"runs": []}, None, False),
         ("status drift reconciled", {"runs": [], "backlog": (), "drift": (["task-0003"], [])}, None, False),
-        ("handoff debt gating a start", {"runs": [], "debt": DEBT}, None, False),
         ("memory debt gating a start", {"runs": [], "mem_debt": MEM_DEBT}, None, False),
-        ("merged-task handoff debt gating a start", {"runs": [], "latest": LATEST}, None, False),
-        ("handoff debt with no other work", {"runs": [], "backlog": (), "debt": DEBT}, None, False),
         ("memory debt with no other work", {"runs": [], "backlog": (), "mem_debt": MEM_DEBT}, None, False),
     )
 
@@ -177,7 +172,7 @@ class BlockPathsSpeakToTheHumanTest(unittest.TestCase):
         with unittest.mock.patch.object(stop_gate, "debt_nags", return_value=stop_gate.DEBT_NAG_CEILING + 1):
             out = printed(
                 lambda: stop_gate.bounded_block(
-                    "handoff:task-0067", "Handoff debt on completed task task-0067", "write the doc"
+                    "memory:task-0067", "Memory debt on completed task task-0067", "record the rows"
                 )
             )
         self.assertEqual("block", out["decision"])
@@ -348,14 +343,14 @@ class ChargeParkIsAnnouncedTest(unittest.TestCase):
                 self.assertEqual(stop_gate.terminal_sequence("blocked"), out["terminalSequence"])
 
     def test_the_park_is_announced_even_when_a_later_branch_blocks_the_same_stop(self):
-        # Documentation debt blocks at step 5, after the park. The block carries
+        # Memory debt blocks at step 5, after the park. The block carries
         # its own sentence and the park is added to it rather than lost.
         out = decide_output_with(
-            [run(continuations=self.CEILING)], pipeline=BUILD_PIPELINE, backlog=(), debt=DEBT
+            [run(continuations=self.CEILING)], pipeline=BUILD_PIPELINE, backlog=(), mem_debt=MEM_DEBT
         )
         self.assertEqual("block", out["decision"])
         self.assertIn("parked BLOCKED", out["systemMessage"])
-        self.assertIn("Handoff debt", out["systemMessage"])
+        self.assertIn("Memory debt", out["systemMessage"])
         self.assertEqual(stop_gate.terminal_sequence("blocked"), out["terminalSequence"])
 
     def test_a_run_surfaced_earlier_is_not_announced_a_second_time(self):

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- The handoff chain: `handoff.py`, its `SubagentStart` injection, the registration refusal and Stop hook demand for a handoff doc, the edit freeze, the `handoff` block of `pipeline.json` and `.agentry/tasks/handoffs/`. A task starts from its task file, spec, project overlay and the memory store; the memory chain stays (task-0172).
+
 ## [0.2.4] - 2026-12-08
 
 ### Changed

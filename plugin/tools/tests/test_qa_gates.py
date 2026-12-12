@@ -137,7 +137,6 @@ class AbbreviationMatchesThePreRefactorBodyTest(unittest.TestCase):
 
 class PreludeCausesInEverySpellingTest(unittest.TestCase):
     A = "python plugin/tools/pipeline/approve.py"
-    H = "python plugin/tools/pipeline/handoff.py"
     M = "python plugin/tools/memory/memory.py"
 
     CAUSES: ClassVar[dict] = {
@@ -148,10 +147,6 @@ class PreludeCausesInEverySpellingTest(unittest.TestCase):
             "cd .claude && python tools/pipeline/approve.py --task x",
             f"echo hi && {A} --task x",
             f"bash -c '{A} --task x'",
-        ),
-        "waive": (
-            f"{H} --waive task-0001 --reason x",
-            f"echo hi && {H} --waive task-0001 --reason x",
         ),
         "setter": (
             "python plugin/tools/pipeline/approvals.py --set auto",
@@ -175,14 +170,12 @@ class PreludeCausesInEverySpellingTest(unittest.TestCase):
     }
     HEADLINE: ClassVar[dict] = {
         "approve": "approve.py is orchestrator-only.",
-        "waive": "handoff.py --waive is orchestrator-only",
         "setter": "orchestrator-only when it SETS",
         "protected": "is under .agentry/state/",
         "memory": "is not under .agentry/memory/ or tmp/",
     }
     CLEAN = ("python plugin/tools/pipeline/approvals.py --show",
              "python plugin/tools/pipeline/repo_scan.py",
-             f"{H} --check",
              f"{M} --query foo",
              f"{M} --export --out tmp/ok.md",
              "cat .agentry/state/approvals",
@@ -198,8 +191,8 @@ class PreludeCausesInEverySpellingTest(unittest.TestCase):
                         self.assertIn(self.HEADLINE[cause], msg)
 
     def test_two_causes_in_one_command_name_the_earlier_one_in_the_documented_order(self):
-        # approve.py, handoff --waive, a state setter, a protected write, a memory target
-        order = ("approve", "waive", "setter", "protected", "memory")
+        # approve.py, a state setter, a protected write, a memory target
+        order = ("approve", "setter", "protected", "memory")
         for earlier, later in itertools.pairwise(order):
             for who in PROFILES:
                 command = f"{self.CAUSES[later][0]} && {self.CAUSES[earlier][0]}"
@@ -210,10 +203,8 @@ class PreludeCausesInEverySpellingTest(unittest.TestCase):
     def test_the_dev_advice_tail_is_for_dev_alone(self):
         for who in PROFILES:
             _, approve = profile_bash(who, self.CAUSES["approve"][0])
-            _, waive = profile_bash(who, self.CAUSES["waive"][0])
             with self.subTest(who=who):
                 self.assertEqual(who == DEV, "self-approval" in approve)
-                self.assertEqual(who == DEV, "Report the handoff problem" in waive)
 
     def test_the_protected_and_memory_texts_carry_the_label_of_the_profile_asking(self):
         for cause in ("protected", "memory"):
@@ -236,7 +227,7 @@ class PreludeCausesInEverySpellingTest(unittest.TestCase):
 
 
 class PreludeOrderAgainstTheSuiteGuardTest(unittest.TestCase):
-    """readonly and docs ran: approve, waive, setter, piped suite, protected write, memory
+    """readonly and docs ran: approve, setter, piped suite, protected write, memory
     target. bash_prelude puts the piped-suite check after the whole prelude. A command with
     two causes may therefore name the other cause first for these two profiles: accepted by
     the User in the plan, pinned here as the behaviour."""
@@ -394,47 +385,6 @@ class MoreDeniedShapesTest(unittest.TestCase):
         for command, _ in self.DENIED_CASES:
             with self.subTest(command=command), with_flag(False):
                 self.assertEqual(ALLOWED, pretool_gate.check_piped_test_suite(command))
-
-
-class AbbreviatedWaiveFlagTest(unittest.TestCase):
-    """handoff.py takes its options through argparse, which accepts any unambiguous prefix,
-    so `--wai TASK` records a waiver exactly like `--waive TASK`. handoff.py is on the
-    readonly and docs allowlists, so runs_waive must not read the literal token only, or
-    every profile could record a User waiver this way. It asks the shared
-    is_long_option_prefix."""
-
-    H = "python plugin/tools/pipeline/handoff.py"
-
-    def test_the_full_flag_is_read_as_a_waiver(self):
-        self.assertTrue(agent_gate.runs_waive(f"{self.H} --waive task-0001 --reason x"))
-
-    def test_an_abbreviation_of_the_flag_is_read_as_a_waiver(self):
-        for flag in ("--w", "--wa", "--wai", "--waiv", "--waiv=task-0001", "--waive=task-0001"):
-            with self.subTest(flag=flag):
-                self.assertTrue(agent_gate.runs_waive(f"{self.H} {flag} task-0001 --reason x"))
-
-    def test_an_abbreviation_inside_a_nested_shell_or_substitution_is_read_too(self):
-        for command in (f"bash -c '{self.H} --wai task-0001 --reason x'",
-                        f"echo $({self.H} --waiv task-0001 --reason x)",
-                        f"env -u FOO {self.H} --wa task-0001 --reason x"):
-            with self.subTest(command=command):
-                self.assertTrue(agent_gate.runs_waive(command))
-
-    def test_every_profile_denies_the_abbreviated_flag(self):
-        for who in PROFILES:
-            with self.subTest(who=who):
-                code, _ = profile_bash(who, f"{self.H} --wai task-0001 --reason x")
-                self.assertEqual(DENIED, code)
-
-    def test_the_other_handoff_options_are_not_waivers(self):
-        for flag in ("--check", "--for task-0001", "--force", "--fo task-0001", "--reason x",
-                     "--inject", "--wr", "--waivers"):
-            with self.subTest(flag=flag):
-                self.assertFalse(agent_gate.runs_waive(f"{self.H} {flag}"))
-
-    def test_the_flag_on_another_script_is_not_a_waiver(self):
-        self.assertFalse(agent_gate.runs_waive("python tools/other.py --waive task-0001"))
-        self.assertFalse(agent_gate.runs_waive("git log --wai"))
 
 
 class OtherLiteralOptionMatchesTest(unittest.TestCase):

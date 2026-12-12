@@ -36,8 +36,7 @@ def decide(runs=(), queue=(), swarm=True, held=(), level=None, **kw):
 
 PAIR = [task("task-0028", EPIC), task("task-0029", EPIC)]
 SWARM_WORDS = ("skills/swarm/SKILL.md", "umbrella: true")
-HANDOFF = [{"task": "task-0067", "reason": "no handoff doc"}]
-LATEST = {"task": "task-0066", "sha": "a" * 40, "reason": "no handoff doc"}
+MEMORY = [{"task": "task-0067"}]
 
 
 class SwarmQueueTest(unittest.TestCase):
@@ -101,9 +100,8 @@ class SwarmQueueTest(unittest.TestCase):
 
 
 class SwarmDebtTest(unittest.TestCase):
-    """The debt demands end in a start command; for a swarm epic that must be the
+    """The debt demand ends in a start command; for a swarm epic that must be the
     swarm start, never `advance.py --task <subtask>`."""
-
 
     def assert_swarm_tail(self, out):
         reason = out["reason"]
@@ -112,32 +110,19 @@ class SwarmDebtTest(unittest.TestCase):
         self.assertNotIn("--task task-0028", reason)
         self.assertTrue(reason.endswith("Do not ask the user."), reason)
 
-    def test_handoff_debt_ends_in_the_swarm_start(self):
-        out = decide(queue=PAIR, debt=HANDOFF)
-        self.assertIn("no valid handoff doc", out["reason"])
-        self.assert_swarm_tail(out)
-
     def test_memory_debt_ends_in_the_swarm_start(self):
-        out = decide(queue=PAIR, mem_debt=[{"task": "task-0067"}])
+        out = decide(queue=PAIR, mem_debt=MEMORY)
         self.assertIn("distilled", out["reason"])
         self.assert_swarm_tail(out)
 
-    def test_main_handoff_debt_ends_in_the_swarm_start(self):
-        waiting = {**task("task-0029", EPIC), "deps": ["task-9999"]}
-        out = decide(queue=[task("task-0028", EPIC), waiting], latest=LATEST)
-        self.assertIn("the only ready task", out["reason"])
-        self.assert_swarm_tail(out)
-
-    def test_debts_for_a_plain_task_still_end_in_advance(self):
-        for kw in ({"debt": HANDOFF}, {"mem_debt": [{"task": "task-0067"}]}):
-            with self.subTest(**kw):
-                out = decide(queue=[task("task-0030")], **kw)
-                self.assertTrue(out["reason"].endswith(
-                    "run: python \"$AGENTRY_ROOT/tools/pipeline/advance.py\" --task task-0030. "
-                    "Do not ask the user."), out["reason"])
+    def test_a_debt_for_a_plain_task_still_ends_in_advance(self):
+        out = decide(queue=[task("task-0030")], mem_debt=MEMORY)
+        self.assertTrue(out["reason"].endswith(
+            "run: python \"$AGENTRY_ROOT/tools/pipeline/advance.py\" --task task-0030. "
+            "Do not ask the user."), out["reason"])
 
     def test_swarm_off_debts_for_epic_subtasks_still_end_in_advance(self):
-        out = decide(queue=PAIR, debt=HANDOFF, swarm=False)
+        out = decide(queue=PAIR, mem_debt=MEMORY, swarm=False)
         self.assertIn("advance.py\" --task task-0028. Do not ask the user.", out["reason"])
 
 

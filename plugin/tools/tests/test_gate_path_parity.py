@@ -170,7 +170,7 @@ class BookkeepingAcceptsDocsFilesTest(unittest.TestCase):
 
 class FrozenWindowTest(unittest.TestCase):
     """The settings.json hook also fires inside subagents, as handle_edit(orch=False).
-    During a review (or handoff debt) only bookkeeping may pass; it must include
+    During a review only bookkeeping may pass; it must include
     the files the docs profile owns, and nothing that is code."""
 
     def in_review(self):
@@ -178,15 +178,6 @@ class FrozenWindowTest(unittest.TestCase):
         stack.enter_context(unittest.mock.patch.object(state, "connect"))
         stack.enter_context(unittest.mock.patch.object(
             pretool_gate, "active_review_run", return_value=REVIEW_RUN))
-        return stack
-
-    def under_handoff_debt(self):
-        stack = contextlib.ExitStack()
-        stack.enter_context(unittest.mock.patch.object(state, "connect"))
-        stack.enter_context(unittest.mock.patch.object(
-            pretool_gate, "active_review_run", return_value=None))
-        stack.enter_context(unittest.mock.patch.object(
-            pretool_gate, "handoff_freeze_task", return_value="task-0899"))
         return stack
 
     def test_a_docs_write_to_root_claude_md_passes_the_review_freeze(self):
@@ -200,12 +191,6 @@ class FrozenWindowTest(unittest.TestCase):
                 code, err = quiet(pretool_gate.handle_edit, path)
                 self.assertEqual(0, code, err)
 
-    def test_root_claude_md_and_readme_pass_handoff_debt(self):
-        for path in (ROOT_CLAUDE_MD, "README.md"):
-            with self.subTest(path=path), self.under_handoff_debt():
-                code, err = quiet(pretool_gate.handle_edit, path)
-                self.assertEqual(0, code, err)
-
     def test_application_source_is_still_frozen_in_review(self):
         for path in ("src/app/main.py", TRAVERSAL, "readme_gen.py",
                      str(state.ROOT / "src" / "app" / "CLAUDE.md")):
@@ -213,13 +198,6 @@ class FrozenWindowTest(unittest.TestCase):
                 code, err = quiet(pretool_gate.handle_edit, path)
                 self.assertEqual(2, code)
                 self.assertIn("read-only 'review' stage", err)
-
-    def test_application_source_is_still_frozen_under_handoff_debt(self):
-        for path in ("src/app/main.py", TRAVERSAL):
-            with self.subTest(path=path), self.under_handoff_debt():
-                code, err = quiet(pretool_gate.handle_edit, path)
-                self.assertEqual(2, code)
-                self.assertIn("Handoff debt", err)
 
 
 class EditToolTargetTest(unittest.TestCase):

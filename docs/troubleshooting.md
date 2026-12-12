@@ -34,7 +34,6 @@ A deny is not a bug. A hook checked a rule and said no. The message names the ru
 | `Orchestrator never writes code` | The main session tried to edit a file outside its allowed folders | Dispatch the owning agent. This is the intended path, not a failure |
 | `This agent is read-only` | A readonly agent, or one the hooks could not identify, tried to write | Dispatch an agent whose profile allows the change. See [Agents](agents.md#gate-profiles) |
 | `Read-only agent: mutating Bash denied` | A readonly agent ran a shell command that changes files | Same as above |
-| `Handoff debt: completed task ... has no valid handoff doc` | The previous task still owes its handoff note, so code edits are frozen | Write the handoff note, then continue |
 | `Content contains an em dash or en dash` | A file being written contains one of those characters | Use a plain hyphen-minus |
 | `Redirect to /dev/null is denied by project policy` | The command discards output to `/dev/null` | Let the output through, or capture it with `out=$(command 2>&1)` |
 | `A redirect to NUL is denied` | The same, in the Windows spelling | The same fix. See [Windows notes](#windows-notes) |
@@ -48,7 +47,7 @@ Edits are also denied outside `.agentry/` while a task waits at `plan-approval`.
 |---|---|---|
 | Claude keeps working and never asks what next | The stop hook is driving in-flight work. That is the design | For a conversation, switch with `/pipeline-talk` |
 | A task is `blocked` | A gate failed more times than `retry_budget` (default 3) | Read the failure, fix the cause, then ask Claude to continue |
-| Claude will not start the next task | The previous one still owes a handoff note or a memory review | Let it finish both. They are checked at registration and by the stop hook |
+| Claude will not start the next task | The previous one still owes a memory review | Let it finish. It is checked at registration and by the stop hook |
 | Claude refuses to implement while you are in plan or talk mode | Those modes write no product code | Switch with `/pipeline-build` or a more specific build command |
 | A task will not register | It has no file in `backlog/` or `active/`, its acceptance criteria are empty, or its spec is not approved | Fix the task file or approve the spec |
 | You do not see which task waits for you | The session that wired the status line has not been restarted yet, or a `statusLine` of your own (a hand-added one with the plugin's path counts: delete it) in `.claude/settings.json` or `.claude/settings.local.json` is in use, or `settings.json` or `settings.local.json` is not valid JSON (the session start says so, and the status line is not wired) | Restart, and see [Where waiting checkpoints show up](pipeline.md#where-waiting-checkpoints-show-up) for what the plugin wires and when it stays out. Look for `Needs you: N`. The reminder on your next prompt works without it |

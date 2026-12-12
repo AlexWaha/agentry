@@ -13,7 +13,7 @@ This page explains what you see and what you decide while a task moves through A
 - [Workflow mode: solo or pr](#workflow-mode-solo-or-pr)
 - [Swarm](#swarm)
 - [Worktrees](#worktrees)
-- [Handoff and memory between tasks](#handoff-and-memory-between-tasks)
+- [Memory between tasks](#memory-between-tasks)
 - [When something stops](#when-something-stops)
 
 ## Two pipelines
@@ -150,14 +150,11 @@ Worktrees are a project setting, not a dial. In `pipeline.json`:
 
 When `enabled` is true, each task gets its own git worktree next to your repository, its gates run there, and up to `max_parallel` tasks can be in an editing stage at once. When it is false, only one task edits at a time. Check the current state with `worktree.py --list`. Swarm umbrellas always stay in the main tree.
 
-## Handoff and memory between tasks
+## Memory between tasks
 
-Two debts must be paid before the next task starts:
+A task takes its context from its task file, its spec, the project notes and the memory store. One debt must be paid before the next task starts: the finished task is distilled into lessons and patterns in the project memory, then stamped.
 
-1. **Handoff note.** The previous task needs a document with six named sections, written by the next task's assignee from the merged diff and the gate log.
-2. **Memory review.** The finished task is distilled into lessons and patterns in the project memory, then stamped.
-
-Both are enforced at registration and by the stop hook. The memory store is queried with the text of the active task and the best matches are added to every agent dispatch. For what the handoff check does and does not prove, see [design notes](technical/design-notes.md#handoff-validation).
+The debt is enforced at registration and by the stop hook. The memory store is queried with the text of the active task and the best matches are added to every agent dispatch.
 
 ## When something stops
 
@@ -168,4 +165,4 @@ Both are enforced at registration and by the stop hook. The memory store is quer
 | A tool call is denied with a message | A hook enforced a rule | See [Troubleshooting](troubleshooting.md) |
 | Claude keeps working and does not ask "what next" | The stop hook is driving in-flight work | This is intended. Use `/pipeline-talk` if you want a conversation instead |
 
-To drop a task, tell Claude to abandon it. It closes the run, moves the file to `done/`, touches no git state and owes no handoff note.
+To drop a task, tell Claude to abandon it. It closes the run, moves the file to `done/`, touches no git state and owes no memory review.

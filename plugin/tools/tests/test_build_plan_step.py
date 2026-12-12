@@ -531,37 +531,6 @@ class PlanGateTest(Harness):
         self.assertEqual(2, self.bash("git commit -m 'x'"))
 
 
-class HandoffFreezeStagesTest(Harness):
-    """handoff_freeze_task() asks the run's own flow which stages are editing."""
-
-    def freeze(self, pipeline) -> str:
-        import handoff
-        self.pipeline = pipeline
-        with unittest.mock.patch.object(handoff, "cfg", return_value={"hard_edit_gate": True}), \
-                unittest.mock.patch.object(handoff, "uncovered_done_tasks",
-                                           return_value=[{"task": "task-0999"}]):
-            return pretool_gate.handoff_freeze_task()
-
-    def test_a_run_in_a_stage_the_config_does_not_call_editing_does_not_lift_the_freeze(self):
-        narrow = copy.deepcopy(BUILD_PIPELINE)
-        narrow["pipelines"]["build"]["editing_stages"] = ["implement"]
-        self.seed(stage="review", plan_approved=1)
-        self.assertEqual("task-0999", self.freeze(narrow))
-
-    def test_a_run_in_a_configured_editing_stage_lifts_the_freeze(self):
-        self.seed(stage="review", plan_approved=1)
-        self.assertEqual("", self.freeze(BUILD_PIPELINE))
-
-    def test_a_plan_flow_run_is_judged_by_the_plan_flows_stages(self):
-        both = copy.deepcopy(BUILD_PIPELINE)
-        both["pipelines"]["plan"] = {"editing_stages": ["formalize"], "stages": [
-            {"name": "formalize", "owner": "architect"}, {"name": "done", "owner": "user"}]}
-        conn = state.connect()
-        state.create_run(conn, OTHER, "feature", "formalize", state.PLAN)
-        conn.close()
-        self.assertEqual("", self.freeze(both))
-
-
 class FailOpenTest(Harness):
 
     def setUp(self):

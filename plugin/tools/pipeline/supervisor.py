@@ -170,24 +170,21 @@ name, a session id).
 DEBT: REPORTED, NEVER ACTED ON
 ------------------------------
 "Never acted on" means this process never parks or approves because of a
-debt. It does NOT mean the readers are pure, and two things about them are
-stated here rather than found later: they have side effects (the handoff reader
-drops a handoff scaffold marker once its doc validates, which is the cleanup the
-hook performs on the same call, and the memory reader prepends a path to
-sys.path), and they fail open to no debt, so a transient error reads as "cleared"
+debt. It does NOT mean the reader is pure, and two things about it are
+stated here rather than found later: it prepends a path to
+sys.path, and it fails open to no debt, so a transient error reads as "cleared"
 and the next good poll notifies the same debt again. A duplicate notice after a
 transient error is accepted.
 
-Handoff and memory debt (a finished task whose handoff doc is not valid, or whose
-memory review is unstamped) are read every poll through the Stop hook's own two
-readers and notified when the set CHANGES (outstanding_debt, report_debt), so
-this process and the hook cannot disagree about what is owed. Decision: REPORT
-ONLY. (1) Paying it is context absorption by the NEXT task's assignee, in its own
-words (rules/pipeline.md), and nothing here knows which task that is. (2) The
-only action here is bound to a run row, and a debt has no run. (3) Where it
-matters it already enforces itself: advance.py refuses a registration and the
-Stop hook refuses to let a session end while it stands. What this process adds
-is a notice in the log when the set changes, for a session that has not looked.
+Memory debt (a finished task whose memory review is unstamped) is read every
+poll through the Stop hook's own reader and notified when the set CHANGES
+(outstanding_debt, report_debt), so this process and the hook cannot disagree
+about what is owed. Decision: REPORT ONLY. (1) Distilling needs the
+orchestrator's judgment, which this process lacks. (2) The only
+action here is bound to a run row, and a debt has no run. (3) Where it matters
+it already enforces itself: advance.py refuses a registration and the Stop hook
+refuses to let a session end while it stands. What this process adds is a notice
+in the log when the set changes, for a session that has not looked.
 
 THE IDLE ORCHESTRATOR: DETECTED, NOT REMEDIED
 ---------------------------------------------
@@ -991,8 +988,8 @@ def classify(run: dict, entry: dict, cfg: dict, now_ts: float) -> tuple[str, str
     climb_age = climb_seconds(entry, now_ts)
     driven = climb_age is not None and climb_age < stall
     # The dispatch record, through the one reader of it (busy.py). It only speaks
-    # for THIS stage: a record naming another stage (a handoff scaffold, a gate
-    # on a stage the run has left) is about something else.
+    # for THIS stage: a record naming another stage (a gate on a stage the run has
+    # left) is about something else.
     marker = busy.read(run.get("task") or "")
     on_stage = marker.stage == stage
     # FRESH or EXPIRED. Every record the harness writes expires at 900s, well
@@ -1217,13 +1214,11 @@ def handle_run(run: dict, reg: dict, cfg: dict, now_ts: float, act: bool) -> dic
 
 
 def outstanding_debt() -> list[str]:
-    """The handoff and memory debts the Stop hook gates on, as sorted
-    'kind:task' keys - the SAME two readers (stop_gate.handoff_debt and
-    memory_debt, each fail-open to no debt), so this process and the hook cannot
-    disagree about what is owed."""
+    """The memory debt the Stop hook gates on, as sorted 'kind:task' keys - the
+    SAME reader (stop_gate.memory_debt, fail-open to no debt), so this process
+    and the hook cannot disagree about what is owed."""
     import stop_gate
-    return sorted([f"handoff:{d['task']}" for d in stop_gate.handoff_debt()]
-                  + [f"memory:{d['task']}" for d in stop_gate.memory_debt()])
+    return sorted(f"memory:{d['task']}" for d in stop_gate.memory_debt())
 
 
 def report_debt(reg: dict) -> list[str]:
@@ -1245,8 +1240,8 @@ def poll_once(cfg: dict, act: bool = True) -> dict:
     Returns {"events": [...], "stop": "<reason or ''>", "debt": [...],
     "in_flight": bool}. The `stop` reason is set when the run store could not be
     read; poll_loop() then stops the supervisor and notifies rather than
-    polling on. `debt` is the outstanding handoff and memory debt, reported and
-    never acted on. `in_flight` is true when some run is neither done nor parked
+    polling on. `debt` is the outstanding memory debt, reported and never
+    acted on. `in_flight` is true when some run is neither done nor parked
     (blocked, paused or awaiting a human); the idle-exit counter reads it."""
     reg = load_registry()
     events: list[dict] = []

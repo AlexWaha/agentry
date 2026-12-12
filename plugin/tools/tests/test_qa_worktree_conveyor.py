@@ -93,9 +93,7 @@ def patch_stop_gate(case: unittest.TestCase, sandbox: WorkspaceCase, swarm=lambd
             (stop_gate, "BACKLOG_DIR", sandbox.dirs["backlog"]),
             (stop_gate.mode, "conveyor_runs", lambda: True),
             (stop_gate.approvals, "granted", lambda checkpoint: True),
-            (stop_gate, "handoff_debt", list),
             (stop_gate, "memory_debt", list),
-            (stop_gate, "latest_undocumented", lambda: None),
             (stop_gate, "swarm_on", swarm)):
         patcher = unittest.mock.patch.object(target, name, value)
         patcher.start()

@@ -1,6 +1,6 @@
 # Dashboard
 
-The dashboard is a local web page that shows what Agentry is doing in your project: what waits for you, the task board, the journal of gates and approvals, memory, the harness inventory. It only reads. It cannot approve, reject, start or reorder anything, so you keep doing that in Claude Code.
+The dashboard is a local web page that shows what Agentry is doing in your project: what waits for you, the task board, the journal of gates and approvals, memory, and the harness inventory. It only reads. It cannot approve, reject, start or reorder anything, so you keep doing that in Claude Code.
 
 ## Table of contents
 

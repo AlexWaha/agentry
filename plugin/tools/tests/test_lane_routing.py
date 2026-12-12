@@ -307,13 +307,13 @@ class UnknownRepoDecideTest(unittest.TestCase):
         import inspect
         src = inspect.getsource(stop_gate.decide)
         self.assertEqual(7, src.count("return block("))
-        self.assertEqual(5, src.count("return bounded_block("))
+        self.assertEqual(2, src.count("return bounded_block("))
         self.assertIn("return bounded_block(", inspect.getsource(stop_gate.unknown_repo_block))
 
 
 class DebtEscalationTextTest(unittest.TestCase):
-    """bounded_block() grew an `options` parameter; its default must leave the
-    documentation-debt escalation byte-for-byte what it was."""
+    """bounded_block() takes an `options` parameter; its default carries the
+    memory-debt escalation wording."""
 
     def setUp(self):
         self.tmp = tmproot.sandbox(self, "lane_debt_")
@@ -322,11 +322,11 @@ class DebtEscalationTextTest(unittest.TestCase):
         self.addCleanup(p.stop)
 
     def test_the_debt_escalation_keeps_its_wording(self):
-        debt = ({"task": "task-0067", "reason": "no handoff doc"},)
+        debt = ({"task": "task-0067", "reason": "no memory stamp"},)
         for _ in range(3):
-            decide_output_with([], debt=debt, count_nags=True, queue=[])
-        out = decide_output_with([], debt=debt, count_nags=True, queue=[])
-        self.assertIn("pay it, waive it (handoff.py --waive / update.py --stamp --none), "
+            decide_output_with([], mem_debt=debt, count_nags=True, queue=[])
+        out = decide_output_with([], mem_debt=debt, count_nags=True, queue=[])
+        self.assertIn("pay it, waive it (update.py --stamp --none), "
                       "or change the baseline in pipeline.json - and your recommendation",
                       out["reason"])
         self.assertTrue(out["systemMessage"].endswith(

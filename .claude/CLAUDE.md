@@ -96,22 +96,11 @@ state and gate checks live in deterministic hooks (`$AGENTRY_ROOT/tools/pipeline
   (`src-wt/<task>`) and up to `max_parallel` tasks edit at once; legacy runs and
   umbrellas stay exclusive - see "Parallel tasks in worktrees" in
   `rules/orchestration.md`.
-- **Handoff chain:** before a new task registers, the previous completed task's
-  handoff doc must exist and validate in `.agentry/tasks/handoffs/`. The NEXT
-  task's assignee is to write it in its own words; that is an instruction, and
-  validation checks structure only (frontmatter `task:` matches the filename,
-  the six required headings, no `FILL-ME` marker, at least 40 non-space
-  characters per section, at least 500 in the body, the two `Context loaded`
-  confirmations, and a byte cap), not authorship. Enforced by hooks; see
-  `rules/orchestration.md` step 0 and `tools/pipeline/handoff.py`.
-- **Memory chain:** after the handoff doc, the finished task is distilled into
-  the memory store and stamped (`tools/memory/update.py`) before the next task
-  starts - refused at registration by `advance.py`, and blocking the Stop hook
-  until it is paid. At the
-  `auto` level, when the backlog holds a single task, the latest task-tagged
-  commit on main must
-  be documented first (read it, or generate its handoff doc) so the incoming
-  agent always has the previous task's context.
+- **Memory chain:** the finished task is distilled into the memory store and
+  stamped (`tools/memory/update.py`) before the next task starts - refused at
+  registration by `advance.py`, and blocking the Stop hook until it is paid. Every
+  task starts from its task file, its spec, the project overlay and the memory
+  store.
 
 ## Communication
 
@@ -203,8 +192,8 @@ rows (reusable code shapes) and `module` rows (the module map).
 - **Session start:** `codebase_sync.py --check` detects module-map drift against
   git heads and instructs an update.
 - **After every completed task** (the next registration is refused and the Stop
-  hook will not release the session until this is done): distill the handoff doc
-  into rows, then `python "$AGENTRY_ROOT/tools/memory/update.py" --stamp --task
+  hook will not release the session until this is done): distill the done task file,
+  its merge diff and `events.py --task` into rows, then `python "$AGENTRY_ROOT/tools/memory/update.py" --stamp --task
   task-XXXX` (refused unless the store gained a row, or `--none`) and `python
   "$AGENTRY_ROOT/tools/memory/codebase_sync.py" --stamp`. Procedure:
   `skills/self-learning` (mode: distill).
@@ -241,7 +230,6 @@ stays in `.claude/skills/verify`. Layout and path resolution:
 | Tasks (backlog) | `.agentry/tasks/backlog/` |
 | Tasks (active) | `.agentry/tasks/active/` |
 | Tasks (done) | `.agentry/tasks/done/` |
-| Handoffs | `.agentry/tasks/handoffs/` |
 | Memory | `.agentry/memory/` |
 | Agents | `.claude/agents/` |
 | Rules | `.claude/rules/` |

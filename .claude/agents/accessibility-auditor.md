@@ -31,7 +31,7 @@ ARIA correctness, and cognitive barriers a green Lighthouse score will not show.
 
 ## Workflow
 
-1. Absorb context per `rules/pipeline.md` (handoffs, project-context, spec, task acceptance criteria).
+1. Absorb context per `rules/pipeline.md` (project-context, spec, task acceptance criteria).
 2. Run the automated baseline scan (axe-core, Lighthouse) per `$AGENTRY_ROOT/skills/deep-review/references/a11y-checklist.md`.
 3. Do the manual pass: keyboard-only, screen reader, zoom, contrast/motion modes, per the same reference's protocols.
 4. Deep-dive custom components; verify dynamic content (modals, toasts, live regions) announces correctly.

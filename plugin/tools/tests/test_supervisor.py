@@ -1500,7 +1500,7 @@ class HungDispatchTest(Sandbox):
         self.assertEqual(supervisor.STALLED, label)
 
     def test_a_record_for_another_stage_is_not_this_stages_dispatch(self):
-        self.dispatch(age=3000, stage="handoff")
+        self.dispatch(age=3000, stage="test")
         label, why = supervisor.classify(row(updated=aged(5000)), self.frozen(age=5000),
                                          cfg(), time.time())
         self.assertEqual(supervisor.STALLED, label, why)
@@ -1865,26 +1865,25 @@ class ProgressEvidenceTest(Sandbox):
 
 
 class DebtInputTest(Sandbox):
-    """Handoff and memory debt as inputs to the supervisor: reported, never acted
+    """Memory debt as an input to the supervisor: reported, never acted
     on (the decision is stated under DEBT in supervisor.py)."""
 
-    def test_the_debt_is_the_stop_hooks_own_two_readers(self):
-        with unittest.mock.patch.object(stop_gate, "handoff_debt",
-                                        return_value=[{"task": "task-0002", "reason": "x"}]), \
-                unittest.mock.patch.object(stop_gate, "memory_debt",
-                                           return_value=[{"task": "task-0001", "reason": "y"}]):
-            self.assertEqual(["handoff:task-0002", "memory:task-0001"], REAL_OUTSTANDING_DEBT())
+    def test_the_debt_is_the_stop_hooks_own_reader(self):
+        with unittest.mock.patch.object(stop_gate, "memory_debt",
+                                        return_value=[{"task": "task-0001", "reason": "y"},
+                                                      {"task": "task-0002", "reason": "z"}]):
+            self.assertEqual(["memory:task-0001", "memory:task-0002"], REAL_OUTSTANDING_DEBT())
 
     def test_a_debt_is_reported_once_per_change_and_never_acted_on(self):
-        debts = [["handoff:task-0057"], ["handoff:task-0057"], []]
+        debts = [["memory:task-0057"], ["memory:task-0057"], []]
         results = []
         with unittest.mock.patch.object(supervisor, "outstanding_debt", side_effect=debts), \
                 unittest.mock.patch.object(state, "all_runs", return_value=[row()]):
             for _ in debts:
                 results.append(supervisor.poll_once(cfg(), act=True))
-        self.assertEqual([["handoff:task-0057"], ["handoff:task-0057"], []],
+        self.assertEqual([["memory:task-0057"], ["memory:task-0057"], []],
                          [r["debt"] for r in results])
-        self.assertEqual(["outstanding debt: handoff:task-0057", "outstanding debt cleared"],
+        self.assertEqual(["outstanding debt: memory:task-0057", "outstanding debt cleared"],
                          [n for n in self.notices if "debt" in n],
                          "once when it appears, nothing while it stands, once when it clears")
 

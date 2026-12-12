@@ -60,7 +60,7 @@ refused until that spec is approved.
 | test | `qa-engineer` | `{{TEST_CMD}}` green; required cases per `testing.md` | - |
 | review | `reviewer` (+ `security-engineer`) | `{{LINT_CMD}}` clean; all Critical/High findings resolved; read-only (no code edits) | - |
 | ready | Orchestrator | gates green; diff prepared | **User reads the diff (`/diff`) and approves the commit**; rejecting sends the task back to `implement` |
-| done | User in `pr` mode; the pipeline in `solo` mode | merged into `main` (confirmed by `git_state.py`, not just pushed) | **User approves push** (`pr` mode only; in `solo` mode the local merge follows the commit approval, see `git-workflow.md`); task file moved to `done/` once the merge is confirmed, then the task's worktree, if any, is removed and its branch kept; next registration is blocked until this task's handoff doc exists AND its memory review is stamped - both refused by `advance.py` at registration, both blocking the Stop hook before it lets the session end (`tools/pipeline/handoff.py`, `tools/memory/update.py`) |
+| done | User in `pr` mode; the pipeline in `solo` mode | merged into `main` (confirmed by `git_state.py`, not just pushed) | **User approves push** (`pr` mode only; in `solo` mode the local merge follows the commit approval, see `git-workflow.md`); task file moved to `done/` once the merge is confirmed, then the task's worktree, if any, is removed and its branch kept; next registration is blocked until this task's memory review is stamped - refused by `advance.py` at registration, and blocking the Stop hook before it lets the session end (`tools/memory/update.py`) |
 
 UI-bearing tasks add a `senior-frontend-dev` implement pass and an
 `evidence-collector` screenshot check inside review. Performance-sensitive work
@@ -70,28 +70,12 @@ adds `performance-benchmarker` in review.
 
 Every dispatched agent reads, in this order, BEFORE producing anything:
 
-1. The handoff chain, which ARRIVES INJECTED - do not go and read it. A
-   `SubagentStart` hook (`handoff.py --inject`) delivers the newest handoff doc
-   in full plus one index line per older document, under
-   `handoff.inject_budget_bytes`. Read an older document from the index only
-   when this task actually needs it. Opening the last three by habit pays for
-   the same bytes twice.
-2. `.agentry/project/project-context.md` - the overall project context.
-3. The task's spec (`spec:` in the task frontmatter -> `.agentry/specs/`), or the
+1. `.agentry/project/project-context.md` - the overall project context.
+2. The task's spec (`spec:` in the task frontmatter -> `.agentry/specs/`), or the
    task file's acceptance criteria when `spec: none`.
-4. Any `## User Review Feedback` sections at the end of the task file - comments
+3. Any `## User Review Feedback` sections at the end of the task file - comments
    the User recorded when sending the task back from the commit checkpoint; each
    comment must be addressed before the task returns there.
-
-When the Orchestrator dispatches you to WRITE a handoff doc for the previous
-completed task: write it in your own words from `tasks/done/<task>.md`, its
-merge diff on main, and the gate log, so that the writing is the context
-absorption. That is an instruction, not a check. `handoff.py --check` verifies
-structure only: the six required headings, no `FILL-ME` marker, at least 40
-non-space characters per section and 500 in the body, and the `Context loaded`
-confirmations (list in `orchestration.md` step 0). It does not compare the text
-with the task file, so a pasted task description that meets those checks
-passes.
 
 ## Discipline
 
@@ -135,20 +119,11 @@ passes.
   gate must cover EVERY stack the change touches: a frontend change on a branch
   that also carries backend code is not green until the backend test + formatter
   pass too. A passing subset is not a pass.
-- **Handoff-gated pickup.** Before a new task registers, the previous completed
-  task must have a valid handoff doc in `.agentry/tasks/handoffs/`; the NEW
-  task's assignee writes it, in its own words as an instruction, and validity is
-  a structural check, not an authorship check. Enforced by `advance.py`,
-  `stop_gate.py` and (hard_edit_gate) `pretool_gate.py`; details in
-  `orchestration.md` step 0.
-- **Memory-gated pickup.** The same registration is refused again while any
-  completed task above `memory.baseline` lacks its stamp (`tools/memory/
-  update.py --check`), and the Stop hook will not let the session end while
-  either debt stands. Neither debt check reads what is in flight: a finished
-  task's documentation is owed whether or not a neighbour is parked. Two
-  behaviours to know rather than infer: the `pretool_gate.py` edit freeze does not engage
-  while a run sits in an editing stage that is not `blocked`, so a blocked run
-  does not suppress it; and the Stop hook reports the debt only after it has
+- **Memory-gated pickup.** A new task registers only when every completed task
+  above `memory.baseline` has its stamp (`tools/memory/update.py --check`); the
+  Stop hook will not let the session end while that debt stands. The check does
+  not read what is in flight: a finished task's memory review is owed whether or
+  not a neighbour is parked. The Stop hook reports the debt only after it has
   declined to drive an in-flight run, then repeats up to three stops before
   handing it to the User and going quiet.
 - **Subagent limits.** What the hooks hold subagents to, and what they do not, is

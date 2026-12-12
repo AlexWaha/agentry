@@ -142,15 +142,12 @@ MUTATING_BASH = [
     r"\bapt(-get)?\s+(install|remove)\b",
 ]
 
-# These three checks ask pretool_gate whether the script is actually INVOKED
+# These checks ask pretool_gate whether the script is actually INVOKED
 # (argv0, or the script argument of an interpreter), not whether its name
 # appears in the command text: a dev agent's read-only
 # `git show <sha> -- <path>/approve.py` is not self-approval. It is the same
 # tokenisation every other gate here uses and is fail-closed on text it cannot
 # tokenise.
-# handoff.py --waive records a User waiver - orchestrator-only, same trust
-# boundary as approve.py. --for / --check stay allowed for every profile.
-HANDOFF_SCRIPT_RE = re.compile(r"(?:^|[\\/])handoff\.py[. )]*$", re.IGNORECASE)
 
 runs_approve_script = pretool_gate.runs_approve_script
 # One git option-abbreviation rule for both gates.
@@ -294,7 +291,7 @@ def sets_pipeline_state(command: str, _depth: int = 0) -> str:
     anything but no argument or `--show` / `show` as its first argument, or feeds
     it to an interpreter through a pipe or `<`, else ''.
     Fail-closed on text that cannot be tokenised; nested `sh -c` bodies are
-    unwrapped like runs_waive does."""
+    unwrapped."""
     segments = pretool_gate.command_segments(command)
     if segments is None:
         return "approvals.py and mode.py"
@@ -317,32 +314,6 @@ def sets_pipeline_state(command: str, _depth: int = 0) -> str:
     return ""
 
 
-WAIVE_OPTION = "--waive"
-
-
-def has_waive_option(seg: list) -> bool:
-    """True when a word of `seg` is `--waive`, `--waive=T` or an abbreviation of it: handoff.py
-    reads its options with argparse, which accepts any unambiguous prefix (`--wai`, `--waiv=T`)."""
-    return any(tok.startswith("--") and is_long_option_prefix(tok.partition("=")[0], WAIVE_OPTION)
-               for tok in seg)
-
-
-def runs_waive(command: str, _depth: int = 0) -> bool:
-    """True when handoff.py is invoked WITH --waive (or an abbreviation) in the same simple
-    command. Fail-closed on text that cannot be tokenised."""
-    segments = pretool_gate.command_segments(command)
-    if segments is None:
-        return True
-    for seg in segments:
-        if has_waive_option(seg) and any(HANDOFF_SCRIPT_RE.search(n)
-                                         for n in pretool_gate.exec_names_of(seg)):
-            return True
-    if pretool_gate.unscannable_depth(command, _depth):
-        return True
-    return any(runs_waive(body, _depth + 1)
-               for body in pretool_gate.nested_command_bodies(command))
-
-
 # --- Worktree layout ------------------------------------------------------
 # With worktrees.enabled, advance.py creates a task's tree and the merge cleanup removes it.
 # A dev agent that could add, move, remove or re-link one by hand could point its task at
@@ -361,7 +332,7 @@ WORKTREE_LAYOUT_MSG = ("{who}: '{hit}' changes the worktree layout. A task's wor
 def worktree_layout_change(command: str, _depth: int = 0) -> str:
     """What `command` runs that changes the worktree layout: `git worktree add|remove|move|
     prune|repair|lock|unlock`, or worktree.py with --remove / --repair, else ''. Nested
-    `sh -c` bodies are unwrapped like runs_waive does; text that cannot be tokenised is
+    `sh -c` bodies are unwrapped; text that cannot be tokenised is
     left to the unparseable-command denies that run beside this one."""
     for sub, args in pretool_gate.git_invocations(command):
         if sub == "worktree" and args and args[0].lower() in GIT_WORKTREE_WRITERS:
@@ -631,7 +602,7 @@ def is_protected(path: str, cwd: str = "") -> bool:
 
 def is_docs_path(path: str) -> bool:
     """A docs agent writes under .claude/ (rules/, agents/), under .agentry/ (tasks,
-    handoffs, specs, plans, epics), under plugin/skills/, under docs/, to README
+    specs, plans, epics), under plugin/skills/, under docs/, to README
     files, and to the root CLAUDE.md. Two locations are excluded whatever else
     matches: .agentry/state/, which holds the approvals, mode and run flags, and
     .agentry/pipeline.json."""
@@ -1161,7 +1132,7 @@ ALLOWED_PROGRAMS = {"readonly": READ_ONLY_PROGRAMS, "docs": READ_ONLY_PROGRAMS}
 # planted under another directory under the same name does not qualify. The setters among them are refused
 # separately (sets_pipeline_state) unless they only read.
 ALLOWED_SCRIPTS = frozenset({
-    "memory.py", "state.py", "handoff.py", "events.py", "approvals.py", "mode.py", "swarm.py",
+    "memory.py", "state.py", "events.py", "approvals.py", "mode.py", "swarm.py",
     "repo_scan.py",
 })
 PYTHON_ENV_RE = re.compile(r"^PYTHON\w*=", re.IGNORECASE)
@@ -1182,7 +1153,7 @@ ASSIGNMENT_RE = pretool_gate.ASSIGNMENT_RE
 ALLOWLIST_PHRASE = "not on the Bash allowlist"
 PROGRAM_MSG = ("{who}: '{what}' is " + ALLOWLIST_PHRASE + " of this profile (read-only "
                "utilities, git, codegraph, and the harness scripts memory.py, state.py, "
-               "handoff.py, events.py, approvals.py, mode.py, swarm.py and repo_scan.py). "
+               "events.py, approvals.py, mode.py, swarm.py and repo_scan.py). "
                "Use Read/Grep/Glob, or ask the orchestrator to run it. The options of the allowed "
                "programs are allowlisted too (agent_gate.FLAG_SPECS), as are NAME=value prefixes "
                "(none) and shell expansions in the arguments of programs with a write or exec "
@@ -2276,21 +2247,17 @@ DEV_WHO = "Dev agent"
 PRELUDE_TAILS = {DEV_WHO: {
     "approve": " Recording User approval from a dev agent is self-approval - report readiness "
                "to the orchestrator instead.",
-    "waive": " Report the handoff problem to the orchestrator instead.",
 }}
 
 
 def bash_prelude(who: str, command: str, cwd: str) -> int:
-    """The Bash refusals every profile shares, in order: approve.py, handoff --waive, a state
+    """The Bash refusals every profile shares, in order: approve.py, a state
     setter, a protected-state write, a memory target. The one place a new boundary check of
     this kind is added for dev, readonly and docs alike. `who` is the label the agent is
     addressed by."""
     tails = PRELUDE_TAILS.get(who, {})
     if runs_approve_script(command):
         return deny("approve.py is orchestrator-only." + tails.get("approve", ""))
-    if runs_waive(command):
-        return deny("handoff.py --waive is orchestrator-only - it records a User waiver."
-                    + tails.get("waive", ""))
     setter = sets_pipeline_state(command)
     if setter:
         return deny(STATE_SETTER_MSG.format(script=setter))

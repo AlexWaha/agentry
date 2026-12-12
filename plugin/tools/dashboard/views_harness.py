@@ -1,8 +1,7 @@
 """Harness inventory read model.
 
 Agents, rules, skills and hooks are read from the project's `.claude/`, the plugin's own
-skills and hooks.json, and the roster tables of `.claude/CLAUDE.md`. Document text is
-returned as data and never interpreted.
+skills and hooks.json, and the roster tables of `.claude/CLAUDE.md`.
 """
 
 from __future__ import annotations

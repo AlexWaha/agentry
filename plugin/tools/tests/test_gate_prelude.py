@@ -2,7 +2,7 @@
 
 Both gates abbreviate git long options the same way, so the rule lives in
 pretool_gate and agent_gate binds it. The Bash refusals every profile shares
-(approve.py, handoff --waive, a state setter, a protected-state write, a memory
+(approve.py, a state setter, a protected-state write, a memory
 target) live in agent_gate.bash_prelude, which handle_dev, handle_readonly and
 handle_docs all run before anything profile-specific.
 """
@@ -29,7 +29,6 @@ import state
 CWD = str(state.ROOT)
 
 APPROVE = "python plugin/tools/pipeline/approve.py --task task-0001 --gate plan"
-WAIVE = "python plugin/tools/pipeline/handoff.py --waive task-0001 --reason x"
 SETTER = "python plugin/tools/pipeline/approvals.py --set auto"
 PROTECTED = "echo x > .agentry/state/approvals"
 MEMORY = "python plugin/tools/memory/memory.py --export --out /etc/x.json"
@@ -41,10 +40,7 @@ PROFILE_OF = {DEV: "dev", READONLY: "readonly", DOCS: "docs"}
 
 DEV_APPROVE_TEXT = ("approve.py is orchestrator-only. Recording User approval from a dev agent "
                     "is self-approval - report readiness to the orchestrator instead.\n")
-DEV_WAIVE_TEXT = ("handoff.py --waive is orchestrator-only - it records a User waiver. "
-                  "Report the handoff problem to the orchestrator instead.\n")
 RESTRICTED_APPROVE_TEXT = "approve.py is orchestrator-only.\n"
-RESTRICTED_WAIVE_TEXT = "handoff.py --waive is orchestrator-only - it records a User waiver.\n"
 
 
 def stderr_of(call, *args) -> tuple:
@@ -104,17 +100,12 @@ class AbbreviationHelperTest(unittest.TestCase):
 
 
 class PreludeTextTest(unittest.TestCase):
-    """Each of the five checks, for each profile, with the exact single-cause text."""
+    """Each of the checks, for each profile, with the exact single-cause text."""
 
     def test_approve_script_text_per_profile(self):
         self.assertEqual((2, DEV_APPROVE_TEXT), prelude(DEV, APPROVE))
         self.assertEqual((2, RESTRICTED_APPROVE_TEXT), prelude(READONLY, APPROVE))
         self.assertEqual((2, RESTRICTED_APPROVE_TEXT), prelude(DOCS, APPROVE))
-
-    def test_waive_text_per_profile(self):
-        self.assertEqual((2, DEV_WAIVE_TEXT), prelude(DEV, WAIVE))
-        self.assertEqual((2, RESTRICTED_WAIVE_TEXT), prelude(READONLY, WAIVE))
-        self.assertEqual((2, RESTRICTED_WAIVE_TEXT), prelude(DOCS, WAIVE))
 
     def test_state_setter_text_is_the_same_for_every_profile(self):
         expected = agent_gate.STATE_SETTER_MSG.format(script="approvals.py") + "\n"
@@ -154,7 +145,7 @@ class PreludeTextTest(unittest.TestCase):
 class EveryProfileRunsThePreludeTest(unittest.TestCase):
     def test_each_profile_handler_denies_each_prelude_cause_with_the_prelude_text(self):
         for who in PROFILE_OF:
-            for label, command in (("approve", APPROVE), ("waive", WAIVE), ("setter", SETTER),
+            for label, command in (("approve", APPROVE), ("setter", SETTER),
                                    ("protected", PROTECTED), ("memory", MEMORY)):
                 with self.subTest(who=who, check=label):
                     self.assertEqual(prelude(who, command), profile_bash(who, command))

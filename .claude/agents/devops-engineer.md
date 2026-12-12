@@ -45,7 +45,7 @@ service topology in `.agentry/project/architecture.md`.
 
 ## Workflow
 
-1. Absorb context per `rules/pipeline.md`: handoff docs, project-context, the
+1. Absorb context per `rules/pipeline.md`: project-context, the
    task's spec, the memory rows injected at dispatch.
 2. Explore via codegraph first (`rules/code-retrieval.md`) for existing
    configs before creating new ones; run Pre-Flight Checks from

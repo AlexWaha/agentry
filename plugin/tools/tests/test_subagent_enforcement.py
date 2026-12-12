@@ -470,7 +470,7 @@ class DefaultDenyBashTest(unittest.TestCase):
                               "rm", "cp", "mv", "tee", "npx", "npm", "make", "eval", "source"):
                 with self.subTest(profile=profile, program=forbidden):
                     self.assertNotIn(forbidden, programs)
-        self.assertEqual({"memory.py", "state.py", "handoff.py", "events.py", "approvals.py",
+        self.assertEqual({"memory.py", "state.py", "events.py", "approvals.py",
                           "mode.py", "swarm.py", "repo_scan.py"}, set(agent_gate.ALLOWED_SCRIPTS))
 
     def test_a_program_with_a_write_or_exec_mode_is_allowed_only_without_it(self):
