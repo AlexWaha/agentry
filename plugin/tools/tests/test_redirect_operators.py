@@ -113,9 +113,10 @@ class DescriptorLookingTargetOnAPlainRedirectIsAWriteTest(unittest.TestCase):
 
 class DuplicationBeforeACloserIsNotAWriteTest(unittest.TestCase):
     """`)` or a backtick closing a command substitution is glued to the target
-    class, so `$(ls 2>&1)` read the target `1)`, missed DUP_TARGET_RE and became a
-    file write: readonly and docs were denied it, and so was the main thread's
-    `out=$(cmd 2>&1)`, the form BARE_NUL_NOTE recommends."""
+    class, so `$(ls 2>&1)` would read the target `1)`, miss DUP_TARGET_RE and
+    count as a file write, denied to readonly and docs and to the main thread's
+    `out=$(cmd 2>&1)`, the form BARE_NUL_NOTE recommends. A closer therefore
+    must not count as part of the target."""
 
     CLOSED = ("out=$(ls 2>&1)", "(ls 2>&1)", "(ls >&2)", "echo `ls 2>&1`",
               "echo `ls >&2`", "echo $(ls >&2)", "out=$(ls 2>&-)")

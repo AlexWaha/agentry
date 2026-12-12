@@ -50,8 +50,7 @@ AGENT_COUNT = 31
 SMALL_RULE = "code-retrieval.md"
 
 # Derived from RULES_DIR rather than from TESTS_DIR.parents[n]: .claude is the
-# rules directory's parent whatever depth this test file sits at, and the design
-# record's parents[2] is the project root, one level above the file it names.
+# rules directory's parent whatever depth this test file sits at.
 CLAUDE_DIR = RULES_DIR.parent
 CLAUDE_MD = CLAUDE_DIR / "CLAUDE.md"
 SETTINGS = CLAUDE_DIR / "settings.json"
@@ -185,7 +184,7 @@ class InjectRulesTestCase(unittest.TestCase):
 
     def context(self, out: str) -> str:
         """The additionalContext of the envelope, or the assertion that says why
-        there is none. Criterion 1 is checked after parsing, never on raw
+        there is none. The block is checked after parsing, never on raw
         stdout: the envelope is a transport detail, the block is the payload."""
         envelope = json.loads(out)
         self.assertEqual(envelope["hookSpecificOutput"]["hookEventName"], "SubagentStart")
@@ -193,10 +192,10 @@ class InjectRulesTestCase(unittest.TestCase):
 
 
 class AcceptanceCriteriaTest(InjectRulesTestCase):
-    """Five criteria, each against real stdout."""
+    """Each test runs the hook and checks its real stdout."""
 
     def test_a_declared_rule_arrives_with_the_real_file_contents(self):
-        # Criterion 1, against the shipped .claude/rules/testing.md.
+        # Against the shipped .claude/rules/testing.md.
         self.write_agent("declarer", "rules: [testing.md]")
         code, out, _ = self.run_hook({"agent_type": "declarer"},
                                      self.dirs(rules=RULES_DIR))
@@ -208,7 +207,7 @@ class AcceptanceCriteriaTest(InjectRulesTestCase):
         self.assertIn(expected, block)
 
     def test_an_agent_without_a_rules_key_injects_nothing(self):
-        # Criterion 2, the path all 31 shipped agents take today.
+        # The silent path, taken by every agent that declares no rules key.
         self.write_agent("quiet", "model: opus")
         code, out, err = self.run_hook({"agent_type": "quiet"})
         self.assertEqual(code, 0)
@@ -216,7 +215,7 @@ class AcceptanceCriteriaTest(InjectRulesTestCase):
         self.assertEqual(err, "")
 
     def test_a_rule_that_does_not_exist_is_a_diagnostic_not_a_crash(self):
-        # Criterion 3. The dispatch continues, the gap is visible.
+        # The dispatch continues, the gap is visible.
         self.write_agent("misdeclarer", "rules: [nope.md]")
         code, out, _ = self.run_hook({"agent_type": "misdeclarer"})
         self.assertEqual(code, 0)
@@ -225,7 +224,7 @@ class AcceptanceCriteriaTest(InjectRulesTestCase):
         self.assertIn("- not injected: nope.md", block)
 
     def test_several_rules_arrive_in_the_declared_order(self):
-        # Criterion 4. Declared order, not directory order, not sorted order.
+        # Declared order, not directory order, not sorted order.
         for name in ("alpha.md", "beta.md", "gamma.md"):
             self.write_rule(name, f"# {name}\n\nbody of {name}\n")
         self.write_agent("ordered", "rules: [gamma.md, alpha.md, beta.md]")
@@ -571,7 +570,7 @@ class RealTreeTest(unittest.TestCase):
         return result.stdout
 
     def test_a_real_dispatch_payload_injects_nothing_for_an_agent_without_the_key(self):
-        # Criterion 2 on real data. evidence-collector declares only core rules,
+        # On real data. evidence-collector declares only core rules,
         # so the silent path is the one it takes - no key at all, never
         # `rules: []`, which reads as a declaration of nothing.
         out = self.dispatch("evidence-collector")

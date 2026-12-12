@@ -174,8 +174,8 @@ class ExclusiveRunTest(unittest.TestCase):
                                                        status=state.ST_PAUSED)])))
 
 
-class SerialIsUnchangedTest(unittest.TestCase):
-    """Flag off or max_parallel 1: every decision is today's."""
+class SerialDecisionsTest(unittest.TestCase):
+    """Flag off or max_parallel 1: every decision is the serial one."""
 
     def assert_serial(self, **kw):
         with contract(**kw):
@@ -239,7 +239,7 @@ class BusyMarkerTest(unittest.TestCase):
 
 
 class UmbrellaTest(unittest.TestCase):
-    """An umbrella runs in `src/`: exclusive both ways (plan 2.12)."""
+    """An umbrella runs in `src/`: exclusive both ways."""
 
     def decide(self, queue, **kw):
         with unittest.mock.patch.object(stop_gate, "swarm_on", return_value=True), \

@@ -225,7 +225,7 @@ class CliTest(CaseBase):
 
 
 class ContradictingRowsReconciliationTest(CaseBase):
-    """The first use of the new operation: three contradicting rows become one."""
+    """Three contradicting rows become one: one is refined, the other two retired."""
 
     def test_three_rows_reconcile_into_one_correct_row(self):
         first = "nested-attach-sits-behind-a-flag"

@@ -191,9 +191,8 @@ class FreeSlotTest(unittest.TestCase):
 
     def test_blocked_run_offers_nothing_and_is_surfaced_once(self):
         # A blocked run never frees the slot. It is also SURFACED on the first
-        # stop instead of being skipped in silence, so a blocked run cannot go
-        # unreported by both watchdogs. The marker that makes it once rather than a stop loop is
-        # `awaiting_human`, set on that first stop.
+        # stop instead of being skipped in silence. The marker that makes it once
+        # rather than a stop loop is `awaiting_human`, set on that first stop.
         reason = decide_with([run(stage="implement", status=state.ST_BLOCKED)])
         self.assertIsNotNone(reason)
         self.assertIn("task-0001 is parked BLOCKED", reason)
@@ -217,22 +216,22 @@ class FreeSlotTest(unittest.TestCase):
                          set_fields.call_args.kwargs["awaiting_human"])
 
     def test_editing_run_is_still_driven_not_replaced(self):
-        # Unchanged behaviour guard: an in-flight editing stage is continued.
+        # An in-flight editing stage is continued, not replaced by the next task.
         reason = decide_with([run(stage="implement")])
         self.assertIn("task-0001 is at stage 'implement'", reason)
 
 
 class DocumentationDebtTest(unittest.TestCase):
-    """The handoff-debt and memory-debt checks were hung off the
-    free-slot calculation, so anything parked on a human switched them off.
+    """The handoff-debt and memory-debt checks do not depend on the free-slot
+    calculation, so a task parked on a human does not switch them off.
 
     With one task parked blocked and two done tasks undocumented,
     `handoff.py --check` reports 2 and the Stop hook must not allow the stop
     without a word. "Some task is waiting for the User" is the normal state of
     a pipeline with a human in it, so it cannot disable the check.
 
-    A completed task's documentation is not less owed because another task is
-    parked, so neither check reads the free slot any more."""
+    A completed task's documentation is owed whether or not another task is
+    parked, so neither check reads the free slot."""
 
     HANDOFF = ({"task": "task-0067",
                 "reason": "no handoff doc at .agentry/tasks/handoffs/task-0067.md"},)
@@ -308,8 +307,8 @@ class DocumentationDebtTest(unittest.TestCase):
         self.assertIn("task-0001 is parked BLOCKED", reason)
 
     def test_starting_a_task_still_gates_on_the_debt_first(self):
-        # Unchanged behaviour guard for the free-slot path: when there IS a
-        # ready task, the debt is still framed as the thing to do before it.
+        # With a free slot and a ready task, the debt is framed as the thing to
+        # do before starting it.
         reason = decide_with([], debt=self.HANDOFF)
         self.assertIn("Before starting task-0002", reason)
         self.assertIn("task-0067", reason)
@@ -684,7 +683,7 @@ class BlockedRunSurfacingBoundTest(unittest.TestCase):
 
     The two properties have to hold together. Surfacing must stay bounded (an
     unbounded nag is a stop loop, the opposite failure), and the debt checks
-    must no longer be silenced by the marker that bounds it. So the sequence
+    must not be silenced by the marker that bounds it. So the sequence
     below runs three consecutive stops over one blocked run."""
 
     DEBT = ({"task": "task-0067", "reason": "no handoff doc"},)
@@ -2121,8 +2120,8 @@ class UnlistedStageIsDrivenTest(unittest.TestCase):
 
     def test_an_unreadable_pipeline_does_not_make_every_run_a_nag(self):
         # Fail-open control. No stage names means no stage is "defined", so this
-        # branch claims nothing and the hook behaves as it did before the branch
-        # existed.
+        # branch claims nothing and the hook falls through to offering the next
+        # ready task.
         self.assertIn("Start the next ready task task-0002",
                       decide_with([run(stage="ghost-stage")], pipeline={}))
 
@@ -2137,16 +2136,15 @@ PLAN_PIPELINE_APPROVAL_LISTED["pipelines"]["plan"]["editing_stages"] = [
 
 
 class CheckpointStageFromConfigTest(unittest.TestCase):
-    """The root the User asked to be fixed: the free-slot test derived from the
-    literal stage name `ready`, so it was right for `build` by coincidence and
-    blind to every other flow.
+    """Which stage is a checkpoint is read from the flow's config, not from the
+    literal stage name `ready`, so the rule holds for every flow and not only
+    for `build`.
 
-    The plan flow's `approval` is the same kind of stage - a human's - and
-    matched neither the literal here nor any branch of the run loop, so the
-    conveyor would drive the User's approval stage AND read its tree as free. A
-    special case for `approval` would just be a second name for the same
-    problem. Both halves are asserted for both flows, because they are one
-    decision: what is not nagged must still occupy."""
+    The plan flow's `approval` is the same kind of stage - a human's. A test
+    keyed on the name `ready` would let the conveyor drive the User's approval
+    stage AND read its tree as free. A special case for `approval` would just be
+    a second name for the same problem. Both halves are asserted for both flows,
+    because they are one decision: what is not nagged must still occupy."""
 
     def test_a_plan_run_at_approval_is_silent_and_holds_the_queue(self):
         # One call, both halves: nothing said about the
@@ -2212,14 +2210,11 @@ class CheckpointStageFromConfigTest(unittest.TestCase):
         self.assertIn('aw == "commit"', code)
 
 
-class BuildFlowUnchangedTest(unittest.TestCase):
-    """For the build flow this is a
-    source swap, not a semantic one.
-
-    The swap is only safe because `state.editing_stages()` falls back to the
-    module constant for `build` when the key is absent, so the fixtures here -
-    which carry no editing_stages key at all - resolve to exactly what the
-    constant gives."""
+class BuildFlowEditingStagesTest(unittest.TestCase):
+    """The build flow's editing stages come from `state.editing_stages()`, which
+    falls back to the module constant for `build` when the key is absent, so the
+    fixtures here - which carry no editing_stages key at all - resolve to exactly
+    what the constant gives."""
 
     def test_each_editing_stage_is_driven(self):
         for stage in state.EDITING_STAGES:

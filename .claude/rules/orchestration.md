@@ -483,8 +483,8 @@ STALLED and is reported, since nobody is known to be on the run. The supervisor
 never starts a session of its own: it is bound to the session that started it
 and leaves on the first poll after it exits.
 
-**Operating rules for markers and the daemon:** prefer the nagging. It is noise; the other is a halt,
-and a halt that reports nothing is the only failure mode this pipeline cannot
+**Operating rules for markers and the daemon:** prefer a Stop hook nag to a silent halt. A nag is
+noise; a halt that reports nothing is the only failure mode this pipeline cannot
 recover from on its own. Clear a marker with `--idle` in the same command
 sequence as whatever ended its reason, never later. Never hand-write the JSON -
 the tool exists, and a file written by hand has no owner and is ignored when it

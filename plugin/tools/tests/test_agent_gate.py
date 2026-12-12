@@ -318,7 +318,7 @@ class DocsProfileWritePathsTest(unittest.TestCase):
     def test_the_harness_tree_is_still_writable(self):
         # .agentry/ is ADDED to the harness tree, not substituted for it.
         # The live workspace's own rules/skills/commands are the orchestrator's
-        # (see LiveInstructionsTest in test_agent_gate_allowlist.py); the checkout under src/ is not.
+        # (see LiveInstructionsTest in test_agent_gate_boundaries.py); the checkout under src/ is not.
         for path in ("src/.claude/rules/git-workflow.md",
                      "src/.claude/skills/new-task/SKILL.md",
                      "src/.claude/agents/reviewer.md",

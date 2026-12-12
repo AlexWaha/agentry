@@ -349,7 +349,8 @@ class MarkerTest(StopCase):
 
 
 class SerialEquivalenceTest(StopCase):
-    """Flag off, no block, max_parallel 1 or an unreadable one: today's decisions."""
+    """Flag off, no block, max_parallel 1 or an unreadable one: every config
+    decides the same way, as the serial flow does."""
 
     SERIAL = ("absent", "off", "on1", "bad")
 
@@ -566,7 +567,7 @@ class ResumeTest(StopCase):
         self.assertIn(f"{TASK} resumed", message)
         self.assertEqual(state.ST_IN_PROGRESS, self.row(TASK)["stage_status"])
 
-    def test_the_refusal_is_the_old_one_when_there_is_one_slot(self):
+    def test_the_refusal_names_the_holder_when_there_is_one_slot(self):
         self.set_flag("on1")
         self.tree(TASK, **PAUSED)
         self.legacy(OTHER)
@@ -574,7 +575,7 @@ class ResumeTest(StopCase):
         self.assertIn(f"{OTHER} holds an editing stage", error)
 
     def test_an_umbrella_does_not_resume_beside_live_tree_runs(self):
-        # Plan 2.12: an umbrella is exclusive in BOTH directions.
+        # An umbrella is exclusive in BOTH directions.
         self.legacy("task-0100", head=UMBRELLA_HEAD, **PAUSED)
         self.tree(TASK)
         message, error = self.resume("task-0100")

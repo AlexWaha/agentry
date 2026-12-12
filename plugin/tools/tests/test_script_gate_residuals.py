@@ -1,6 +1,6 @@
 """Script-gate spellings, pinned once per spelling.
 
-Each class below is one item and every spelling in it must be DENIED:
+Each class below is one item and pins every denied spelling of it:
 
   1. a group's closer followed by a redirect (`{ cat x; } 2>&1 | python -`)
   2. a multi-command group as the source of a pipe (`{ cat x; echo; } | python -`)

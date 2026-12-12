@@ -38,8 +38,8 @@ import tmproot
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 # The shipped shape, as a literal: `approval` names its checkpoint in the plural
-# and carries no exit_gate, which is the configuration the defect was invisible
-# under (an absent gate reads configured AND passed).
+# and carries no exit_gate. An absent gate reads configured AND passed, so the
+# checkpoint is the only thing that can stop the stage.
 PLAN_PIPELINE = {
     "retry_budget": 3,
     "pipelines": {"plan": {

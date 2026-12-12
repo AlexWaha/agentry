@@ -182,7 +182,7 @@ class BootstrapExemptionTest(unittest.TestCase):
         self.assertEqual(code, 0)
 
 
-class BranchGateUnchangedTest(unittest.TestCase):
+class BranchGateAfterFirstCommitTest(unittest.TestCase):
     """Once main exists, the branch-based denial for commits applies - the
     bootstrap exemption does not leak past the first commit."""
 
@@ -813,8 +813,9 @@ class UnparseableGitTest(unittest.TestCase):
                 pretool_gate.handle_bash('git checkout -b evil "broken', cwd=repo.path), 2)
 
     def test_parse_failure_message_names_the_real_cause(self):
-        # Unbalanced quote text was refused with "Commit for task-XXXX is not
-        # approved yet" - the wrong cause entirely.
+        # Unbalanced quote text is refused as untokenisable, never with the
+        # "Commit for task-XXXX is not approved yet" text, which names the wrong
+        # cause.
         import contextlib
         import io
         command = 'git log --grep "do not guess'
@@ -1078,7 +1079,7 @@ class TrunkMergeTest(unittest.TestCase):
                 self.assertEqual(code, 0)
 
 
-class SoloModePushUnchangedTest(unittest.TestCase):
+class SoloModePushProtectionTest(unittest.TestCase):
     """The mode must not touch the one protection that matters -
     nothing reaches the remote trunk - and push approval is decided by its own
     key, not inferred from the mode."""
@@ -1122,12 +1123,12 @@ class SoloModePushUnchangedTest(unittest.TestCase):
 
 
 class StdinDecodeTest(unittest.TestCase):
-    """Both gates read the hook payload from stdin. json.load(sys.stdin) decoded
-    it with the host locale (cp1252 on Windows), where byte 0x97 becomes U+2014
-    and 0x96 becomes U+2013 - so an edit carrying Cyrillic text was refused by
-    the dash gate for dashes it never contained. The gate reads sys.stdin.buffer and
-    decodes UTF-8; the dash rule itself stays exactly as strict, which the
-    second case below proves."""
+    """Both gates read the hook payload from stdin as UTF-8, not with the host
+    locale. Decoded as cp1252 (the Windows default), byte 0x97 becomes U+2014
+    and 0x96 becomes U+2013, so an edit carrying Cyrillic text would be refused
+    by the dash gate for dashes it never contained. The gate reads the raw
+    bytes of stdin and decodes them as UTF-8; the dash rule itself stays exactly
+    as strict, which the second case below proves."""
 
     CYRILLIC = "Заметка для задачи - обычный дефис"
     REAL_EM_DASH = "Note with a real " + chr(0x2014) + " dash"

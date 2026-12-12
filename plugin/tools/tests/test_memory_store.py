@@ -509,7 +509,7 @@ class InjectionQuerySourceTest(InjectTestCase):
                                           "prompt": "xylophone quokka zeppelin"})
         self.assertIn(LESSON["signature"], self.delivered(out))
 
-    def test_an_unparseable_payload_no_longer_silences_injection(self):
+    def test_an_unparseable_payload_does_not_silence_injection(self):
         # The payload is not parsed for a query, so garbage stdin is drained and
         # discarded.
         code, out = self.run_inject("the task parked on a merge and stop_gate "
@@ -698,8 +698,8 @@ class InjectionBudgetIsConfigTest(InjectTestCase):
         self.assertGreater(len(block.encode("utf-8")), 10)  # the floor, not the cap
 
     def test_the_count_line_says_matched_when_nothing_was_dropped(self):
-        # Criterion 5: the two spellings of the count
-        # line still follow whether the budget trimmed anything.
+        # The count line has two spellings, chosen by
+        # whether the budget trimmed anything.
         self.write_cfg({"inject_budget_bytes": 200000})
         _, out = self.inject_corpus()
         self.assertEqual(len(self.body_rows(out)), 40)

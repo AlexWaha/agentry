@@ -198,8 +198,8 @@ class ProjectToPluginTest(unittest.TestCase):
 
 
 class HooksJsonTest(unittest.TestCase):
-    """The part that can be checked without running anything: every command
-    names a script that exists."""
+    """Static checks of the plugin manifest, the marketplace entry and hooks.json;
+    none of them runs anything."""
 
     def test_the_manifest_names_the_plugin(self):
         manifest = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))

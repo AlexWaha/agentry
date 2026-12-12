@@ -370,7 +370,7 @@ class MissingIdentityTest(ZoneGateCase):
 
 
 class NoZonesInPlayTest(ZoneGateCase):
-    def test_no_zones_file_leaves_dev_unrestricted(self):
+    def test_no_zones_file_turns_the_zone_check_off(self):
         zones.zones_path().unlink()
         for payload in (self.payload(), self.payload(agent_id=None), {}):
             with self.subTest(payload=sorted(payload)):

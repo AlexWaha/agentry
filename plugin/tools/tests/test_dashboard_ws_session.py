@@ -316,7 +316,7 @@ class WsTestCase(unittest.TestCase):
 
 # ---------------------------------------------------------------- tests
 class UpgradeRefusalTest(WsTestCase):
-    """The upgrade-header check on, and the ninth client."""
+    """A handshake with a wrong header, version or key is refused, and so is a ninth client."""
 
     def assertRefused(self, client: RawClient, status: int, code: str):
         self.assertEqual(client.status, status)
