@@ -358,7 +358,7 @@ class ForbidDevNullGateTest(unittest.TestCase):
                 # missing 2>NUL` in an empty directory creates a regular file
                 # named NUL. The message must warn against that form rather than
                 # recommend it, and must point at what actually works.
-                self.assertIn("`>NUL` / `2>NUL` is NOT the fix", msg)
+                self.assertIn("Do not use >NUL or 2>NUL", msg)
                 self.assertIn("Drop the redirect", msg)
                 self.assertIn("tmp/", msg)
 

@@ -1,5 +1,4 @@
-"""Pipeline read model: status, runs, tasks, epics, events and metrics (spec-0002 FR-17 to FR-27,
-FR-123).
+"""Pipeline read model: status, runs, tasks, epics, events and metrics.
 
 Every function is `view(ctx, params, *path_ids) -> (data, meta)` and only reads: stores are
 opened through stores.store (mode=ro, closed in finally), files are read, nothing is written.

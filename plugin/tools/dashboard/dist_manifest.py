@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Integrity manifest for the committed dashboard build (spec-0002 FR-114 to FR-116).
+"""Integrity manifest for the committed dashboard build.
 
 `dist/` is built by the maintainer (`npm run build` in `dashboard/`) and committed, so
 an end user needs no Node. This module is the one hash algorithm both halves share:

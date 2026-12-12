@@ -1,15 +1,15 @@
 """Change watcher for the dashboard: one tick per second while a client is connected.
 
 A tick compares the stores and files the dashboard shows with what the last tick
-saw and broadcasts what moved (spec-0002 FR-49 to FR-53):
+saw and broadcasts what moved:
 - events.db rows past the cursor go out as `events.appended` (up to 200), a
   burst or a cursor regression goes out as `resync`;
 - every other source maps to topics and goes out as one `invalidate`.
 
 Read-only by construction: stores open through stores.ro_connect and close in the
-same function (FR-3), files are only listed and stat-ed, nothing is written, and
-there is no OS file-watch API and no PRAGMA data_version (NG-5). With no client
-the tick returns before it touches anything (FR-49, NFR-7).
+same function, files are only listed and stat-ed, nothing is written, and
+there is no OS file-watch API and no PRAGMA data_version. With no client
+the tick returns before it touches anything.
 """
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ import stores
 import ws
 
 TICK_SECONDS = 1.0  # module global so a test can scale it
-EVENTS_BATCH = 200  # FR-51: more new rows than this is a burst
+EVENTS_BATCH = 200  # more new rows than this is a burst
 
 _EVENT_KEYS = ("id", "at", "lane", "task", "pipeline", "kind", "stage", "from_stage", "outcome", "via")
 _DETAIL_KEYS = ("reason", "duration_ms", "exit", "cmd")
@@ -134,7 +134,7 @@ def _harness(ctx: Any) -> tuple:
 
 
 def _codegraph_dbs(root: Path) -> list[Path]:
-    """The index of the project root and of each repos{} path (FR-32)."""
+    """The index of the project root and of each repos{} path."""
     roots = [root]
     repos = stores.read_pipeline(root).get("repos")
     if isinstance(repos, dict):
@@ -147,7 +147,7 @@ def _codegraph(ctx: Any) -> tuple:
     return tuple(_stat(path) for path in _codegraph_dbs(ctx.project_root))
 
 
-# Order is the order topics appear in a combined invalidate (FR-52).
+# Order is the order topics appear in a combined invalidate.
 SOURCES: tuple[tuple[str, tuple[str, ...], Callable[[Any], Any]], ...] = (
     ("runs", ("runs", "status"), _runs),
     ("memory", ("memory",), _memory),
@@ -209,7 +209,7 @@ def _diff(ctx: Any, state: _State) -> list[dict]:
     try:
         messages += _events(ctx, state)
     except (sqlite3.Error, OSError, ValueError):
-        pass  # locked or unreadable: no message this tick, the cursor stays (FR-50)
+        pass  # locked or unreadable: no message this tick, the cursor stays
     topics: list[str] = []
     for name, source_topics, fn in SOURCES:
         current = _read(fn, ctx)

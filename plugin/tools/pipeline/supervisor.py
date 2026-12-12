@@ -30,14 +30,12 @@ in tools/tests/test_supervisor.py, which pins that by reading this file.
 
 CLASSIFICATION (exactly one label per run, checked in this order)
 -----------------------------------------------------------------
-Four labels. HUNG was added in task-0073, and it and STALLED are reported and
-never acted on.
+Four labels. HUNG and STALLED are reported and never acted on.
 LOOPING  `continuations` has reached the pipeline's own continuation_ceiling
-         (VOLUME) at the stage. Two readings were REMOVED from this label in
-         task-0067 and must not come back without the evidence the first list
-         lacked: climbing on consecutive polls (FREQUENCY), and climbing within
-         a stage the clock calls stalled. Both fired on ordinary work - see
-         FREQUENCY WAS RETIRED. Parked `blocked` and surfaced, the one action
+         (VOLUME) at the stage. Climbing on consecutive polls (FREQUENCY) and
+         climbing within a stage the clock calls stalled are NOT readings of
+         this label: both fire on ordinary work - see WHY FREQUENCY IS NOT A
+         SIGNAL. Parked `blocked` and surfaced, the one action
          this process takes. The check comes before every other label, so no
          loop can be relabelled into something softer.
 HUNG     the run has a dispatch record for its stage, or sits on a frozen stage
@@ -61,14 +59,12 @@ STALLED  in flight, nothing above applies, the STAGE has not changed for
 HEALTHY  anything else, including a run parked on a human by design (a task
          waiting for the User's commit approval is not stalled, it is correct).
 
-A relaunch of STALLED or dead work as a headless `claude -p` session existed
-until task-0162 and is deleted, config keys and caps included. It acted on the
-User's projects with nobody present and outlived the session that started it
-(production incident 2026-12-08: every session closed, tests kept running).
-Do not bring it back, behind a flag or otherwise.
+This process never relaunches STALLED or dead work as a headless `claude -p`
+session: that would act on the User's projects with nobody present and outlive
+the session that started it. There are no config keys or caps for it.
 
-FREQUENCY WAS RETIRED: WHAT `continuations` CAN AND CANNOT SAY
--------------------------------------------------------------
+WHY FREQUENCY IS NOT A SIGNAL: WHAT `continuations` CAN AND CANNOT SAY
+----------------------------------------------------------------------
 `continuations` has ONE writer, stop_gate.py, which bumps it every time it nags a
 task sitting in an editing stage without a fresh busy marker. A nag means "a
 session emitted a Stop and the stage had not moved". That is equally true of a
@@ -76,36 +72,17 @@ model going round in circles and of a model doing excellent work that takes
 longer than one turn. The column cannot separate them, and no arithmetic over it
 can either.
 
-Three earlier rounds of this file each claimed one reading of it was clean, about
-a different reading each time. The measurement below is why the adjacency reading
-(`loop_ticks` reaching a threshold on consecutive polls) was deleted in
-task-0067.
-
-MEASURED with the real observe()/classify(), 60s polls, stall_seconds=1200, a
-frozen `implement` stage, varying only how often a nag lands:
-
-    nag every    0s : STALLED at poll  19 (t+0.32h)             correct
-    nag every   60s : LOOPING at poll   2 (t+0.03h) ticks=2     park
-    nag every   90s : LOOPING at poll   3 (t+0.05h) ticks=2     park
-    nag every  120s : LOOPING at poll  60 (t+1.00h) cont=30     park (ceiling)
-    nag every  300s : LOOPING at poll 150 (t+2.50h) cont=30     park (ceiling)
-    nag every 1140s : LOOPING at poll 570 (t+9.50h) cont=30     park (ceiling)
-    nag every 1199s : STALLED at poll  19 (t+0.32h) cont= 0     report
-
-The first two rows are the reason the reading is gone. A session whose turns take
-a minute was parked `blocked` after three minutes of ordinary work, and a turn
+So the adjacency reading (`loop_ticks` reaching a threshold on consecutive
+polls) does not exist. With 60s polls, a session whose turns take a minute
+would be parked `blocked` after three minutes of ordinary work, and a turn
 cycle shorter than the poll interval is the NORMAL condition of a working
-orchestrator, not an edge case. The live instance was this file's own task:
-task-0067's registry entry sat at loop_ticks=1, stage_climbs=2, continuations=7
-while it was being written, one adjacent-poll nag from being parked by the code
-that was fixing it, and only a hand-stopped daemon prevented it.
+orchestrator, not an edge case.
 
-Deleting it costs no loop protection. Rows three to six are the same genuine loop
-caught by VOLUME instead: an infinite loop keeps nagging, so it reaches
-`continuation_ceiling` and parks. Later, and bounded by a number the pipeline
-already owns - stop_gate.py parks at `cont > ceiling` on its own account one nag
-further on, so the budget is enforced twice over and neither enforcement has to
-guess a cause.
+Dropping it costs no loop protection. A genuine loop is caught by VOLUME
+instead: an infinite loop keeps nagging, so it reaches `continuation_ceiling`
+and parks. Later, and bounded by a number the pipeline already owns -
+stop_gate.py parks at `cont > ceiling` on its own account one nag further on, so
+the budget is enforced twice over and neither enforcement has to guess a cause.
 
 WHAT THIS DETECTOR NOW CLAIMS, AND NOTHING MORE
 -----------------------------------------------
@@ -124,18 +101,16 @@ Two facts, none of which is "this session is looping rather than working":
 No loop-versus-slow-worker distinction is claimed from `continuations`, because
 none is available from it. The distinction that IS available comes from progress
 evidence outside that column - the gate log, the working tree, the task file -
-and since task-0073 (which absorbed task-0068, closed as its duplicate) it is
-consulted by progress_at(), but only for a run that has a dispatch record or a
-nagged frozen stage, and only to decide HUNG against HEALTHY. It is not used to
-call anything a loop; see HUNG. task-0057 was the other half: it gave the busy
-marker an owner and a lifecycle, so the dispatch record exists and expires.
+and it is consulted by progress_at(), but only for a run that has a dispatch
+record or a nagged frozen stage, and only to decide HUNG against HEALTHY. It is
+not used to call anything a loop; see HUNG. The busy marker has an owner and a
+lifecycle, so the dispatch record exists and expires.
 
 HUNG: A DISPATCH OR A NAGGED STAGE WITH NOTHING TO SHOW
 ------------------------------------------------------
 Two situations, one question. (1) The run has a DISPATCH RECORD for its stage.
 The record is the busy marker and nothing else: busy.py owns it, this process
-reads it through busy.read() and keeps no second one, which is the duplication
-task-0057 and task-0073 were both written to avoid. It carries the task, the
+reads it through busy.read() and keeps no second one. It carries the task, the
 stage, the start time and the owner, and it clears itself - on the owner's death
 (OWNER_GONE) or its timeout (EXPIRED) - so the orchestrator cannot forget it. A
 FRESH record counts as a live dispatch, and so does an EXPIRED one whose owner is
@@ -164,51 +139,32 @@ report lands in the supervisor log and in `--status`. It does NOT reach the live
 session: a session blocked on its own agent emits no stop event,
 and no external process can inject a turn into it.
 
-A BEHAVIOUR CHANGE, deliberately: before task-0073 a frozen stage with a
-dispatch record and no nags was STALLED after stall_seconds, however young the
-record. Now such a run, while the record is FRESH, or EXPIRED with an owner on
-record, is HEALTHY while progress is recent and HUNG (reported) when it is not,
-however old the dispatch (the 900s marker timeout does not end it). STALLED is
-left for the runs where no live session is known to be on the tree: no record,
-or an EXPIRED record that names no owner and has shown no progress for
-hung_seconds.
+A frozen stage with a dispatch record and no nags is not STALLED just because
+stall_seconds passed. While the record is FRESH, or EXPIRED with an owner on
+record, such a run is HEALTHY while progress is recent and HUNG (reported) when
+it is not, however old the dispatch (the 900s marker timeout does not end it).
+STALLED is left for the runs where no live session is known to be on the tree:
+no record, or an EXPIRED record that names no owner and has shown no progress
+for hung_seconds.
 
-SLOW VERSUS HUNG, MEASURED
---------------------------
-What separates a slow-but-working agent from a hung one, in the evidence this
-process can see? Measured over every subagent transcript this project holds
-(~/.claude/projects/<project>/<session>/subagents/agent-*.jsonl; 237 dispatches
-of 12 agent types, 2026-09-14 to 2026-10-01), by the longest stretch inside one
-dispatch with no file written. A write is an Edit, Write, MultiEdit or
-NotebookEdit tool call, a LOWER BOUND on what the working tree would show, since
-a shell command can write files too. Stretch = dispatch start, each write and
-dispatch end, largest gap between neighbours:
-
-    longest evidence-free stretch    dispatches   writer agents   read-only agents
-                                      (of 237)       (of 176)        (of 61)
-    >= 600s                              48            22              26
-    >= 900s                              33            17              16
-    >= 1200s                             21            11              10
-    >= 1800s                             10             6               4
-    >= 3600s                              4             2               2
-    p50 179s, p90 1119s, p95 1658s, p99 4161s, max 13345s
-
-Read-only agents (reviewer, architect) write no file by construction, so for
-them the whole run is one evidence-free stretch: reviewer, 57 dispatches,
-p50 533s, p90 1566s, max 4161s. qa-engineer p90 is 2687s, senior-backend-dev
-p90 1159s.
+SLOW VERSUS HUNG: WHY hung_seconds IS 1800
+------------------------------------------
+Evidence of progress inside one dispatch is a file write (an Edit, Write,
+MultiEdit or NotebookEdit tool call; a LOWER BOUND on what the working tree
+would show, since a shell command can write files too). A slow-but-working agent
+and a hung one can both go a long time between writes, and read-only agents
+(reviewer, architect) write no file by construction, so for them the whole run is
+one evidence-free stretch.
 
 CONCLUSION, and its limit. These signals cannot tell a read-only agent that is
-thinking from a hung one, and no interval is free of false reports: 1200s (this
-file's stall_seconds) would flag 21 of 237 dispatches that went on to finish
-(8.9 percent), 1800s flags 10 (4.2 percent), 3600s flags 4 (1.7 percent) but
-takes an hour to speak. `hung_seconds` is 1800, and the label is report-only so
-that the cost of a false one is a log line, not live work. The residual - a
-read-only agent past thirty minutes - is stated here, not hidden. A stronger
-signal exists: the agent's own transcript is appended on every tool call. It is
-not used because its path is a Claude Code internal (a per-user home directory, a
-mangled project name, a session id) and the task named the three signals above;
-it is the obvious next input if the false report rate turns out to matter.
+thinking from a hung one, and no interval is free of false reports: a short
+interval flags dispatches that go on to finish, a long one takes too long to
+speak. `hung_seconds` is 1800, and the label is report-only so that the cost of
+a false one is a log line, not live work. The residual - a read-only agent past
+thirty minutes - is stated here, not hidden. A stronger signal exists: the
+agent's own transcript is appended on every tool call. It is not used because
+its path is a Claude Code internal (a per-user home directory, a mangled project
+name, a session id).
 
 DEBT: REPORTED, NEVER ACTED ON
 ------------------------------
@@ -249,12 +205,12 @@ STALLED and reported.
 
 SURFACING A BLOCKED RUN: THE STOP HOOK OWNS IT, NOT THIS PROCESS
 ----------------------------------------------------------------
-A run parked `blocked` is not advanceable, so stop_gate.py used to skip it, and
-classify() answers HEALTHY for it, so this process takes no action - two
-watchdogs, both individually right, and between them a task nobody was driving
-produced silence from both. Ninety minutes of it, measured (task-0067).
+A run parked `blocked` is not advanceable, so stop_gate.py skips it, and
+classify() answers HEALTHY for it, so this process takes no action. Two
+watchdogs that are each individually right can leave a task nobody is driving
+with silence from both, so one of them must own surfacing it.
 
-The decision, and the reason it went that way: stop_gate.py surfaces it, once,
+stop_gate.py surfaces it, once,
 by setting `awaiting_human=blocked` and blocking the stop with an instruction to
 raise it with the User. It owns this because its output is the only one of the two
 that lands in the live session the User reads; this process is detached, and
@@ -404,16 +360,14 @@ DEFAULTS = {
     # legitimately long test run is not mistaken for a dead session.
     "stall_seconds": 1200,
     # A dispatch (or a nagged stage) with no progress evidence for this long is
-    # HUNG: reported, never acted on. 1800 is measured, not
-    # chosen: see SLOW VERSUS HUNG, MEASURED in the module docstring.
+    # HUNG: reported, never acted on. See SLOW VERSUS HUNG in the module
+    # docstring for why 1800.
     "hung_seconds": 1800,
-    # NO `loop_ticks` KEY, deliberately, and it is gone from pipeline.json too.
-    # It set the threshold for a verdict that no longer exists (see FREQUENCY WAS
-    # RETIRED). A knob that quietly does nothing is worse than no knob: config()
-    # only copies keys present here, so a project that still sets it gets
-    # silence, which is why the key was removed from the shipped config rather
-    # than left to be ignored. The same holds for the keys of the deleted relaunch
-    # (spawn_cmd, max_actions_per_task, max_actions_per_hour): an old project's
+    # NO `loop_ticks` KEY, deliberately: there is no verdict for it to threshold
+    # (see WHY FREQUENCY IS NOT A SIGNAL). A knob that quietly does nothing is
+    # worse than no knob: config() only copies keys present here, so a project
+    # that still sets it gets silence. The same holds for the keys of a
+    # relaunch (spawn_cmd, max_actions_per_task, max_actions_per_hour): a
     # pipeline.json may still carry them, and they are not read.
     # Consecutive polls with nothing in flight after which the daemon exits and
     # releases its lock, rather than sitting on a machine forever with no work.
@@ -466,8 +420,7 @@ def pid_alive(pid: int, since: float | None = None) -> bool:
     """Whether a pid is still running. On Windows, asked through kernel32 rather
     than os.kill - for the access right, NOT because signal 0 is dangerous.
 
-    MEASURED on this host (CPython 3.12.4, Windows 11), which is the evidence so
-    the next reader does not have to derive it again:
+    On Windows (CPython 3.12):
 
         own child,  os.kill(pid, 0):  raised=None  exit_after=None  killed=False
         own child,  os.kill(pid, 9):  raised=None  exit_after=9     killed=True
@@ -478,17 +431,16 @@ def pid_alive(pid: int, since: float | None = None) -> bool:
         pid that never existed (999999):
             OpenProcess -> fails, GetLastError 87
 
-    So the folklore is half right, and the wrong half is the half that matters.
     os.kill on Windows does route to TerminateProcess - signal 9 above really
     killed the child, with exit code 9 - but signal 0, the one a liveness probe
     actually uses, is special-cased and does NOT kill. Do not repeat the claim
     that os.kill(pid, 0) kills the process it asks about. It does not.
 
-    Two reasons to use kernel32 regardless. The first is measured, the second is
-    about guarantees rather than behaviour:
+    Two reasons to use kernel32 regardless. The first is behaviour, the second is
+    about guarantees:
 
     1. ACCESS. os.kill opens the target with PROCESS_ALL_ACCESS, which fails for
-       a process the caller does not own - measured above, and messily: a
+       a process the caller does not own - see above, and messily: a
        SystemError, which is not even an OSError subclass, so an `except OSError`
        around the call does not catch it. Code that reads that failure as "no
        such process" calls a LIVE session dead, and for the supervisor's owner
@@ -503,9 +455,8 @@ def pid_alive(pid: int, since: float | None = None) -> bool:
     poll, from a process with nobody watching it.
 
     That same access measurement is why an OpenProcess failure is not simply
-    read as dead - the bug this docstring warns about was in this very function
-    until the numbers above were taken, and it reported System and services.exe
-    as dead. ERROR_INVALID_PARAMETER means the pid does not exist; anything
+    read as dead: that would report System and services.exe as dead.
+    ERROR_INVALID_PARAMETER means the pid does not exist; anything
     else, ERROR_ACCESS_DENIED included, means we cannot tell, and cannot-tell
     reports alive. The fail-safe direction is always "do less": a daemon that
     stays one poll too long costs nothing, one that leaves early drops the
@@ -668,15 +619,12 @@ def stage_since_of(entry: dict, now_ts: float) -> float | None:
 def stage_age(run: dict, entry: dict, now_ts: float) -> tuple[float | None, str]:
     """Seconds since the STAGE last changed, plus how that was established.
 
-    MEASURED DEFECT THIS EXISTS TO FIX (task-0058, second round). The stall
-    clock used to be `now - run.updated`. That column is a row-TOUCH time:
+    WHY NOT `now - run.updated`: that column is a row-TOUCH time.
     `state.set_fields` (state.py) stamps `fields["updated"] = now()` on EVERY
     write, and `stop_gate.py` calls it with `continuations=...` on every single
     Stop-hook nag. `retries`, `stage_status` and `awaiting_human` writes do the
-    same. So the Stop hook nagging about a task was what hid that task from the
-    supervisor: each nag reset the only clock STALLED had. Observed live on
-    task-0010 - roughly forty minutes at one stage, reported HEALTHY with
-    "changed 44s ago".
+    same. So the Stop hook nagging about a task would hide that task from the
+    supervisor: each nag would reset the only clock STALLED has.
 
     WHY THE NEW SIGNAL CANNOT BE RESET BY BOOKKEEPING: `stage_since` lives in
     the supervisor's OWN registry file (supervisor[.lane].json), and observe()
@@ -688,9 +636,9 @@ def stage_age(run: dict, entry: dict, now_ts: float) -> tuple[float | None, str]
     alone. The signal is a stage TRANSITION rather than a timestamp anybody
     stamps.
 
-    The returned source string is part of the fix, not decoration. The old
-    HEALTHY reason asserted "stage 'X' changed Ns ago" while measuring a row
-    touch, and a log line that lies during an incident is part of the defect. So
+    The returned source string is part of the fix, not decoration. A
+    reason that asserted "stage 'X' changed Ns ago" while measuring a row
+    touch would be a log line that lies. So
     each answer says which of the three it is:
 
     1. observed - we watched the stage change and know when.
@@ -701,8 +649,8 @@ def stage_age(run: dict, entry: dict, now_ts: float) -> tuple[float | None, str]
        costs one poll interval, a wrong one a false alarm.
     3. unknown - no parseable timestamp at all, so no stall can be claimed.
 
-    A FUTURE `stage_since` is discarded rather than clamped to zero, and this is
-    the second defect of this round, found in review. `max(0.0, now - since)` on
+    A FUTURE `stage_since` is discarded rather than clamped to zero.
+    `max(0.0, now - since)` on
     a future value returns 0 forever: the run reads HEALTHY for good, and the
     reason string claims "the stage change this supervisor observed" about a
     number nothing observed. It takes no corruption to get there - a laptop
@@ -749,23 +697,21 @@ def coherent_climbs(entry: dict, cont: int) -> tuple[int, int]:
 
     WHY THIS IS COHERENCE ON EVERY POLL AND NOT AN EDGE. observe() also resets
     both counts when `continuations` decreases, which is correct and stops fresh
-    corruption; it heals nothing that is already broken. MEASURED live on
-    task-0010, after a User rejection zeroed the counter without a stage change:
+    corruption; it heals nothing that is already broken.
+
+    For example, after a User rejection zeroes the counter without a stage change:
 
         run.db   : stage=implement, stage_status=blocked, continuations=0
         registry : continuations=0, loop_ticks=0, stage_climbs=2
 
-    The registry had already recorded `continuations: 0`, so no decrease was ever
-    visible to a later poll, and the stale count could not clear: only a stage
+    The registry has already recorded `continuations: 0`, so no decrease is ever
+    visible to a later poll, and the stale count cannot clear: only a stage
     change clears it, and the task cannot change stage while parked on it. The
-    entry was stranded, and the log line it produced contradicted itself on its
-    face ("climbed on 2 polls ... now 0"). Testing coherence heals that entry on
-    the first poll, with no migration and nothing for anybody to clean up by
-    hand. It also makes the contradiction unsayable: after this, no reason string
-    can assert a climb count above the `continuations` printed beside it.
-
-    The difference between task-0010 and a task that heals itself is only that
-    one of them changed stage afterwards. Do not rely on the stage change."""
+    log line it produces contradicts itself on its face ("climbed on 2 polls ...
+    now 0"). Testing coherence heals that entry on the first poll, with no
+    migration and nothing to clean up by hand. It also makes the contradiction
+    unsayable: no reason string can assert a climb count above the
+    `continuations` printed beside it. Do not rely on a later stage change."""
     try:
         ticks = int(entry.get("loop_ticks", 0) or 0)
     except (TypeError, ValueError):
@@ -802,11 +748,11 @@ def observe(entry: dict, run: dict, now_ts: float) -> dict:
 
     `loop_ticks` - the number of consecutive polls in which `continuations`
     climbed while `stage` stayed put. RECORDED HERE AND READ BY NOTHING: no
-    verdict consults it since task-0067 retired the adjacency reading, and
+    verdict consults it, and
     classify() unpacks it into `_ticks` purely to keep the two counts coherent
     together. It is kept rather than deleted because the observation itself is
     sound and a future detector with real progress evidence will want it; it is
-    named in the module docstring under FREQUENCY WAS RETIRED so that nobody
+    named in the module docstring under WHY FREQUENCY IS NOT A SIGNAL so that nobody
     reaches for it as a verdict again. Two things reset it: a stage change,
     because that is real progress, and a poll that saw no climb, because the
     count claims adjacency and has to measure it (see the else branch).
@@ -823,7 +769,7 @@ def observe(entry: dict, run: dict, now_ts: float) -> dict:
     `last_climb` - the poll time of the most recent climb, or absent. Cleared
     wherever the counts are cleared, so it can never outlive them.
 
-    THREE things reset the counts, and the third one was missing (task-0067):
+    THREE things reset the counts, and the third one was missing:
     a stage change, because that is real progress; a poll that saw no climb,
     which resets `loop_ticks` only, because that count claims adjacency and has
     to measure it; and `continuations` DECREASING, which resets both, because the
@@ -834,7 +780,7 @@ def observe(entry: dict, run: dict, now_ts: float) -> dict:
 
     A decrease is an EDGE, though, and an edge only prevents fresh corruption.
     The heal below is what clears an entry that is already wrong, on every poll;
-    see coherent_climbs() for the measured case it exists for.
+    see coherent_climbs() for the case it exists for.
 
     `stage_since` - when the stage last changed. This is the stall clock, and it
     is kept here, in the supervisor's own registry, precisely because nothing
@@ -863,29 +809,24 @@ def observe(entry: dict, run: dict, now_ts: float) -> dict:
         entry["last_climb"] = now_ts
     else:
         # A poll that saw no climb BREAKS the run. This branch is the whole
-        # difference between consecutive and cumulative, and it was missing:
+        # difference between consecutive and cumulative: without it,
         # climbs at poll 1 and poll 9 with eight quiet polls between them
-        # accumulated to loop_ticks=2 and classify() then reported "2
-        # consecutive polls", which nothing had observed - the same defect class
-        # as the old stall clock's reason string.
+        # would accumulate to loop_ticks=2 and classify() would report "2
+        # consecutive polls", which nothing had observed.
         #
-        # WHAT THIS RESET IS FOR NOW, since task-0067 retired the verdict that
-        # used to depend on it: `loop_ticks` is a recorded observation and
+        # WHAT THIS RESET IS FOR: `loop_ticks` is a recorded observation and
         # nothing reads it for a label, so this branch has one job - keep the
         # number honest. It counts CONSECUTIVE polls, so a poll without a climb
         # has to end the run, or the field would claim an adjacency nobody
         # observed. The reason the accuracy still matters with no verdict
         # attached: a future detector with real progress evidence is the obvious
-        # consumer, and a stale counter waiting for it is how this file got its
-        # last three defects.
+        # consumer, and a stale counter waiting for it would be a defect.
         #
-        # Do not restore the old argument that used to sit here. It read
-        # "adjacent climbs are a live loop, caught within about two minutes",
-        # and that is the claim the measurement under FREQUENCY WAS RETIRED
-        # disproved: at a 60s poll it parked a session whose turns took a minute
-        # after three minutes of ordinary work.
+        # Adjacent climbs are NOT a live loop: at a 60s poll that reading would
+        # park a session whose turns take a minute after three minutes of
+        # ordinary work (see WHY FREQUENCY IS NOT A SIGNAL).
         #
-        # The backstop for a genuine loop is no longer here or in the stall
+        # The backstop for a genuine loop is not here or in the stall
         # branch (which answers HEALTHY - see classify()). It is the pipeline's
         # own budget: `cont >= continuation_ceiling`, about an hour at a 120s nag
         # cadence, and stop_gate.py parks at `cont > ceiling` one nag later on
@@ -935,9 +876,9 @@ _STATUS_ENTRY = re.compile(r"([ MADRCU?!]{1,2}) (.+)", re.DOTALL)
 def progress_at(task: str) -> tuple[float | None, str]:
     """The newest sign that work is happening on `task`, and where it was seen.
 
-    The three signals the task named, and none of them is `continuations`, which
+    The three signals, and none of them is `continuations`, which
     the Stop hook writes to count its own nags and so cannot tell a worker from
-    an idle session being nagged (see FREQUENCY WAS RETIRED):
+    an idle session being nagged (see WHY FREQUENCY IS NOT A SIGNAL):
 
     1. the gate log (the `gate` rows of the event journal) - a row means a stage
        gate really ran;
@@ -945,7 +886,7 @@ def progress_at(task: str) -> tuple[float | None, str]:
        filled);
     3. the working tree - the newest mtime among the files the task's repo(s)
        report as changed or untracked. A task living in a worktree is read from
-       that tree (F8); a MISSING or INVALID one yields no evidence, never the
+       that tree; a MISSING or INVALID one yields no evidence, never the
        evidence of `src/`, which would show another task's edits as this one's.
 
     Read-only throughout. `--no-optional-locks` keeps the status call from taking
@@ -1053,7 +994,7 @@ def classify(run: dict, entry: dict, cfg: dict, now_ts: float) -> tuple[str, str
     marker = busy.read(run.get("task") or "")
     on_stage = marker.stage == stage
     # FRESH or EXPIRED. Every record the harness writes expires at 900s, well
-    # inside the longest dispatches (task-0073 review, C1), so an EXPIRED record
+    # inside the longest dispatches, so an EXPIRED record
     # whose owner busy.read() did not find gone is still a dispatch that may be
     # running: it is asked the same HUNG question as a FRESH one. What an EXPIRED
     # record with NO recorded owner says is that nobody is known to be on the
@@ -1098,33 +1039,28 @@ def classify(run: dict, entry: dict, cfg: dict, now_ts: float) -> tuple[str, str
                 else f"it is reported HUNG only after {int(hung)}s without progress"))
     if stalled and driven:
         # A FROZEN STAGE WITH A RECENT NAG IS NEITHER REPORTED STALLED NOR PARKED, and
-        # this is the second half of task-0067. `continuations` belongs to two
+        # `continuations` belongs to two
         # watchdogs with opposite meanings: stop_gate.py writes it to count how
         # often it has NAGGED about a task, while this process read growth as
         # evidence that a session is turning over. Nagging an ordinary long stage
         # therefore produced loop evidence by construction, with nobody making a
-        # mistake. MEASURED on task-0067 itself, while it was being implemented:
-        # stage_climbs reached 1 within ninety seconds of the busy marker being
-        # dropped, and the old branch parked on ANY climb once the stall clock
-        # elapsed - so the fix was about eighteen minutes from being parked
-        # `blocked` by the defect it exists to fix.
+        # mistake.
         #
         # The honest reading of the shared counter is the narrow one: only a live
         # session makes the Stop hook write it, so a recent climb is a HEARTBEAT
         # for a session this supervisor cannot otherwise observe. It says nothing
         # about whether that session is making progress, so the answer is to do
         # nothing and say why:
-        #   - not STALLED, because a live session is on the tree (the
-        #     fourth-round regression, and it stays fixed: a loop climbing every
-        #     other poll lands here);
+        #   - not STALLED, because a live session is on the tree (a loop
+        #     climbing every other poll lands here);
         #   - not LOOPING, because parking a live run `blocked` costs a User
         #     intervention and a nag is not proof of a loop.
         #
-        # WHAT ACTUALLY ENDS A RUN THAT SITS HERE, corrected: not this branch,
+        # WHAT ACTUALLY ENDS A RUN THAT SITS HERE: not this branch,
         # and NOT `last_climb` recency, which only decides how stale a nag may be
         # before the run leaves this branch for STALLED. Every nag also increments
         # `continuations`, so the VOLUME reading closes it - `cont >= ceiling`,
-        # measured at 1.0h for a nag every 120s and 10.0h at the worst cadence
+        # after about 1h for a nag every 120s and about 10h at the worst cadence
         # that stays in this branch (a nag just under stall_seconds) - and
         # stop_gate.py independently sets ST_BLOCKED at `cont > ceiling`, one nag
         # later, which now surfaces itself (see its decide(), step 1).
@@ -1136,10 +1072,9 @@ def classify(run: dict, entry: dict, cfg: dict, now_ts: float) -> tuple[str, str
         # not be read as one.
         #
         # And do not read this branch as making loop detection sound. It is not:
-        # `continuations` cannot tell a loop from a slow worker at all, which is
-        # measured under FREQUENCY WAS RETIRED. This branch removes the false
-        # positive that fired on ANY climb once the clock elapsed; the adjacency
-        # reading that fired on two nags was deleted in the same change.
+        # `continuations` cannot tell a loop from a slow worker at all (see
+        # WHY FREQUENCY IS NOT A SIGNAL). This branch does not park on ANY climb
+        # once the clock elapsed, and there is no adjacency reading.
         return HEALTHY, (f"stage '{stage}' has not changed for {int(age)}s ({source}), but "
                          f"continuations was written {int(climb_age)}s ago and now stands at "
                          f"{cont}: only a live session makes the Stop hook write it, so "
@@ -1326,10 +1261,9 @@ def poll_once(cfg: dict, act: bool = True) -> dict:
     for run in runs:
         if run.get("stage") == "done":
             # A finished run can never change again, and walking it cost three
-            # things at once, all measured: 2466 bytes of daemon log per poll
-            # (3.4MB a day, about 80% of it these lines), a registry entry per
-            # done task that nothing ever reclaimed (13 of 16 entries), and the
-            # work itself. classify() keeps its own `done` branch for direct
+            # things at once: daemon log bytes per poll, a registry entry per done
+            # task that nothing would reclaim, and the work itself. classify() keeps
+            # its own `done` branch for direct
             # callers; this is where the daemon stops paying for them.
             continue
         try:
@@ -1345,7 +1279,7 @@ def poll_once(cfg: dict, act: bool = True) -> dict:
         events.append(event)
 
     # What the idle counter in poll_loop reads. Counting EVENTS was the defect
-    # (task-0064): a run parked blocked or at a checkpoint still yields an event
+    #: a run parked blocked or at a checkpoint still yields an event
     # on every poll, so the counter never advanced and the daemon outlived any
     # blocked task. The event stays, because the log line is the evidence the
     # run was looked at; what changed is the question the counter asks - "is any
@@ -1358,9 +1292,8 @@ def poll_once(cfg: dict, act: bool = True) -> dict:
     if not save_registry(reg):
         # LOUD, and every time. The registry holds the stall clock, so a
         # supervisor that cannot write it silently degrades to the row-touch
-        # clock this round replaced: `stage_since` is re-seeded from the run row
-        # on every poll, which under-reports the age without bound and is exactly
-        # how task-0010 stayed HEALTHY for forty minutes. A watchdog whose own
+        # clock: `stage_since` is re-seeded from the run row on every poll, which
+        # under-reports the age without bound and keeps a stalled run HEALTHY. A watchdog whose own
         # state will not persist has to say so, not carry on looking healthy.
         notify(f"COULD NOT WRITE the supervisor registry ({registry_path()}). The stall "
                f"clock cannot persist, so every poll re-seeds it from the run row and a "
@@ -1519,15 +1452,15 @@ def lock_session_gone(data: dict) -> bool:
 def take_stale_lock(expected: dict | None) -> bool:
     """Take a stale lock away and report whether we really got THAT lock.
 
-    Two mechanisms, because the first one alone was not enough and the test
-    proved it. Unlinking is not arbitration at all: two launchers can both
+    Two mechanisms, because the first one alone is not enough. Unlinking is not
+    arbitration at all: two launchers can both
     unlink successfully, and the loser's unlink removes the winner's fresh lock,
     so both create one and both spawn. Renaming is better - a rename of one path
     succeeds exactly once, and the destination carries this pid so two stealers
     cannot collide there either - but rename is path-based, and the verdict that
-    the lock was stale was made BEFORE it. MEASURED: with a launcher placed
-    inside the window, both won (A=True B=True), because B took the stale file,
-    wrote its own claim, and A's rename then succeeded on B's brand new lock.
+    the lock was stale was made BEFORE it. With a launcher placed inside the
+    window, both would win, because B takes the stale file, writes its own claim,
+    and A's rename then succeeds on B's brand new lock.
 
     So `expected` is the content the FREE verdict was about, and what the rename
     actually took is compared against it. Anything else means we moved a live
@@ -1576,11 +1509,11 @@ def claim_lock(now_ts: float) -> bool:
     never a loop: a launcher that keeps trying is a launcher that never returns
     to the session it is supposed to be letting start.
 
-    The retry used to unlink the stale file, and that was a check-then-act hole
-    found in review: a dead owner's lock is the NORMAL state after a crash, and
-    two launchers inside the unlink window both saw FREE, both unlinked, and both
-    created a lock - so both spawned. take_stale_lock() closes it by renaming the
-    file away instead, which only one process can do."""
+    The retry does not unlink the stale file, which would be a check-then-act
+    hole: a dead owner's lock is the NORMAL state after a crash, and two
+    launchers inside the unlink window would both see FREE, both unlink, and both
+    create a lock - so both spawn. take_stale_lock() renames the file away
+    instead, which only one process can do."""
     for attempt in (1, 2):
         try:
             state.STATE_DIR.mkdir(parents=True, exist_ok=True)
@@ -1714,8 +1647,7 @@ def stop() -> tuple[bool, str]:
     minutes ago" is evidence about IDENTITY and not merely liveness. It is the
     strongest identity this design has, and the pid alone proves nothing.
 
-    CORRECTING AN EARLIER CLAIM in this file's own history: narrowing the window
-    does NOT need an OS lock handle or a process start time. The width is a
+    Narrowing the window does not need an OS lock handle or a process start time. The width is a
     consequence of WHERE the heartbeat is written - poll_loop() writes it once
     per pass, so it can legitimately be one poll interval plus a pass old, and
     the window has to cover that. A heartbeat on its own short timer, decoupled

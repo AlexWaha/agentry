@@ -31,7 +31,7 @@ Wired to Claude Code's `PreToolUse` event (matchers: Bash, Edit|Write|MultiEdit|
 Everything else is allowed (exit 0). Fail-open: any error allows the tool, so a
 bug here can never brick the agent.
 
-STATED LIMITATIONS of the command analysis below (task-0078). All of them are
+STATED LIMITATIONS of the command analysis below. All of them are
 textual: the gate reads the command it is given and nothing else.
   - A target reached through a VARIABLE is not resolved: `X=/dev/null; ls > $X`
     redirects to the forbidden target and reads here as a redirect to `$X`.
@@ -48,7 +48,7 @@ textual: the gate reads the command it is given and nothing else.
     over quote / newline / heredoc combinations is the guard on that.
   - A command that takes more than SCAN_BUDGET characters of scanning work is
     refused ("too complex to check", see too_complex): a hook that outlasts its
-    timeout is an allow, and a 300-character run of `"$(` used to take minutes.
+    timeout is an allow, and a 300-character run of `"$(` would take minutes.
     Every gate treats it like text it cannot tokenise.
   - These are the profile gates' floor, not a proof of absence. A pass means
     "no forbidden thing is written in this text", never "this command cannot do
@@ -116,7 +116,7 @@ def is_long_option_prefix(name: str, option: str) -> bool:
     return len(name) > 2 and option.startswith(name)
 
 
-# git push options, by their abbreviations (measured on 2.51: `--al`, `--mir`, `--bra`,
+# git push options, by their abbreviations (git 2.51: `--al`, `--mir`, `--bra`,
 # `--del`, `--force-with`, `--pru` all act as the full option), so a token that merely
 # abbreviates one of the sets above is that option.
 def push_option_in(tok: str, names) -> str:
@@ -158,22 +158,22 @@ def gates_cfg() -> dict:
 # `/dev/null` discards. Only the first kind is a mutation. The lookbehind
 # `(?<![<>])` skips only the second `>` of `>>` / `<>`. It does NOT skip a word
 # character: `echo hi>src/app.py`, `cat a.txt>f` and `ls 2>&1>f` are real
-# redirects, and refusing a glued word (task-0095's lookbehind did) let readonly
-# and docs agents overwrite any file (task-0102). Nor does it skip a `-`
-# (task-0108): an unquoted `echo x -> f`, `echo x-->f` and `git log
-# --format=%h->%s` are redirects to `f` / `f` / `%s` in the shell, and the old
-# arrow guard let readonly and docs agents write through them. Arrows in text
+# redirects, and refusing a glued word would let readonly
+# and docs agents overwrite any file. Nor does it skip a `-`:
+# an unquoted `echo x -> f`, `echo x-->f` and `git log
+# --format=%h->%s` are redirects to `f` / `f` / `%s` in the shell, so an arrow
+# guard would let readonly and docs agents write through them. Arrows in text
 # are quoted, in a comment or in a heredoc body, which the callers mask or strip.
 # `(?<!\d)` keeps the descriptor digits from starting inside a digit run: `\d*`
-# there retried from every digit and went quadratic (task-0108).
+# there retried from every digit and went quadratic.
 #
-# Operators (task-0095): `>`, `>>`, `>|` (clobber) and `<>` (read-write open)
+# Operators: `>`, `>>`, `>|` (clobber) and `<>` (read-write open)
 # always name a file. `>&word` is a file too (both streams, bash manual) unless
 # the word is a descriptor - `2`, `2-`, `-` - which DUP_TARGET_RE recognises.
 #
-# A bare `NUL` is NOT a discard target and used to be listed as one (task-0074).
-# Measured under git-bash: bash has no device of that name, so the redirect
-# creates a regular file called NUL, which Windows then cannot unlink by name.
+# A bare `NUL` is NOT a discard target. Under git-bash there is no device of
+# that name, so the redirect creates a regular file called NUL, which Windows
+# then cannot unlink by name.
 #
 # The two-character operators come BEFORE `>>?` in the alternation: REDIR_OP_RE
 # has nothing after the operator to force a backtrack, so `>` would win on `>&x`
@@ -213,16 +213,15 @@ MAX_SHELL_DEPTH = 3
 
 # READ THIS BEFORE TOUCHING THE REDIRECT SCAN.
 #
-# Four consecutive "precision fixes" to this gate each opened a new hole while
-# closing the old one: shlex tokenisation went blind to glued separators
-# (`git status&&git add -A`), the narrow regex that replaced it refused ordinary
-# reads, and quote masking then hid the body of a nested shell
-# (`bash -c "echo x > src/app.py"` scanned as the empty string).
+# Each way of scanning a command has a blind spot: shlex tokenisation misses glued
+# separators (`git status&&git add -A`), a narrow regex refuses ordinary reads,
+# and quote masking hides the body of a nested shell
+# (`bash -c "echo x > src/app.py"` scans as the empty string).
 #
 # So: every change here must be diffed against adversarial input on BOTH sides -
 # what it starts refusing, AND what it stops refusing. A passing suite proves
 # neither, because the suite only holds the cases somebody already thought of.
-# Run the new and the old version over the same list and compare the answers.
+# Run the changed and the unchanged version over the same list and compare the answers.
 
 
 def _mask_span(text: str) -> str:
@@ -230,11 +229,11 @@ def _mask_span(text: str) -> str:
 
     Equal length is not enough. split_heredocs() indexes the mask BY LINE, and
     a multi-line quoted argument whose newlines were masked away collapsed into
-    one masked line, so `masked[i]` ran off the end and raised IndexError - and
-    every main() here catches Exception and allows, so the raise did not fail
-    the command, it disabled the whole gate. Measured on the first version of
-    this file: `git commit -m 'msg<newline><<' && git push origin main` exited
-    0 against a protected branch. Keeping the newlines keeps the line counts
+    one masked line, so `masked[i]` would run off the end and raise IndexError -
+    and every main() here catches Exception and allows, so the raise would not
+    fail the command, it would disable the whole gate (`git commit -m
+    'msg<newline><<' && git push origin main` against a protected branch).
+    Keeping the newlines keeps the line counts
     equal while the offsets stay exact."""
     return "".join("\n" if c == "\n" else "Q" for c in text)
 
@@ -243,9 +242,9 @@ def _mask_span(text: str) -> str:
 # commands nest one or two; the cap keeps adversarial input from recursing.
 MAX_QUOTE_NEST = 16
 
-# --- The scan budget (task-0112) ---------------------------------------------
-# Measured: `redirect_write_fragments('"$(' * 100)` took 27 s, and 82 s on a clean
-# checkout. Each primitive is cheap on its own; the cost is the FAN-OUT. The
+# --- The scan budget ---------------------------------------------
+# `redirect_write_fragments('"$(' * 100)` takes tens of seconds unbudgeted.
+# Each primitive is cheap on its own; the cost is the FAN-OUT. The
 # recursing gates (redirect_write_fragments, runs_approve_script, git_invokes, ...)
 # visit every nested body, a body's own substitutions are flattened into the list
 # again, and the list holds up to 64 entries, so a 300-character command ran ~64^3
@@ -343,15 +342,14 @@ def mask_quoted(command: str) -> str:
     TARGET (`> "out.txt"`) stay detectable while a quoted OPERATOR (`n >= 2`)
     stops matching.
 
-    The scan follows the shell, not a regex (task-0108): a backslash, outside
+    The scan follows the shell, not a regex: a backslash, outside
     quotes and inside double quotes, makes the next character literal, so an
     escaped quote opens and closes nothing; a `$( ... )` inside double quotes
     carries its own quotes; a comment runs to the end of its line. A `#` inside
     `${ ... }` is never a comment (`${x/ #/y}`), because masking from there
     would hide the rest of the line. A span that never closes is left alone -
     unmasked text is the fail-closed direction. A double-quoted span whose
-    `$( ... )` pairing fails ends at its next unescaped quote instead, which is
-    where the old regex ended every one.
+    `$( ... )` pairing fails ends at its next unescaped quote instead.
 
     NOT masked, on purpose: `(( n>0 ))`, `[[ a>b ]]`, `$((a>b))` and
     `${x:-a>b}`. The shell reads no redirect in them, but `[[` and `((` are
@@ -403,11 +401,11 @@ def mask_quoted(command: str) -> str:
     return "".join(out)
 
 
-# --- One tokenisation for every gate here (task-0078) -----------------------
+# --- One tokenisation for every gate here -----------------------
 # The defect these close: every gate matched its forbidden literal as a
 # SUBSTRING of the raw command text, so text that merely DESCRIBES a forbidden
-# thing was indistinguishable from doing it. Four measured denials, all on
-# truthful text: a commit message quoting the redirect literal, a memory row
+# thing was indistinguishable from doing it. Truthful text that a substring net
+# would deny: a commit message quoting the redirect literal, a memory row
 # whose prose field named a git verb, a `git show -- <path to approve.py>`, and
 # a task file written through a heredoc whose markdown described a push.
 #
@@ -447,7 +445,7 @@ GROUP_CLOSE = GROUP_CLOSE_MARK + ")"
 # The two other `)` it pads, kept apart from a group's closer because only that one
 # ends a group (group_marks): the `)` that ends a `$( ... )` or backtick substitution
 # holding a separator, and the one that ends a case pattern (`a) cmd ;;`). Counting
-# either as a group closer popped an enclosing group early (task-0112).
+# either as a group closer popped an enclosing group early.
 SUBST_CLOSE = GROUP_CLOSE_MARK + "s"
 PATTERN_CLOSE = GROUP_CLOSE_MARK + "p"
 CLOSE_MARKERS = frozenset({GROUP_CLOSE, SUBST_CLOSE, PATTERN_CLOSE})
@@ -508,11 +506,11 @@ def runs_a_shell(command: str) -> bool:
     """True when any token is an sh-family shell - then a heredoc body may BE a
     script (`bash <<EOF ... EOF`) rather than data.
 
-    An unbalanced quote makes shlex fail, and that used to answer True for the
-    whole command: `python - <<'PY'` with an apostrophe in a comment of the body
-    kept the body unstripped, which then could not be tokenised either, so the
-    approval-script check refused it as if approve.py ran (task-0118 QA). The
-    fallback now looks for a shell NAME anywhere in the text, body included, so
+    An unbalanced quote makes shlex fail, and answering True for the whole
+    command would be wrong: `python - <<'PY'` with an apostrophe in a comment of
+    the body would keep the body unstripped, which then could not be tokenised
+    either, so the approval-script check would refuse it as if approve.py ran.
+    The fallback looks for a shell NAME anywhere in the text, body included, so
     the strip is lost only when a shell could really be the consumer."""
     try:
         return any(SHELL_TOKEN_RE.match(t)
@@ -530,7 +528,7 @@ def strip_heredocs(command: str) -> str:
     paragraph describing a push was denied as a push.
 
     Two rules keep the strip from DELETING text that must still be scanned -
-    both were bypasses, both measured on the first attempt (task-0078 review):
+    both would be bypasses:
 
       1. The opener must sit outside quotes. `echo "see <<EOF in docs"` is a
          sentence, and reading it as an opener made every following line a
@@ -926,10 +924,9 @@ def executed_names(command: str) -> list | None:
 # H: piping a test-suite run into a pager/filter deadlocks in Git Bash on
 # Windows - a test child can inherit the pipe's write end, so the sink never
 # sees EOF and blocks past any timeout, holding a live process behind it
-# (task-0082, measured: two orphaned `unittest discover` runs held ~4h each,
-# a QA agent stalled the full 600s tool timeout). Any unittest or pytest run
-# can spawn such a child, so a narrowed run (module list, -k, -p, a test id) is
-# covered as well (task-0123: four agents piped narrowed runs into tail).
+# (orphaned `unittest discover` runs stay alive for hours, and a QA agent stalls
+# for the full tool timeout). Any unittest or pytest run can spawn such a child,
+# so a narrowed run (module list, -k, -p, a test id) is covered as well.
 PIPED_SUITE_SINKS = frozenset({"head", "tail", "grep", "wc", "more", "less"})
 
 
@@ -949,7 +946,7 @@ MODULE_FLAG_RE = re.compile(r"^-[a-z]*m(.*)$")
 def runs_test_module(low: list) -> bool:
     """True when a lowercased argv has a `-m unittest` / `-m pytest` (or `-munittest`) pair.
     Any `-m` counts, wherever it sits, so `python script.py -m unittest` is read as a test
-    run too: fail-closed, and the old pytest rule already treated every `-m` alike."""
+    run too: fail-closed, like the pytest rule, which treats every `-m` alike."""
     for n, tok in enumerate(low):
         match = MODULE_FLAG_RE.match(tok)
         if not match:
@@ -1093,7 +1090,7 @@ def command_substitutions(command: str) -> list:
                 continue
             # Quotes pair up inside the body, so a `(` or `)` in one is text
             # (`$(grep -c "it(" f)`): the parenthesis count below read it as
-            # structure and cut the body in the wrong place (task-0108). Quotes
+            # structure and cut the body in the wrong place. Quotes
             # that do not pair up fall back to counting parentheses alone.
             j = _subst_end(command, i + 2)
             if j > 0:
@@ -1154,7 +1151,7 @@ def eval_redirect(command: str, _depth: int = 0) -> str:
     return ""
 
 
-# Windows drops trailing dots and spaces from a file name (measured: `python
+# Windows drops trailing dots and spaces from a file name (`python
 # .../mode.py. --show` runs the script), and a `)` closing a `( ... )` group is
 # glued to the last word, so the name may carry either behind `.py`.
 APPROVE_SCRIPT_RE = re.compile(r"(?:^|[\\/])approve\.py[. )]*$", re.IGNORECASE)
@@ -1249,9 +1246,9 @@ def substitution_bodies(command: str, _limit: int = 64) -> list:
     """Every `$( ... )` / backtick body in `command`, transitively flattened.
 
     A substitution is not a nested shell, so it must not cost recursion depth.
-    It did, and `echo $($($($(git push origin main))))` exhausted
-    MAX_SHELL_DEPTH and was ALLOWED against a protected branch (measured, exit
-    0). Each `$(` is two characters; the depth ceiling is there for `sh -c` and
+    Otherwise `echo $($($($(git push origin main))))` would exhaust
+    MAX_SHELL_DEPTH and be ALLOWED against a protected branch. Each `$(` is two
+    characters; the depth ceiling is there for `sh -c` and
     `eval`, which is where each level really is a separate shell. Flattening
     here means an arbitrarily deep stack of substitutions is resolved at the
     single charge the outermost one pays.
@@ -1263,8 +1260,8 @@ def substitution_bodies(command: str, _limit: int = 64) -> list:
         out.append(body)
         queue.extend(command_substitutions(body))
     if queue:
-        # Past the cap the rest used to be dropped: `echo $(:) x64 $(git push origin
-        # main)` hid the push (measured, git_invokes() said False). They are kept as
+        # Past the cap the rest must not be dropped: `echo $(:) x64 $(git push origin
+        # main)` would hide the push. They are kept as
         # ONE more body, a line each, so every later gate still reads them.
         out.append("\n".join(queue))
     return out
@@ -1313,9 +1310,9 @@ DEPTH_EXCEEDED = (f"nested shell deeper than MAX_SHELL_DEPTH ({MAX_SHELL_DEPTH})
 def unscannable_depth(command: str, _depth: int) -> bool:
     """True when the recursion budget is spent and a nested body remains.
 
-    Every recursing gate treats this as a HIT. Exceeding the depth used to be a
-    silent allow, which made the ceiling a bypass instead of a limit: whatever
-    the gate could not read, it waved through. Refusing costs a legitimate
+    Every recursing gate treats this as a HIT. Exceeding the depth must not be a
+    silent allow, which would make the ceiling a bypass instead of a limit:
+    whatever the gate could not read, it would wave through. Refusing costs a legitimate
     4-shells-deep command a deny it can rewrite; allowing costs the gate.
 
     The scan budget is checked at the root visit (too_complex): the gates call
@@ -1374,16 +1371,16 @@ def redirect_write_target(command: str, _depth: int = 0) -> str:
 
 
 # The NUL-only twin of DEV_NULL_REDIR_RE, kept as a second net behind REDIR_RE
-# (which since task-0102 sees a glued `ls>NUL` too). The operator list is wider
+# (which sees a glued `ls>NUL` too). The operator list is wider
 # than DEV_NULL_REDIR_RE's `[<>&]{0,2}[<>]`, which cannot match `>&NUL` or
 # `>|NUL` at all. A bare `<` only reads, so it is not listed. A path-qualified
 # glued NUL (`ls>./NUL`) is NOT matched here: redirect_write_fragments() yields
 # it and check_bare_nul() compares its last path component.
 #
-# This net is not redundant (task-0108): `ls>NUL:` is the one spelling ONLY it
+# This net is not redundant: `ls>NUL:` is the one spelling ONLY it
 # catches. REDIR_RE reports the target `NUL:`, whose last path component is not
 # `nul`, so the loop lets it through. Whether the colon survives on disk is
-# not measured; denying it is the cautious side. test_nul_entry pins it.
+# unknown; denying it is the cautious side. test_nul_entry pins it.
 # The lookbehind skips only the second character of `>>` / `<>`; an arrow
 # (`ls ->NUL`) is a real redirect in the shell and is not skipped.
 NUL_REDIR_RE = re.compile(
@@ -1409,7 +1406,7 @@ def redirects_to_bare_nul(command: str, _depth: int = 0) -> bool:
 def check_nul_redirect(command: str) -> int:
     """Deny a redirect to NUL that NUL_REDIR_RE reads, glued or spaced, outside
     quotes and heredoc bodies. readonly and docs call this on top of
-    bash_mutates(), which since task-0102 denies every file write in either
+    bash_mutates(), which denies every file write in either
     spelling, so here it adds the NUL explanation and the one spelling the
     fragment loop of check_bare_nul() cannot see (`ls>NUL:`); check_bare_nul()
     calls it for the dev profile and the main thread."""
@@ -1419,14 +1416,14 @@ def check_nul_redirect(command: str) -> int:
 
 
 def check_bare_nul(command: str) -> int:
-    """Deny a redirect to a NUL entry in EVERY profile (task-0095). The readonly,
+    """Deny a redirect to a NUL entry in EVERY profile. The readonly,
     docs and orchestrator gates already deny any file write; the dev profile
     allows ordinary ones, so it needs this on top. It checks every fragment, not
     just the first, so `ls > out.txt 2>NUL` is caught too, and compares the last
     path component, so `> ./NUL` and `> /tmp/NUL` create the same undeletable
-    entry and are denied with it. `nul.txt` stays allowed: measured under
-    git-bash, it is a regular file Python can delete. A glued operator
-    (`ls>NUL`, `ls>./NUL`) is a fragment like a spaced one since task-0102, so the
+    entry and are denied with it. `nul.txt` stays allowed: under
+    git-bash it is a regular file Python can delete. A glued operator
+    (`ls>NUL`, `ls>./NUL`) is a fragment like a spaced one, so the
     loop catches it; check_nul_redirect() is the net behind it for `ls>NUL:`."""
     for frag in redirect_write_fragments(command):
         target = redirect_target(frag).strip("'\"`)")
@@ -1443,13 +1440,12 @@ def check_bare_nul(command: str) -> int:
 #
 # The allowlisted directory trees, in ONE place: orch_allowed_path() iterates
 # this tuple and the deny message formats it, so a tree can never be accepted
-# without being named to the orchestrator it was denied to (the FR-13 bug, where
-# .agentry/ was accepted for two tasks while the message still said .claude/).
+# without being named to the orchestrator it was denied to.
 # Lowercase, trailing slash, plain prefixes only - README*, the root CLAUDE.md,
 # ~/.claude/plans/ and extra_allow globs are special cases handled below.
 ORCH_ALLOW_PREFIXES = (".claude/", ".agentry/", "docs/")
 # A README file and nothing else: the basename is `readme` or `readme.md|rst|txt`.
-# The old `readme[^/]*(\.md)?$` was a prefix match, so `readme_gen.py` passed.
+# A prefix match would let `readme_gen.py` through.
 # agent_gate imports this same object - one pattern, two gates.
 README_RE = re.compile(r"(^|[\\/])readme(\.(md|rst|txt))?$", re.IGNORECASE)
 ORCH_SED_RE = re.compile(r"\bsed\s+(-\w*\s+)*-i", re.IGNORECASE)
@@ -1482,7 +1478,7 @@ def is_root_claude_md(path: str) -> bool:
 
 def strip_streams(path: str) -> str:
     """`path` without NTFS alternate-data-stream suffixes: `pipeline.json::$DATA`
-    and `pipeline.json:x` name the same file as `pipeline.json` (measured on
+    and `pipeline.json:x` name the same file as `pipeline.json` (on
     Windows), and `state::$INDEX_ALLOCATION/x` names the directory. A colon after
     the drive letter is kept."""
     p = path.replace("\\", "/")
@@ -1551,13 +1547,13 @@ def path_forms(path: str, cwd: str = "") -> list:
 # name the gate profile, and the rules, skills and commands every agent loads as
 # instructions. A dev or docs agent that can write them can switch the gates off for
 # the next call (hook edits are live) or rewrite what the next agent is told. Only
-# the copy that is LIVE counts (D4): the project ROOT's `.claude/` and the plugin
+# the copy that is LIVE counts: the project ROOT's `.claude/` and the plugin
 # root the running scripts sit in. A checkout of the harness source elsewhere
 # (src/plugin) is ordinary code the User reads at the commit checkpoint.
-# `tools` stays in the pattern until task-0039: the live config still executes
-# <root>/.claude/tools/... (pipeline.json artifact_gate.py and ui_evidence.py under
-# {root}, the statusLine status_line.py). task-0039 retires those references and
-# may drop `tools` here then; the plugin root is covered separately by is_live_harness.
+# `tools` stays in the pattern while a live config can still execute
+# <root>/.claude/tools/... (artifact_gate.py and ui_evidence.py under {root}, the
+# statusLine status_line.py); the plugin root is covered separately by
+# is_live_harness.
 LIVE_HARNESS_RE = re.compile(
     r"\.claude/(?:(?:tools|rules|skills|commands)(?:/.*)?|agents|agents/[^/]+\.md|settings[^/]*\.json)")
 # Anything inside a `.git` directory, of ANY repo (hooks, config, info/attributes): a
@@ -1623,10 +1619,9 @@ def orch_allowed_path(file_path: str) -> bool:
     (~/.claude/plans/), plus configurable extra_allow globs (matched
     repo-relative).
 
-    .agentry/ joined the list when FR-13 moved the work product out of
-    .claude/: task files, plans, specs and run state are exactly what the
-    orchestrator is supposed to write, so leaving it out denied the main
-    thread its own job."""
+    .agentry/ is on the list because the work product lives there: task files,
+    plans, specs and run state are exactly what the orchestrator is supposed to
+    write."""
     if is_unc(file_path):
         return False
     try:
@@ -1683,8 +1678,8 @@ def orch_check_bash(command: str) -> int:
                         f"Dispatch the owning agent instead. (orchestrator_gate)"
                         f"{bare_nul_note(frag)}")
     # The three scans below are plain-text regexes, so words that DESCRIBE a forbidden
-    # edit read as the edit: a heredoc body (a task file that mentions `sed -i`,
-    # 2026-10-09) and a quoted argument (`printf '- sed -i x' >> task.md`). They run
+    # edit read as the edit: a heredoc body (a task file that mentions `sed -i`)
+    # and a quoted argument (`printf '- sed -i x' >> task.md`). They run
     # on each command text with heredoc bodies removed and quoted spans blanked, as
     # redirect_write_fragments() already does; a nested shell, eval or substitution
     # body is a text of its own, so `bash -c "sed -i ..."` is still seen.
@@ -1721,13 +1716,12 @@ GIT_C_RE = re.compile(r"git\s+-C\s+(\"[^\"]+\"|'[^']+'|[^\s;&|]+)")
 CD_RE = re.compile(r"(?:^|&&|\|\||;)\s*cd\s+(\"[^\"]+\"|'[^']+'|[^\s;&|]+)")
 
 
-# What the User owes the run, for the denies that wait on the User (task-0114, FR-50).
+# What the User owes the run, for the denies that wait on the User.
 # `reason` on stderr is for the MODEL ("do X next"); a deny that asks the human
 # carries one more sentence, printed by emit_human() as the hook's stdout JSON
-# {"systemMessage": ...}. Measured on claude.exe 2.1.295 with a real PreToolUse
-# hook: with exit code 2 the tool call is blocked on stderr alone, exactly as
-# before, and the stdout document reaches the person as a "PreToolUse:Bash says:
-# <message>" notice in the main thread (a subagent's stream showed no notice).
+# {"systemMessage": ...}. With exit code 2 the tool call is blocked on stderr
+# alone, and the stdout document reaches the person as a "PreToolUse:Bash says:
+# <message>" notice in the main thread (a subagent's stream shows no notice).
 # Not in this table: the policy denies, which ask nobody for anything.
 # Words that belong to the model (approve.py, advance.py, --reject) stay out.
 HUMAN_NOTICES = {
@@ -1754,7 +1748,7 @@ def human_notice(kind: str, **fields) -> str:
 
     NEVER raises. A message that fails to build is dropped and the deny it rides
     on stands: a formatting error must not turn a commit, push or plan deny into
-    an allow (supervisor decision on task-0114, over the NFR-4 wording)."""
+    an allow."""
     try:
         return str(HUMAN_NOTICES[kind]).format(**fields)
     except Exception:
@@ -1906,7 +1900,7 @@ def pad_separators(command: str) -> str:
     to its word but carries GLUED_CLOSE in front of it, whether or not the substitution
     held a separator: a push whose ref is the last word of
     `$( git push origin feature/task-1)` must read `feature/task-1`, while a quoted
-    `x)y` (no marker) stays a closer-in-the-ref that is refused (task-0120). A
+    `x)y` (no marker) stays a closer-in-the-ref that is refused. A
     substitution that pushes nothing is left as it was, so `$(date)`, `$((1+2))`,
     `<(git status)` and `a=(x y)` are not rewritten.
 
@@ -1977,7 +1971,7 @@ def pad_separators(command: str) -> str:
             else:
                 matched = bool(frames)
                 group = frames.pop() if frames else False
-                # measured from the OUTERMOST open paren: `$(echo x; (git push main))`
+                # counted from the OUTERMOST open paren: `$(echo x; (git push main))`
                 # holds its separator outside the inner group, and the inner `)` still
                 # glues onto `main`
                 outer = opened_at[0] if opened_at else n_seps
@@ -2099,9 +2093,8 @@ def git_invokes(command: str, *subcommands: str, _depth: int = 0) -> bool:
     the nested `sh -c` body, which argv walking is structurally blind to
     (`bash -c "git push origin main"` is one shlex token).
 
-    That second layer USED to be `f"git {sub}" in command.lower()`, and it is
-    the whole of task-0078: a substring net cannot tell an invocation from a
-    mention, so a memory row whose `--fix` prose named a git verb, and a task
+    That second layer is not `f"git {sub}" in command.lower()`: a substring net
+    cannot tell an invocation from a mention, so a memory row whose `--fix` prose named a git verb, and a task
     file whose markdown described a push, were both gated as git commands.
     Unwrapping the nested body keeps the case the net existed for and drops
     every prose match with it."""
@@ -2192,7 +2185,7 @@ def unc_operand(command: str, cwd: str) -> str | None:
     return None
 
 
-# --- Placement of each git call (epic-0004) ---------------------------------------------
+# --- Placement of each git call ---------------------------------------------
 # repo_candidates() places a WHOLE command once: the first `-C`, or the last `cd` in front
 # of the first `git `. With several trees live that is not enough: `git -C A status && git
 # -C B merge x` was judged as A's, and `cd A && echo git && cd B && git commit` as the cd
@@ -2382,8 +2375,8 @@ def judge_git_per_call(command: str, cwd: str, orch: bool) -> int | None:
 
 # One time budget for the whole push path (branch, branch list, repo, remote config,
 # and the leak guard per pushed ref). A hook that outlasts its timeout is an allow,
-# and the sum of the per-call git timeouts used to exceed it, so the push path
-# shares ONE deadline instead and running out of it DENIES the push.
+# and the sum of the per-call git timeouts would exceed it, so the push path
+# shares ONE deadline and running out of it DENIES the push.
 PUSH_BUDGET = 12.0
 GIT_CALL_TIMEOUT = 10
 _push_deadline: float | None = None
@@ -2437,7 +2430,7 @@ def current_branch(command: str = "", cwd: str = "") -> str:
 
 
 def task_from_branch(branch: str) -> str:
-    # feature/task-0007 -> task-0007
+    # feature/task-NNNN -> task-NNNN
     for part in branch.replace("\\", "/").split("/"):
         if part.startswith(TASK_PREFIX):
             return part
@@ -2449,7 +2442,7 @@ def task_from_branch(branch: str) -> str:
 
 # A commit's task tag: `[task-NNNN]` leading a line of the message, the form
 # git-workflow.md asks for. Line-anchored so a body sentence that merely cites
-# another task ("depends on [task-0010]") cannot re-point the commit.
+# another task ("depends on [task-NNNN]") cannot re-point the commit.
 COMMIT_TAG_RE = re.compile(r"^[ \t]*\[(task-[a-z0-9]+)\]", re.MULTILINE | re.IGNORECASE)
 MESSAGE_FILE_MAX_BYTES = 65536
 
@@ -2538,11 +2531,11 @@ def commit_tasks(command: str, branch: str, cwd: str = "") -> list:
     """The task each `git commit` in `command` is judged as, one entry per commit.
 
     The `[task-NNNN]` tag of its message when it has one, else the checked-out
-    branch's task. The branch alone was the old rule, and with two tasks worked
-    on one branch (what a preemption creates) it answered about the wrong one: an
-    approved task could not commit because an unfinished sibling shared its
-    branch. A heredoc fed to `-F -` is not read, so that commit falls back to the
-    branch, the stricter outcome. A commit inside a nested shell body is counted
+    branch's task. The branch alone would answer about the wrong task when two
+    tasks are worked on one branch (what a preemption creates): an approved task
+    could not commit because an unfinished sibling shared its branch. A heredoc
+    fed to `-F -` is not read, so that commit falls back to the branch, the
+    stricter outcome. A commit inside a nested shell body is counted
     like any other (_commit_task_entries)."""
     fallback = task_from_branch(branch)
     return _commit_task_entries(command, fallback, cwd) or [fallback]
@@ -2616,12 +2609,11 @@ def new_branch_name(command: str) -> tuple:
 
     Forms: `git checkout -b NAME [start-point]`, `git switch -c NAME [start-point]`,
     `git branch NAME [start-point]`, `git worktree add -b NAME PATH [start-point]`.
-    Resolved through git_invocations(), so a global option no longer hides the
+    Resolved through git_invocations(), so a global option does not hide the
     subcommand (`git -C dir checkout -b x`).
 
-    Unparseable git text returns (GIT_UNKNOWN, []) - this used to return ('', [])
-    and thereby ALLOW, the one caller that read the sentinel as "not a git
-    command". The caller must gate it (see check_branch_creation)."""
+    Unparseable git text returns (GIT_UNKNOWN, []), not ('', []), which a caller
+    would read as "not a git command" and ALLOW. The caller must gate it (see check_branch_creation)."""
     for sub, args in git_invocations(command):
         if sub == GIT_UNKNOWN:
             return GIT_UNKNOWN, []
@@ -2660,7 +2652,7 @@ def check_branch_creation(command: str, cwd: str = "") -> int:
     if not valid_work_branch(name):
         return deny(
             f"Branch '{name}' breaks the naming rule. Use <type>/task-<id> "
-            f"(types: {', '.join(BRANCH_TYPES)}), e.g. 'feature/task-0007' or "
+            f"(types: {', '.join(BRANCH_TYPES)}), e.g. 'feature/task-NNNN' or "
             f"'bugfix/task-rbac-0012'. The task number is mandatory - see "
             f".claude/rules/git-workflow.md.")
     pipeline = state.load_pipeline()
@@ -2687,7 +2679,7 @@ def check_branch_base(command: str, cwd: str, name: str, rest: list, main_branch
     return deny(
         f"Branch '{name}' must be cut from up-to-date '{main_branch}', not from the "
         f"current branch. Run: git checkout {main_branch} && git pull, then create the "
-        f"branch. (branch-base-must-be-main - see .claude/rules/git-workflow.md).")
+        f"branch.")
 
 
 # --- Workflow mode (config: pipeline.json "workflow") -----------------------
@@ -2759,7 +2751,7 @@ def merge_invocations(command: str) -> list:
 def pull_invocations(command: str) -> list:
     """Argv of every `git pull` call in `command`.
 
-    A pull IS a merge - `git pull . bugfix/task-0090` merges that branch into
+    A pull IS a merge - `git pull . bugfix/task-NNNN` merges that branch into
     HEAD with no `merge` token anywhere in the argv, so a gate that resolves
     only `sub == "merge"` lets an unreviewed branch onto the trunk."""
     return [args for sub, args in git_invocations(command) if sub == "pull"]
@@ -2798,7 +2790,7 @@ def merge_staleness(command: str, cwd: str, source: str, trunk: str) -> str:
     return wt.stale_message(count) if count else ""
 
 
-# --- Change-set binding of the commit approval (task-0134) ---------------------------------
+# --- Change-set binding of the commit approval ---------------------------------
 # A task in its own worktree stays writable after the User read its diff (the review freeze
 # ends at review and a parked task holds no queue), so the approval is bound to what was
 # read: the SHA-256 of the task's change set against its merge-base with the trunk, the
@@ -3140,12 +3132,12 @@ def cut_closer(tok: str) -> str:
     closer stays in its word when a path follows (see ends_substitution), because
     `python $(pwd)/x/approve.py` must keep its script. For a push that word is the
     ref, and `main)/foo` is no protected branch - so the push to `main` read as a
-    push to something else and was allowed (task-0112). The text behind the closer
+    push to something else and was allowed. The text behind the closer
     belongs to the outer command, so it goes.
 
     This cuts wherever a closer stands, so it is only safe on a token whose closer
     is known to be a substitution's: push_ref_with_closer() refuses every other
-    `)` or backtick first (task-0120 FX-4: a quoted ref `x)y:main` was cut to `x`).
+    `)` or backtick first (a quoted ref `x)y:main` would be cut to `x`).
     The marker pad_separators puts in front of a real glued closer is cut with it."""
     return re.split(r"[)`" + GROUP_CLOSE_MARK + "]", tok, maxsplit=1)[0]
 
@@ -3180,8 +3172,8 @@ def push_ref_with_closer(args: list) -> str | None:
     (`)`, a backtick, `$(`) once the quotes are gone, or None.
 
     Git ref names may hold `)` and a backtick, so a quoted `'x)y:main'` is a real
-    ref and cutting it at the `)` read it as `x` while git published `main`
-    (task-0120 FX-4). The only closer that is NOT part of the ref is the one
+    ref and cutting it at the `)` would read it as `x` while git published
+    `main`. The only closer that is NOT part of the ref is the one
     pad_separators marked as an unquoted substitution closer, and the text from
     that marker on is the outer command's; everything in front of it must be clean.
     A ref that cannot be told apart from a closer is refused, never cut."""
@@ -3324,7 +3316,7 @@ def push_target_branches(command: str, branch: str, local: list | None = None) -
 def pushed_tasks(command: str, branch: str, local: list | None = None) -> list | None:
     """Task ids whose push approval this push needs, or None when it moves a ref
     that cannot be tied to any task. Judged by the refs it pushes and not by the
-    checked-out branch (task-0111): every pair needs the task of its SOURCE plus
+    checked-out branch: every pair needs the task of its SOURCE plus
     the task of its DESTINATION.
 
     The trunk as a source needs no task only when the destination is protected:
@@ -3335,7 +3327,7 @@ def pushed_tasks(command: str, branch: str, local: list | None = None) -> list |
     (a sha, `HEAD~1`, `scratch`) falls back to the checked-out branch's task, and
     when that names none either and the destination is protected the push is
     unverifiable (None). The destination's own task is needed as well, so
-    `HEAD:bugfix/task-0200` needs both."""
+    `HEAD:bugfix/task-NNNN` needs both."""
     trunk = push_trunk_names()
     protected = push_protected_branches()
     head_task = task_from_branch(branch)
@@ -3357,8 +3349,8 @@ def pushed_tasks(command: str, branch: str, local: list | None = None) -> list |
 # --- Publishing the trunk in solo mode (approve.py --trunk-push) ------------
 # In `solo` mode the trunk is written by the gated local merge, so the only way
 # its commits reach the remote is a push OF the trunk - which this gate refused
-# unconditionally, leaving a solo project's remote permanently stale (task-0092,
-# measured at 55 commits behind). The refusal's stated reason ("a pull request
+# unconditionally, leaving a solo project's remote permanently stale. The
+# refusal's stated reason ("a pull request
 # reaches the trunk") does not exist in solo mode.
 #
 # What it needs is what every push needs: the User's explicit approval, recorded
@@ -3422,8 +3414,8 @@ def consume_trunk_push_marker() -> bool:
     pushes racing for one approval cannot both win: the loser finds no marker. True
     only when THIS call took the marker out of the way. False on any failure (the
     marker already gone, or a rename that failed), and the caller must then deny:
-    an unlink that failed silently left a one-shot approval standing for the next
-    push (task-0120 SEC-B M1)."""
+    an unlink that failed silently would leave a one-shot approval standing for
+    the next push."""
     marker = trunk_push_marker_path()
     spent = marker.with_name(f"{marker.name}.spent-{uuid.uuid4().hex}")
     try:
@@ -3485,8 +3477,8 @@ def implicit_push_remote(command: str, cwd: str, branch: str) -> str | None:
 
 
 def push_leak_reason(command: str, cwd: str, sources: list) -> str:
-    """Why this push may not go out because of what it would publish (task-0041
-    leak guard), or '' when every pushed source is clean. Fail-CLOSED: the guard
+    """Why this push may not go out because of what it would publish (leak
+    guard), or '' when every pushed source is clean. Fail-CLOSED: the guard
     raising, answering anything but 0, or the repo being unfindable all read as a
     leak, because the caller would otherwise allow on an exception."""
     try:
@@ -3522,7 +3514,7 @@ def check_push_target(command: str, branch: str, local: list | None = None,
     remote or a URL is a different push.
 
     A push that passes all of that is then checked by the leak guard, whatever
-    branch it publishes (task-0041).
+    branch it publishes.
 
     The marker is NOT consumed here: handle_bash can still refuse the command
     afterwards (wrong branch, no run row, task push unapproved), and an approval
@@ -3600,7 +3592,7 @@ def check_push_target(command: str, branch: str, local: list | None = None,
 
 
 def repo_bootstrap(command: str, cwd: str, main_branch: str) -> bool:
-    """FR-1: true when the repo has no commits yet (unborn HEAD), or the
+    """True when the repo has no commits yet (unborn HEAD), or the
     configured main branch does not exist yet - there is no main to cut a
     task branch from, so the branch-naming/base rule cannot apply. Fail-open
     means "no exemption" here: any git error falls back to the existing,
@@ -3629,10 +3621,8 @@ def repo_bootstrap(command: str, cwd: str, main_branch: str) -> bool:
     return False
 
 
-# --- Contract C-2: planning-and-documentation path set (FR-21, FR-22) ---
-# The work product moved to .agentry/ in FR-13. The pre-move spellings under
-# .claude/ were carried here alongside these so the exemption survived the move;
-# they are gone now that it has landed, because those paths no longer exist - a
+# --- Planning-and-documentation path set ---
+# The work product lives under .agentry/. Paths under .claude/ do not hold it - a
 # write to one is a stray, not bookkeeping, and must not be exempt.
 C2_PREFIXES = (
     ".agentry/plans/",
@@ -3658,7 +3648,7 @@ def staged_files(command: str, cwd: str) -> list:
             # --no-renames: without it, git prints only the post-image path
             # for a detected rename (e.g. `git mv real/code.py .agentry/plans/x.md`
             # shows as one line, `.agentry/plans/x.md`), which would let renamed
-            # code slip through the C-2 exemption undetected (FR-22).
+            # code slip through the planning exemption undetected.
             proc = git_run(["git", "diff", "--cached", "--name-only", "--no-renames"], repo)
             if proc.returncode == 0:
                 return [line.strip() for line in proc.stdout.splitlines() if line.strip()]
@@ -3670,11 +3660,11 @@ def staged_files(command: str, cwd: str) -> list:
 def commit_uses_dash_a(command: str) -> bool:
     """git commit -a / -am / --all stages every dirty tracked file at commit
     time, after the index was already inspected - an unrelated dirty code file
-    would ship silently through the C-2 exemption. Chosen fix: refuse the
-    exemption outright for -a/-am/--all rather than diff against `git diff
+    would ship silently through the planning exemption. The exemption is
+    refused outright for -a/-am/--all rather than diff against `git diff
     HEAD --name-only`, because that HEAD-diff already includes everything the
     plain index check does PLUS every unstaged tracked change, i.e. it is just
-    a more expensive way to reach "not all C-2" - refusing directly is the
+    a more expensive way to reach "not all planning paths" - refusing directly is the
     same outcome with less surface. Tokenized via git_invocations() so a
     flag-looking substring inside a quoted commit message isn't mistaken for a
     real flag, and a global option can't hide the subcommand.
@@ -3683,8 +3673,8 @@ def commit_uses_dash_a(command: str) -> bool:
     present in the command itself. An `-a` that arrives through git config or an
     alias (`git -c alias.ci='!git commit -a' ci`, or an `[alias]` entry in
     .gitconfig) is invisible here, so such a commit could still be granted the
-    C-2 exemption. Resolving aliases would mean shelling out to `git config` per
-    repo on every hook call; the trade was judged not worth it. Do not assume
+    planning exemption. Resolving aliases would mean shelling out to `git config`
+    per repo on every hook call, which is not worth it. Do not assume
     this function catches every `-a` commit."""
     for sub, args in git_invocations(command):
         if sub == GIT_UNKNOWN:
@@ -3702,8 +3692,8 @@ def commit_uses_dash_a(command: str) -> bool:
 
 
 def planning_only_commit(command: str, cwd: str) -> bool:
-    """FR-21/FR-22: the exemption applies only when every staged path matches
-    C-2 - all-or-nothing by construction, so one path outside the set
+    """The exemption applies only when every staged path matches the
+    planning path set - all-or-nothing by construction, so one path outside the set
     disqualifies the whole commit. No staged files means nothing to exempt.
     A `-a`/`-am`/`--all` commit never qualifies (see commit_uses_dash_a)."""
     if commit_uses_dash_a(command):
@@ -3715,7 +3705,7 @@ def planning_only_commit(command: str, cwd: str) -> bool:
 # The forbidden target reached by a REAL redirect operator: `>`, `>>`, `2>`,
 # `&>`, `<`, with or without a space before the target, and with the target
 # optionally quoted. Not `in command`: that read the literal inside a commit
-# message, a heredoc body or a prose argument as the act itself (task-0078).
+# message, a heredoc body or a prose argument as the act itself.
 # The lookbehind keeps arrows (`->`, `-->`, `=>`) out; a word glued to the
 # operator (`echo hi>/dev/null`) is still a redirect and still matches.
 DEV_NULL_REDIR_RE = re.compile(
@@ -3749,7 +3739,7 @@ def redirects_to_dev_null(command: str, _depth: int = 0) -> bool:
 
 
 def check_piped_test_suite(command: str) -> int:
-    """H: deny piping a test-suite run into a pager/filter (task-0082)."""
+    """H: deny piping a test-suite run into a pager/filter."""
     if not gates_cfg().get("forbid_piped_test_suite"):
         return allow()
     sink = piped_test_suite_sink(command)
@@ -3757,11 +3747,8 @@ def check_piped_test_suite(command: str) -> int:
         return allow()
     return deny(
         f"Piping a test-suite run (unittest / pytest) into '{sink}' is denied "
-        f"(gates.forbid_piped_test_suite). In Git Bash on Windows this deadlocks: a test "
-        f"child can inherit the pipe's write end, so '{sink}' never sees EOF and blocks past "
-        f"any timeout, holding a live process behind it. Run the suite unpiped and let the "
-        f"output through, capture it instead (`out=$(cmd 2>&1)`), or redirect it into a file "
-        f"under the project's tmp/.")
+        f"(gates.forbid_piped_test_suite). Run the suite unpiped, capture it "
+        f"(`out=$(cmd 2>&1)`), or redirect it into a file under the project's tmp/.")
 
 
 def check_destructive_and_repl(command: str, low: str) -> int:
@@ -3780,18 +3767,9 @@ def check_destructive_and_repl(command: str, low: str) -> int:
                 f"the command out instead of eval'ing it.")
     if cfg.get("forbid_dev_null") and redirects_to_dev_null(command):  # B
         return deny("Redirect to /dev/null is denied by project policy "
-                    "(gates.forbid_dev_null). The reason once given on this deny was "
-                    "wrong and has been removed: measured on this host 2026-09-14 under "
-                    "git-bash MINGW64, /dev/null IS a real character device here, the "
-                    "output is discarded and NO file is created. The deny stands anyway - "
-                    "it is the User's standing rule and only the User relaxes it. `>NUL` / "
-                    "`2>NUL` is NOT the fix, and is the spelling that genuinely breaks: "
-                    "measured the same day, `ls missing 2>NUL` in an empty directory "
-                    "leaves an entry named NUL holding the 63 bytes of output that was "
-                    "meant to vanish, which Windows then refuses to unlink by name. Drop "
-                    "the redirect and let the output through. If you genuinely must "
-                    "suppress it, capture it instead - `out=$(cmd 2>&1)` - or redirect "
-                    "into a file under the project's tmp/.")
+                    "(gates.forbid_dev_null). Drop the redirect, or capture output: "
+                    "out=$(cmd 2>&1), or write it to a file under tmp/. Do not use "
+                    ">NUL or 2>NUL: it creates a file named NUL that Windows cannot delete.")
 
     allow_if = [str(s).lower() for s in cfg.get("destructive_allow_if", [])]  # A
     for pat in cfg.get("destructive_command_patterns", []):
@@ -3838,7 +3816,7 @@ def under_home_claude(file_path: str) -> bool:
     ~/.claude/plans/ is the harness's own plan-mode scratch area (Claude Code
     forces the plan file there); denying it bricks plan mode, and the final
     plan is copied into <project>/.agentry/plans/ anyway.
-    Exception 2 (task-0135): exactly ~/.claude/CLAUDE.md, the user's own global
+    Exception 2: exactly ~/.claude/CLAUDE.md, the user's own global
     memory file - not project data. The compare is on the resolved path, case-folded
     on Windows (normcase), so a CLAUDE.md in a subdirectory, a `..` spelling that
     lands elsewhere, or a symlink to another file stays denied."""
@@ -3878,7 +3856,7 @@ def active_review_run(conn, path: str = "", cwd: str = "") -> dict | None:
     return None
 
 
-# --- Task worktrees (epic-0004, ships dark behind worktrees.enabled) ------------------
+# --- Task worktrees (behind worktrees.enabled) ------------------
 # worktree.py owns every fact about trees: the flag, which tree a task owns, which
 # checkout is the trunk. It is imported lazily and no check here starts a subprocess
 # (the push budget and the hook watchdog are unchanged). While the flag is off and no run
@@ -4046,7 +4024,7 @@ def trunk_freeze_deny(target: str) -> int:
 
 
 def is_bookkeeping(path: str) -> bool:
-    # .agentry/ carries the work product since FR-13 (tasks, plans, specs,
+    # .agentry/ carries the work product (tasks, plans, specs,
     # state); it is bookkeeping for the same reason .claude/ is.
     # Same question as orch_allowed_path(), so the same answers: README files and
     # the root CLAUDE.md are the documents the docs profile owns, and `..` is
@@ -4083,7 +4061,7 @@ def handoff_freeze_task() -> str:
         return ""
 
 
-# --- per-task plan approval (task-0045) ---------------------------------------
+# --- per-task plan approval ---------------------------------------
 # The build flow's first steps are `plan` (the owning agent writes what it intends
 # to change and why) and `plan-approval` (the User's checkpoint). Until the plan
 # approval is recorded in run.db, nothing outside .agentry/ may be written for
@@ -4096,7 +4074,7 @@ def handoff_freeze_task() -> str:
 #
 # Read from config, never from a stage name: a flow with no stage that declares
 # the `plan` checkpoint has nothing pending, so a pipeline.json written before
-# this step existed behaves exactly as it did. Fail-open on any error (NFR-4).
+# this step existed behaves exactly as it did. Fail-open on any error.
 PLAN_CHECKPOINT = "plan"
 PLAN_WRITE_PREFIX = ".agentry/"
 PLAN_GIT_WRITERS = frozenset({"restore", "reset", "clean", "rebase"})
@@ -4305,7 +4283,7 @@ def judge_git(command: str, cwd: str, orch: bool, placed: bool = False) -> int:
         main_branch = "main"
 
     spend_trunk_push = False
-    # FR-1: checked before current_branch() - a repo with no commits has an
+    # Checked before current_branch() - a repo with no commits has an
     # unborn HEAD, which makes `git rev-parse --abbrev-ref HEAD` fail there and
     # would otherwise fall through repo_candidates() to an unrelated repo.
     if is_commit and repo_bootstrap(command, cwd, main_branch):
@@ -4323,7 +4301,7 @@ def judge_git(command: str, cwd: str, orch: bool, placed: bool = False) -> int:
         actually approved."""
         # Spent BEFORE the allow, and a spend that fails is a deny: allowing on a
         # marker that could not be taken out of the way would leave the one-shot
-        # approval standing for the next push (task-0120 SEC-B M1).
+        # approval standing for the next push.
         if spend_trunk_push and not consume_trunk_push_marker():
             return deny(
                 f"The trunk-push approval ({trunk_push_marker_path().name}) could not be "
@@ -4342,18 +4320,18 @@ def judge_git(command: str, cwd: str, orch: bool, placed: bool = False) -> int:
             return verdict
 
     # A commit is judged by the checked-out branch; a push by the refs it pushes
-    # (task-0111). A merge-only command needs no run row: check_trunk_merge above
+    #. A merge-only command needs no run row: check_trunk_merge above
     # is the whole check.
     head_task = task_from_branch(branch)
     planning = False
     if is_commit and not head_task:
-        if not planning_only_commit(command, cwd):  # FR-21, FR-22
+        if not planning_only_commit(command, cwd):
             return deny("Not on a feature branch (no task-XXXX). Create the task branch first "
                         "per .claude/rules/git-workflow.md.")
         # The exemption is for the commit only. A push chained to it still goes
-        # through the checks below and still spends the trunk marker (task-0113).
+        # through the checks below and still spends the trunk marker.
         planning = True
-    # A commit is judged as the task its message tags (task-0059), the branch's
+    # A commit is judged as the task its message tags, the branch's
     # task only when it carries no tag. A tag naming another task is a request to
     # borrow that task's approval, so it is checked below (R3).
     commit_ts = ([t for t in commit_tasks(command, branch, cwd) if t]
@@ -4441,8 +4419,8 @@ def judge_git(command: str, cwd: str, orch: bool, placed: bool = False) -> int:
 
 
 def handle_bash(command: str, cwd: str = "", orch: bool = False) -> int:
-    # Before anything that scans: a 300-character command used to outlast the hook
-    # timeout (task-0112), and a hook that times out is an allow.
+    # Before anything that scans: a 300-character command can outlast the hook
+    # timeout, and a hook that times out is an allow.
     if too_complex(command):
         return deny(TOO_COMPLEX_MSG.format(budget=SCAN_BUDGET))
     # A command that mentions git runs under the push time budget from its first git
@@ -4456,8 +4434,8 @@ def handle_bash(command: str, cwd: str = "", orch: bool = False) -> int:
     try:
         low = " ".join(command.lower().split())
 
-        # Parse failure gates, but it must say WHY: this used to fall through to the
-        # commit/push block and deny an unparseable heredoc with "Commit for task-XXXX
+        # Parse failure gates, but it must say WHY: falling through to the
+        # commit/push block would deny an unparseable heredoc with "Commit for task-XXXX
         # is not approved yet", which names the wrong cause entirely.
         if git_unparseable(command):
             return deny(UNPARSEABLE_GIT_MSG)
@@ -4587,9 +4565,9 @@ def read_payload() -> dict:
     """The hook payload from stdin, decoded as UTF-8 explicitly.
 
     sys.stdin's own encoding follows the host locale - cp1252 on Windows, where
-    byte 0x97 decodes to U+2014 and 0x96 to U+2013. Non-ASCII content (Cyrillic,
-    in the case that surfaced this) therefore arrived carrying em dashes it never
-    contained, and the dash gate refused the edit. Reading the raw bytes fixes
+    byte 0x97 decodes to U+2014 and 0x96 to U+2013. Non-ASCII content (Cyrillic, for
+    one) would therefore arrive carrying em dashes it never
+    contained, and the dash gate would refuse the edit. Reading the raw bytes fixes
     the DECODE; the dash rule itself stays exactly as strict.
 
     The text fallback covers a stdin with no binary buffer (test doubles, some
@@ -4601,7 +4579,7 @@ def read_payload() -> dict:
 # allow. This watchdog answers first: a subagent call, and a command that runs git
 # push / commit / merge / pull, that is still being judged after WATCHDOG_SECONDS
 # is denied from a timer thread, which no blocking filesystem or sqlite call in
-# the main thread can hold up. Other orchestrator commands keep the old behaviour
+# the main thread can hold up. Other orchestrator commands are not watched
 # (the timeout allows), because a stall there must not brick the orchestrator.
 # 14 s leaves 6 s of the 20 s for the interpreter to start before the timer is even armed.
 WATCHDOG_SECONDS = 14.0
@@ -4713,8 +4691,8 @@ def evaluate() -> int:
     except Exception as exc:
         # An exception in an early check skips every check behind it, so what the
         # gate does with it IS the policy. A subagent call denies: it is the
-        # untrusted caller, and failing open here handed it whatever the broken
-        # step would have refused (task-0120 SEC-B H2). The MAIN thread stays
+        # untrusted caller, and failing open here would hand it whatever the broken
+        # step would have refused. The MAIN thread stays
         # fail-open on purpose: a bug in this file must not brick the orchestrator,
         # the only caller that can repair it.
         if is_subagent:

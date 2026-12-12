@@ -16,14 +16,11 @@ Stamps live in .agentry/state/memory/<task>.json (gitignored with state/).
 Config: pipeline.json "memory": {"enabled": bool, "baseline": "task-NNNN"}.
 Missing block = feature OFF. Enforced by advance.py (refuses to register the
 next task while memory debt exists, beside the handoff gate) and stop_gate.py
-(blocks the stop while it stands, regardless of what is in flight). Until
-task-0066 this docstring claimed the first of those and neither was true: the
-stop-hook check sat inside a branch that only ran when nothing was in flight,
-and advance.py contained the word `memory` zero times.
+(blocks the stop while it stands, regardless of what is in flight).
 
 CLI:
     python update.py --check                       JSON debt report, exit 1 on debt
-    python update.py --stamp --task task-0007 [--none]
+    python update.py --stamp --task task-NNNN [--none]
 
 Fail-open: internal errors report "no debt"; a store that does not exist yet
 cannot block a stamp.
@@ -136,7 +133,7 @@ def store_exists() -> bool:
 
 def previous_counts() -> tuple:
     """(counts, task) from the most recent stamp - the baseline a new stamp's
-    row delta is measured against. ({}, '') when nothing was stamped yet."""
+    row delta is compared with. ({}, '') when nothing was stamped yet."""
     try:
         best, best_at, best_task = {}, "", ""
         for f in STAMP_DIR.glob("task-*.json"):

@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Getting the diff in front of the User at the commit checkpoint (FR-53 to FR-55,
-contract C-9).
+"""Getting the diff in front of the User at the commit checkpoint.
 
 An AskUserQuestion card does not show a diff, and approving a commit without one
 is approving a summary of it. Two delivery paths, one entry point (deliver):
@@ -18,9 +17,9 @@ tree's diff.
 
 Neither path reaches the checkpoint without a diff, and neither can block it:
 every failure on the injection path falls through to the preview, and every
-failure on the preview path degrades to the bare /diff pointer (NFR-4).
+failure on the preview path degrades to the bare /diff pointer.
 
-FR-55, why the check is HERE and not in the caller: typing into the user's
+Why the check is HERE and not in the caller: typing into the user's
 terminal at any moment but a parking point is a defect. inject_diff() reads the
 run's own record and refuses unless it is parked on an unapproved commit, so a
 future caller cannot bypass the rule by forgetting to check. An auto-approved
@@ -47,7 +46,7 @@ DIFF_COMMAND = "/diff"
 NO_INJECT_ENV = "AGENTRY_NO_CONSOLE_INJECT"
 PREVIEW_MAX_CHARS = 4000
 # Seconds per git call: the preview path must not cost the checkpoint more latency
-# than the injection path (NFR-6), so a hung git degrades to the /diff pointer.
+# than the injection path, so a hung git degrades to the /diff pointer.
 GIT_TIMEOUT = 5
 
 # Win32 constants, spelled out because there is no stdlib module that names them.
@@ -170,7 +169,7 @@ def _changes(task: str, with_diff: bool) -> str:
     status comes first because a new file does not appear in a diff. With more
     than one repo each block is headed `# <repo name>`.
 
-    A task that lives in a worktree is read from that tree, not from `src/` (F8).
+    A task that lives in a worktree is read from that tree, not from `src/`.
     When the tree is MISSING or INVALID there is nothing honest to show, and the
     clean `src/` would show an empty diff for work it cannot see, so the answer is
     one line saying so."""
@@ -219,7 +218,7 @@ def changed_files(task: str) -> str:
 
 def _in_tree(task: str) -> bool:
     """The task's changes live in its own worktree. The built-in /diff reads the
-    session's checkout, so for such a task it would not show them (F3): nothing is
+    session's checkout, so for such a task it would not show them: nothing is
     typed into the console and the card carries the tree's diff instead."""
     try:
         return worktree.status(task) == worktree.STATUS_OK
@@ -256,7 +255,7 @@ def _injected_note(task: str) -> str:
 
 def deliver(task: str, *, inject: bool) -> str:
     """The text for the end of advance.py's commit-park message. Empty when the
-    run is not at a commit parking point (C-9 row 4). `inject=False` skips the
+    run is not at a commit parking point. `inject=False` skips the
     console write for a park that was already announced, so re-running advance.py
     on a parked task does not type into the terminal a second time."""
     try:

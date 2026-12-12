@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Status line - where the pipeline stands, always visible (FR-52).
+"""Status line - where the pipeline stands, always visible.
 
 One line of `Label: value` fields (bold grey label, value coloured by meaning), read
 from run.db, the lane and the three dials:
 
-    Task: task-0118 (review) | Owed: commit approval | Mode: build
+    Task: task-NNNN (review) | Owed: commit approval | Mode: build
     | Approvals: manual | Swarm: off
 
 Task, stage and owed action come from the run the User should look at first: a
@@ -15,10 +15,10 @@ the dials.
 
 While any run in ANY lane waits for the User (a checkpoint approval or an unblock; a
 paused run does not count), a first segment names the count and the oldest waiting
-run, `Needs you: 2 (task-0128 plan)`, and is absent otherwise (task-0153). The
+run, `Needs you: 2 (task-NNNN plan)`, and is absent otherwise. The
 rules live in `waiting.py`, shared with the Stop hook and the per-prompt reminder.
 
-Fails open (NFR-4): the line is cosmetic, so nothing here may raise or print to
+Fails open: the line is cosmetic, so nothing here may raise or print to
 stderr. run.db is opened read-only (`mode=ro`) and never created, so a status
 refresh cannot hold a write lock against the pipeline scripts or invent a store.
 An unreadable store renders a degraded line, not an error.
@@ -97,7 +97,7 @@ def owed_label(run: dict) -> str:
 
 
 def needs_you_segment() -> str:
-    """`Needs you: N (task-0128 plan)` over every lane, or '' when nothing waits."""
+    """`Needs you: N (task-NNNN plan)` over every lane, or '' when nothing waits."""
     import state
 
     runs = waiting.waiting_runs(state.DB_PATH.parent, solo())

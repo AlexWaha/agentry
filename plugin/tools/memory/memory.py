@@ -1,12 +1,8 @@
 #!/usr/bin/env python3
 """Project memory store - SQLite + FTS5, queried at dispatch instead of injected whole.
 
-Memory used to be markdown (memory/lessons.md, patterns.md, codebase.md and a
-per-agent agent-memory/<agent>/MEMORY.md) and injection took the HEAD of a file
-under a size cap. What an agent received was whatever sat at the top, not what
-its task needed: on a real project the lessons layer reached 150KB and went into
-every dev dispatch nearly whole. This store replaces the file head with a
-ranked query (see inject.py).
+Memory is one SQLite store with an FTS5 index. Injection is a ranked query
+against the task text, not the head of a file under a size cap (see inject.py).
 
 Three kinds of row, one FTS5 index over their text:
 
@@ -21,11 +17,11 @@ interpreter). Export to markdown when a human needs to read it.
 
 CLI:
     memory.py --record --kind lesson --signature s --trigger t --what w --why y --fix f
-              [--area a] [--task task-0044] [--agent name]
+              [--area a] [--task task-NNNN] [--agent name]
     memory.py --record --kind pattern --name n --use-when u [--body b] [--task t]
     memory.py --record --kind module --path p --responsibility r [--symbols s] [--notes n]
     memory.py --refine --signature s [--agent a] [--trigger t] [--what w] [--why y]
-              [--fix f] [--area a] [--task task-0044]       correct a lesson in place
+              [--fix f] [--area a] [--task task-NNNN]       correct a lesson in place
     memory.py --retire --signature s [--agent a] --reason r  withdraw a lesson from retrieval
     memory.py --query "free text" [--limit 8] [--kinds lesson,pattern]
     memory.py --export [--out .agentry/memory/export.md]
@@ -714,8 +710,8 @@ def _protected_target(raw: str) -> str:
         clean = drive + "/".join(p.split(":", 1)[0] for p in rest.replace("\\", "/").split("/"))
         real = os.path.realpath(clean)
         low = real.replace("\\", "/").lower()
-        # The gate code now lives under the plugin root, which is no longer inside
-        # .claude/ (and may be outside the project altogether).
+        # The gate code lives under the plugin root, which is not inside .claude/
+        # (and may be outside the project altogether).
         guarded = [(r, ROOT / r) for r in PROTECTED_TARGETS]
         guarded.append(("the plugin root", paths.PLUGIN_ROOT))
         for rel, where in guarded:

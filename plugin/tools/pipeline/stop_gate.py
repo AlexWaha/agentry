@@ -23,17 +23,16 @@ reading the diff on that very branch.
 
 With worktrees on and `max_parallel` above 1 that sentence changes shape: a task
 that lives in its own worktree holds a SLOT, not the checkout, so a parked or
-busy one no longer stops the queue. A new task starts while a slot is free and
+busy one does not stop the queue. A new task starts while a slot is free and
 nothing exclusive is live - a legacy run holding `src/`, or an umbrella (see
 parallel_slots() and the free-slot test in decide()). With the flag off or
 `max_parallel` 1 every decision below is the serial one, unchanged.
 
 Documentation owed by COMPLETED tasks - a missing handoff doc, an unstamped
 memory review - is read on every stop and blocks it, regardless of what is in
-flight. Both checks used to sit inside the free-slot branch, which switched them
-off whenever any task was parked on the User, which is the normal state of a
-pipeline with a human in it (task-0072). Only the free-slot question reads the
-free slot now.
+flight. Neither check sits inside the free-slot branch, which would switch them
+off whenever any task is parked on the User, the normal state of a pipeline with
+a human in it. Only the free-slot question reads the free slot.
 
 No block repeats for ever. Every branch that blocks ON A RUN goes through
 charge(), which spends one of that stage's `continuation_ceiling` continuations
@@ -56,7 +55,7 @@ branch nobody classified. It is armed only while the harness's own
 
 Fail-open: any error allows the stop (never trap the user in a loop).
 
-Hook output (contract C-8, one field per audience): print
+Hook output (one field per audience): print
 {"decision":"block","reason":...} to block - `reason` is for the model - and ALWAYS
 alongside it a `systemMessage` for the human saying what the User owes the run
 (nothing, a decision, an approval). A block may add a `terminalSequence`, the
@@ -97,7 +96,7 @@ SUPERSEDED_RE = re.compile(r"^superseded_by:[ \t]*(task-\d+)", re.MULTILINE)
 # `blocked_on:` the template ships on every task from meaning "blocked".
 BLOCKED_RE = re.compile(r"^blocked_on:[ \t]*(?!\s*$)\S", re.MULTILINE)
 # The `repo:` a task is bound to, read the way state.task_repo() reads it: the
-# rest of the line, quotes stripped. Empty means the default lane (FR-45).
+# rest of the line, quotes stripped. Empty means the default lane.
 REPO_RE = re.compile(r"^repo:[ \t]*(.*?)[ \t]*$", re.MULTILINE)
 # An umbrella task (skills/swarm/SKILL.md) is one task file carrying
 # `umbrella: true` and the `epic:` whose subtasks the swarm runs together.
@@ -122,15 +121,14 @@ DEBT_NAG_FILE = "debt-nag.json"
 # The key namespaces the top-of-decide() reconciliation actually evaluates: it
 # is handed the live `handoff:` and `memory:` demands, and nothing else. A key
 # outside these was NOT LOOKED AT, which is not the same as dead, and clearing
-# it would pin its count at 1 for ever - no escalation and no mute. Measured on
-# the `main-handoff:` key: eight consecutive stops, all count 1. Adding a
+# it would pin its count at 1 for ever - no escalation and no mute. Adding a
 # namespace here without also feeding its live keys to clear_debt_nags()
 # reintroduces exactly that.
 RECONCILED_PREFIXES = ("handoff:", "memory:")
 
 # Where the reason-repeat backstop keeps its count, and what it defaults to when
-# `stop_hook_repeat_ceiling` is missing from pipeline.json. Three, not two, by
-# User decision RQ-7: two identical blocks are a legitimate retry, and a backstop
+# `stop_hook_repeat_ceiling` is missing from pipeline.json. Three, not two:
+# two identical blocks are a legitimate retry, and a backstop
 # that trips on a retry cuts off work that was about to succeed.
 STOP_REPEAT_FILE = "stop-repeat.json"
 STOP_REPEAT_CEILING_DEFAULT = 3
@@ -139,12 +137,10 @@ STOP_REPEAT_CEILING_DEFAULT = 3
 # sends as a plain boolean: true on every Stop invocation that is a RE-ENTRY
 # after this hook already blocked once in the current turn.
 #
-# Measured in the 2.1.269 binary rather than assumed, because four documented
-# harness behaviours in this project turned out to differ in the build. Re-verified
-# on 2.1.296 on 2026-10-13, in the binary and with a live Stop hook that dumped its
-# stdin and blocked on purpose (docs/technical/claude-code-2.1.296-delta.md,
-# section 4); every claim below held, and the binary offsets quoted in 2.1.269 are
-# replaced by strings you can search for, because offsets move with every build:
+# Taken from the Claude Code binary rather than the documentation, because
+# documented harness behaviour can differ in the build
+# (docs/technical/claude-code-2.1.296-delta.md, section 4). Anchor on strings you
+# can search for, because binary offsets move with every build:
 #
 #   - The payload schema is the object literal `hook_event_name:"Stop",
 #     stop_hook_active:<bool>, last_assistant_message, ...` after the session
@@ -194,15 +190,14 @@ ACTIVE_DIR = state.ACTIVE_DIR
 DONE_DIR = state.DONE_DIR
 
 
-# FR-51, the four terminal treatments. The terminal is the channel for a User who
+# The four terminal treatments. The terminal is the channel for a User who
 # is not looking at the session, so each event is told apart by what it does to a
 # window that is out of sight: a distinct bell count and a distinct title, plus a
 # desktop notification carrying the same label. Zero bells for a gate failure on
 # purpose - the agent is already retrying, so it is the one event that must not
 # ring.
 #
-# What Claude Code accepts, measured in the 2.1.295 binary and re-verified in the
-# 2.1.296 binary (the hook schema describes the field and the allowlist lives in
+# What Claude Code accepts (the hook schema describes the field and the allowlist lives in
 # the function that validates it): a string of at most 4096 characters made only
 # of BEL and OSC sequences, OSC numbers 0, 1, 2, 9, 99 and 777, each ended by BEL
 # or ESC \, and an OSC 9 body that does not start with a digit unless it is the
@@ -227,7 +222,7 @@ BEL = "\x07"
 
 def terminal_sequence(event: str | None) -> str | None:
     """The terminalSequence for one of the four events, or None for any other
-    name. None is the NFR-4 half: an event nobody defined costs the human the
+    name. None is the fail-open half: an event nobody defined costs the human the
     bell, not the block."""
     treatment = TERMINAL_EVENTS.get(event)
     if treatment is None:
@@ -291,9 +286,9 @@ def allow() -> int:
     # No output -> Claude Code stops normally.
     #
     # Unless a debt checker was skipped this stop. Then this release is
-    # uninformed, not clean, and saying nothing is the exact defect task-0077
-    # was filed for. CRASH_EXIT still ALLOWS the stop - measured, see its
-    # comment below - but the harness keeps the stderr line checker_failed
+    # uninformed, not clean, and saying nothing would hide a failed checker.
+    # CRASH_EXIT still ALLOWS the stop - see its comment below - but the harness
+    # keeps the stderr line checker_failed
     # wrote and raises `stop-hook-error` over it. Fail-open, out loud.
     #
     # In allow() and not in emit(): a stop that is genuinely being blocked
@@ -303,30 +298,24 @@ def allow() -> int:
     return CRASH_EXIT if state.CHECKS_SKIPPED else 0
 
 
-# The exit code for "this hook crashed". NOT 0 and NOT 2, and both halves were
-# measured on build 2.1.269 rather than read off the documentation, and re-measured
-# unchanged on 2.1.296 on 2026-10-13 with a Stop hook that exited 0, exited 1,
-# raised a traceback and exited 2 (docs/technical/claude-code-2.1.296-delta.md,
-# section 4). One variant could not be re-observed: the `stop-hook-error`
-# notification was shown once across a run of fifteen failing Stops, so a crash on a
-# stop that already carried stop_hook_active showed no notification of its own (the
-# turn still ended `end_turn`):
+# The exit code for "this hook crashed". NOT 0 and NOT 2
+# (docs/technical/claude-code-2.1.296-delta.md, section 4). A crash on a stop that
+# already carried stop_hook_active may show no notification of its own (the turn
+# still ends `end_turn`):
 #
-#   0 - the stop is allowed and the harness shows NOTHING. Measured with a Stop
-#       hook that raised, caught its own exception and returned 0, which is
-#       exactly the shape main() had: the run produced no notification, no
-#       stderr and no stream event. Nothing anywhere said the hook had failed.
+#   0 - the stop is allowed and the harness shows NOTHING. A Stop hook that
+#       raised, caught its own exception and returned 0 produces no
+#       notification, no stderr and no stream event. Nothing says the hook failed.
 #   2 - the stop is BLOCKED and stderr goes to the model. That is the opposite
 #       of failing open; a crashing hook would trap the session in a stop loop.
 #   1 - the stop is allowed AND the harness raises its own notification, keyed
 #       `stop-hook-error`, priority `immediate`: "Stop hook error occurred,
-#       ctrl+o to see". Measured twice, with a raised traceback and with a bare
-#       non-zero exit, and once more on a stop carrying stop_hook_active, which
-#       the minified source suggested might suppress it and did not. The turn
-#       ended normally in all three (`stop_reason: end_turn`).
+#       ctrl+o to see". It fires for a raised traceback, for a bare non-zero exit
+#       and on a stop carrying stop_hook_active. The turn ends normally
+#       (`stop_reason: end_turn`).
 #
-# So the channel this file's own comments wanted already exists in the harness,
-# and exiting 0 was the one thing that hid it. See main().
+# So exiting 1 is the channel that makes a crash visible, and exiting 0 hides
+# it. See main().
 CRASH_EXIT = 1
 
 
@@ -347,17 +336,16 @@ def stop_repeats(reason: str) -> int:
     ONE key and clear_debt_nags() unlinks it, so sharing it would have the two
     counters evicting each other and the debt bounds are not mine to weaken.
 
-    An unreadable file is overwritten by the next write, in its own try, which is
-    the bug debt_nags() had: while json.loads shared the outer handler a file
-    left corrupt by a killed process returned 1 for ever. The outer fail-open
+    An unreadable file is overwritten by the next write, in its own try: were
+    json.loads to share the outer handler, a file left corrupt by a killed
+    process would return 1 for ever. The outer fail-open
     returns 1 too, which keeps this hook reporting and loses only the backstop -
     the right way round, since silence is the failure this file exists to end.
 
     Both halves of that guard are needed and the second one is easy to forget:
-    the first version of this function had the inner try and not the isinstance
-    check, and a file holding `[1, 2, 3]` or `42` parsed fine, then raised
-    AttributeError on .get() into the outer handler - measured 1, 1, 1 against a
-    healthy 1, 2, 3. Valid JSON of the wrong shape is just an absent file."""
+    without the isinstance check a file holding `[1, 2, 3]` or `42` parses fine,
+    then raises AttributeError on .get() into the outer handler. Valid JSON of the
+    wrong shape is just an absent file."""
     try:
         state.STATE_DIR.mkdir(parents=True, exist_ok=True)
         p = state.STATE_DIR / STOP_REPEAT_FILE
@@ -440,7 +428,7 @@ def block(reason: str, human: str, event: str | None = None) -> int:
     parked BLOCKED, which is louder than the block it replaces: the next stop
     surfaces it through decide() step 2 with a different reason, naming the User.
     If it names no run - both documentation demands, and the start-the-next-task
-    branch task-0018 left unbounded on purpose - there is nothing to park, so it
+    branch, which is unbounded on purpose - there is nothing to park, so it
     escalates in the same breath, once, naming the card. Only after that does it
     go quiet, and only about that exact sentence.
 
@@ -501,7 +489,7 @@ def read_backlog() -> list[dict]:
     non-empty `blocked_on:` (waiting on a human or an outside party). Both mean
     skip, never finish.
 
-    LANES (FR-45). With `lanes{}` configured, a lane is offered only the tasks
+    LANES. With `lanes{}` configured, a lane is offered only the tasks
     bound to its repo, so two lanes sharing one backlog cannot both take the
     same task: a task whose `repo:` equals the lane's repo is offered, one with
     an empty `repo:` is offered to the lane named `default`, anything else
@@ -510,7 +498,7 @@ def read_backlog() -> list[dict]:
     comes back flagged `unknown_repo`, because dropping it here would be the
     silent fall-through; decide() raises it through unknown_repo_block(). An
     absent or unreadable `lanes{}` offers the whole backlog and flags nothing
-    (NFR-4), which is also the behaviour before this existed."""
+   , which is also the behaviour before this existed."""
     out: list[dict] = []
     if not BACKLOG_DIR.is_dir():
         return out
@@ -668,7 +656,7 @@ def any_busy_marker_fresh() -> bool:
 def doc_busy_marker_fresh(runs: list[dict]) -> bool:
     """True when a fresh busy marker belongs to a task that has NO live run - a
     handoff doc being scaffolded for a finished task, say. Only that kind still
-    silences the hook once several tasks may run at once (F6).
+    silences the hook once several tasks may run at once.
 
     A marker of a live run says "this run is being worked", which the step 2 loop
     already honours for that run alone, and the run holds a slot whatever its
@@ -816,13 +804,13 @@ def debt_nags(key: str) -> int:
 
     An unreadable file is treated as an absent one and OVERWRITTEN by the next
     write, in its own try. That is the difference between a bound and no bound:
-    while `json.loads` shared the outer handler, a file left corrupt by a
-    process killed mid-write returned 1 for ever and never got rewritten, so
-    the nag became unbounded again with no escalation - the exact failure this
-    counter exists to remove. Measured 1, 1, 1, 1 against a healthy 1, 2, 3, 4.
+    if `json.loads` shared the outer handler, a file left corrupt by a process
+    killed mid-write would return 1 for ever and never get rewritten, so the
+    nag would be unbounded with no escalation - the failure this counter exists
+    to remove.
 
     The outer fail-open returns 1 too, keeping the report and losing the bound,
-    which is the right way round because silence is what task-0072 fixed. Note
+    which is the right way round because silence is the worse failure. Note
     it is close to unreachable: decide() opens run.db through state.connect()
     long before it gets here, so a state dir that cannot be written has already
     failed the hook open in main(). The corrupt-file case above needs no such
@@ -869,10 +857,8 @@ def charge(conn, r: dict, ceiling: int) -> bool:
     reads that snapshot, not the database. Without the in-memory write the run
     still says `in_progress` to everything downstream on the very stop that
     parked it, so a caller that relies on the BLOCKED status to hold the working
-    tree is reading a value that is already false. Measured on the plan flow: the
-    hook answered "Start the next ready task" on the parking stop while the run
-    held its branch. Build never showed it because its callers key on the stage
-    name, which this does not touch."""
+    tree is reading a value that is already false: the hook would answer "Start
+    the next ready task" on the parking stop while the run holds its branch."""
     cont = r["continuations"] + 1
     if cont > ceiling:
         state.set_fields(conn, r["task"], stage_status=state.ST_BLOCKED,
@@ -922,13 +908,13 @@ def bounded_block(key: str, subject: str, reason: str,
 
 
 def unknown_repo_block(t: dict) -> int:
-    """Name a backlog task whose `repo:` is no key of `repos{}` (FR-45).
+    """Name a backlog task whose `repo:` is no key of `repos{}`.
 
     read_backlog() offers such a task to no lane, so without this it would sit
     in backlog/ for ever and nothing would say why. It has no run row to
     charge(), so it spends the run-less counter, bounded_block(), keyed by the
-    task: that is the FR-37 invariant (no blocking branch bypasses a counter)
-    kept for a demand with nothing to park. It lives in a helper so the block
+    task: that keeps the invariant (no blocking branch bypasses a counter)
+    for a demand with nothing to park. It lives in a helper so the block
     sites counted in decide() stay what test_conveyor_gaps pins."""
     keys = ", ".join(sorted(git_state.repo_entries())) or "none"
     fix = "fix the task's repo:, or add the repo to repos{} in pipeline.json"
@@ -976,9 +962,9 @@ def clear_debt_nags(live_keys=()) -> None:
     An empty `live_keys` therefore means "no handoff or memory debt", never
     "nothing is owed anywhere": the caller does not evaluate `main-handoff:`
     (site 6), whose source costs a `git log` on every stop, and reading its
-    absence as death unlinked that key on every stop it spoke on - measured, the
-    count sat at 1 through eight stops, so it could neither escalate nor go
-    quiet. See RECONCILED_PREFIXES before adding a namespace."""
+    absence as death would unlink that key on every stop it spoke on, so the
+    count would sit at 1 and could neither escalate nor go quiet. See
+    RECONCILED_PREFIXES before adding a namespace."""
     try:
         p = state.STATE_DIR / DEBT_NAG_FILE
         try:
@@ -1138,20 +1124,18 @@ def decide() -> int:
 
         # 1. Documentation owed by COMPLETED tasks, read BEFORE anything else.
         #
-        # Not inside the free-slot branch, which is where it used to live: that
-        # condition - "some task is waiting for the User" - is the normal state of
-        # a pipeline with a human in it, and it switched the only report of
-        # undocumented work off for as long as it held (task-0072). Whether a
+        # Not inside the free-slot branch: that condition - "some task is waiting
+        # for the User" - is the normal state of a pipeline with a human in it,
+        # and it would switch the only report of undocumented work off for as long
+        # as it held. Whether a
         # finished task is documented is true or false regardless of what is in
         # flight.
         #
-        # And not after the run loop below either, which is where it sat until
-        # the nag bound was added. Step 2 returns on every stop that has a run to
-        # drive, so a spent nag key was never revisited while any task was in
-        # flight: measured, a key spent to the ceiling survived three stops with
-        # an editing run in flight, and the same demand recurring afterwards was
-        # allowed without being uttered once. The count is bookkeeping, so it is
-        # reconciled on EVERY stop, before any branch can return.
+        # And not after the run loop below either: step 2 returns on every stop
+        # that has a run to drive, so a spent nag key would never be revisited
+        # while any task was in flight, and the same demand recurring afterwards
+        # would be allowed without being uttered once. The count is bookkeeping,
+        # so it is reconciled on EVERY stop, before any branch can return.
         debt = handoff_debt()
         mem_debt = memory_debt()
         clear_debt_nags({f"handoff:{d['task']}" for d in debt}
@@ -1159,7 +1143,7 @@ def decide() -> int:
 
         # 2. Continue an in-flight, actionable run.
         #
-        # ORDERING DECISION (task-0059), recorded because the eleven block sites
+        # ORDERING DECISION, recorded because the eleven block sites
         # below are read in this order and the order is the policy:
         #   1. documentation debt is only READ above, never returned on: it is
         #      raised from step 3 and step 5, after the runs have been driven;
@@ -1173,9 +1157,9 @@ def decide() -> int:
         # is in flight. Its mutations are file moves and run closures, and the
         # moving of a merged task into done/ is what creates handoff debt; doing
         # either underneath a run that an agent is editing is the wrong time.
-        # The incident that asked for reachability (a task file moved back to
-        # backlog/ while its run stayed in flight) was never a reconciler job
-        # anyway: step B leaves a backlog/ file alone as a deliberate unqueue.
+        # A task file moved back to backlog/ while its run stays in flight is not a
+        # reconciler job: step B leaves a backlog/ file alone as a deliberate
+        # unqueue.
         # The supported way to set a run aside is `approve.py --pause`.
         for r in runs:
             stage, status, aw = r["stage"], r["stage_status"], r["awaiting_human"]
@@ -1183,7 +1167,7 @@ def decide() -> int:
                 continue
             if state.is_paused(r):
                 continue
-            # THE RUN'S OWN FLOW, not the build flow (FR-39). This was
+            # THE RUN'S OWN FLOW, not the build flow. This was
             # state.EDITING_STAGES, a module constant naming three build stages,
             # so every branch below was blind to the `plan` pipeline: a plan run
             # mid-flight matched no branch, nothing drove it, and step 3 read a
@@ -1197,12 +1181,12 @@ def decide() -> int:
             # still hold the working tree in the free-slot test below.
             checkpoints = state.checkpoint_stages(pipeline, which)
             if status == state.ST_BLOCKED:
-                # A BLOCKED RUN IS SURFACED HERE, EXACTLY ONCE (task-0067).
-                # It is not autonomously advanceable, so this hook used to skip
-                # it silently; the supervisor answers HEALTHY ("already parked
-                # blocked") and takes no action, so it is silent too. Neither was
-                # wrong on its own, and between them a task nobody was driving
-                # produced no signal at all for ninety minutes.
+                # A BLOCKED RUN IS SURFACED HERE, EXACTLY ONCE.
+                # It is not autonomously advanceable, so skipping it silently here
+                # would leave it unreported: the supervisor answers HEALTHY
+                # ("already parked blocked") and takes no action, so it is silent
+                # too, and between them a task nobody is driving would produce no
+                # signal at all.
                 #
                 # This hook owns the surfacing because its output is the only one
                 # of the two that lands in the live session the User reads - the
@@ -1220,9 +1204,8 @@ def decide() -> int:
                 # checkpoint as a surfacing that already happened: charge() parks
                 # the `ready` branch below while `awaiting_human` is necessarily
                 # 'commit' or 'push' (that branch cannot fire otherwise), so the
-                # run went BLOCKED with `aw` non-empty and was never raised here.
-                # Measured: two stops, both silent, no writes on the second - and
-                # since `ready` now counts as occupied, the queue was held too.
+                # run would go BLOCKED with `aw` non-empty and never be raised here.
+                # `ready` counts as occupied, so the queue is held too.
                 # An editing run still arrives with `aw` empty, so nothing about
                 # that path changes.
                 if aw != AWAITING_BLOCKED:
@@ -1243,7 +1226,7 @@ def decide() -> int:
             # Approved checkpoint action still pending (commit/push the agent must do).
             # Charged like the editing branch and for the same reason: it repeats
             # on every stop until the git action happens, so without a counter it
-            # is unbounded. It was, until task-0018.
+            # is unbounded.
             if stage == "ready" and ((aw == "commit" and r["commit_approved"])
                                      or (aw == "push" and r["push_approved"])):
                 if busy_marker_fresh(r["task"]):
@@ -1265,13 +1248,12 @@ def decide() -> int:
             # A CHECKPOINT STAGE IS NEVER DRIVEN, even if a flow lists it in its
             # editing_stages. This branch's sentence is "finish the stage work",
             # and the work of a checkpoint stage is a human's approval, so the
-            # demand is addressed to nobody - and since task-0019 a byte-stable
+            # demand is addressed to nobody - and a byte-stable
             # sentence parks the run on the third armed repeat, which at a
             # checkpoint costs an approval that was already given. The free-slot
             # test below has the other half: a stage that stops being nagged must
             # still hold the tree, or the queue takes it from under the human.
-            # Those two halves are the pair that produced task-0018's Critical,
-            # so they move together or not at all.
+            # Those two halves move together or not at all.
             if stage in editing and stage not in checkpoints:
                 # A human owns the run - same guard the branch below carries, and
                 # a guard rather than a fix: no writer of `awaiting_human`
@@ -1307,7 +1289,7 @@ def decide() -> int:
                     f"{r['task']} is at stage '{stage}' and the agent is still working on it. "
                     f"Nothing is owed by you.")
             # A LIVE RUN ON A STAGE ITS OWN FLOW DEFINES AND editing_stages DOES
-            # NOT NAME (FR-39). Before this branch such a run matched nothing in
+            # NOT NAME. Before this branch such a run matched nothing in
             # the loop and the hook said not one word about it. That was
             # invisible while the set was a build-only constant, because every
             # build stage is covered by a branch above; the moment the set comes
@@ -1352,20 +1334,18 @@ def decide() -> int:
         # Nothing above was driveable. If ANY task has a fresh busy marker, a
         # dispatched agent is working right now and every branch below would be
         # talking over it: demanding a handoff doc from the agent writing it
-        # (observed on tasks 0004, 0005, 0007, 0008 and three times on 0009 -
-        # a closed loop, since the instruction was to do what was already being
+        # (a closed loop, since the instruction is to do what is already being
         # done), offering a new task on top of its tree, or reconciling drift
         # underneath it.
         #
-        # This is NOT the mistake task-0072 fixed, and the difference is the
-        # only reason it is safe. `occupied` silenced the debt on a condition
-        # with no clock in it - a task parked on the User stays parked - so the
-        # silence was permanent. A marker expires (state.BUSY_TIMEOUT), so the
+        # This is safe because it has a clock. Silencing the debt on a condition
+        # with no clock in it - a task parked on the User stays parked - would be
+        # permanent. A marker expires (state.BUSY_TIMEOUT), so the
         # debt is deferred by at most one marker's life and is then raised again
         # by the branches below.
         #
         # With several slots (parallel_slots() above 1) only a marker that belongs
-        # to no live run still silences everything (F6): that is a doc scaffold,
+        # to no live run still silences everything: that is a doc scaffold,
         # which the paragraph above is about. A live run's marker is that run's
         # alone - the loop above skipped the run - and the run already counts as a
         # slot, so letting it silence the whole queue would put the serial rule
@@ -1384,32 +1364,28 @@ def decide() -> int:
         #     very branch. A task parked on a human is unfinished work, not a
         #     free slot, so go quiet and wait instead;
         #   - a run on a CHECKPOINT STAGE, approved or not. Missing until
-        #     task-0018: with every checkpoint auto-approved, `awaiting_human` is
-        #     empty and a checkpoint stage is not an editing stage, so a task
-        #     holding a dirty tree and a checked-out branch read as a free slot
-        #     and the next backlog task was started on top of it;
+        #     with every checkpoint auto-approved, `awaiting_human` is empty and a
+        #     checkpoint stage is not an editing stage, so a task holding a dirty
+        #     tree and a checked-out branch would read as a free slot and the
+        #     next backlog task would start on top of it;
         #   - a run stranded on a stage its flow does not define (see stranded()).
         #
-        # THE CHECKPOINT CLAUSE IS RESOLVED FROM CONFIG, not from a stage name,
-        # and that is the root fix rather than a tidy-up. This read
-        # `r["stage"] == "ready"`, which is true of the build flow because the
-        # build flow happens to spell its checkpoint that way. Every other flow
-        # fell through it: the plan flow's `approval` matched nothing here and
-        # nothing in the run loop, so the conveyor drove the User's own approval
-        # stage and read its tree as free at the same time. Special-casing
-        # `approval` would have been a second literal of the same shape, and the
-        # next flow a third. state.checkpoint_stages() asks the definition
-        # instead, so a stage is a checkpoint because its config says so.
+        # THE CHECKPOINT CLAUSE IS RESOLVED FROM CONFIG, not from a stage name:
+        # `r["stage"] == "ready"` holds only for the build flow, which happens to
+        # spell its checkpoint that way, and the plan flow's `approval` would
+        # match nothing, so the conveyor would drive the User's own approval
+        # stage and read its tree as free at the same time.
+        # state.checkpoint_stages() asks the definition instead, so a stage is a
+        # checkpoint because its config says so.
         #
         # It pairs with the exclusion in the drive branch above and must move
         # with it: what is not nagged must still occupy, or the queue takes the
-        # tree from under the human the nag was withheld for. That pair is
-        # task-0018's Critical restated, which is why both directions are tested
-        # for both flows.
+        # tree from under the human the nag was withheld for. Both directions are
+        # tested for both flows.
         #
         # This hook only stops the conveyor driving `approval`. What stops a
         # hand-run `advance.py --task X` walking it to `breakdown` is the plan
-        # checkpoint itself (task-0089): run.db plan_approved, parked on by
+        # checkpoint itself: run.db plan_approved, parked on by
         # advance.py, recorded by approve.py --gate plan. An absent `exit_gate`
         # returns configured=True AND passed=True from gate.py, so that
         # checkpoint is the only thing that holds the stage.
@@ -1430,7 +1406,7 @@ def decide() -> int:
         # reads `in_progress` on the only stop it exists for and the queue hands
         # the tree away. Verified by deleting each half in turn.
         #
-        # A PAUSED run holds nothing (task-0059): `approve.py --pause` refuses
+        # A PAUSED run holds nothing: `approve.py --pause` refuses
         # while uncommitted work exists, so its tree is clean and its commits sit
         # on its own branch. It is therefore left out of this test whole, whatever
         # stage it was set aside at. This is the paused half of the pair whose
@@ -1438,7 +1414,7 @@ def decide() -> int:
         # PARALLEL (slots above 1): a run that lives in its own worktree holds a
         # slot, not the checkout, so it is left out of the tree test above and
         # counted against `max_parallel` instead - a parked, blocked or busy one
-        # no longer stops the queue (F5, F11). What still holds `src/` is exclusive
+        # does not stop the queue. What still holds `src/` is exclusive
         # and stops it: a legacy run, an umbrella (no worktree, 2.12) and a plan
         # flow run. SERIAL (slots 1: flag off or max_parallel 1): the test above,
         # for every run, exactly as before.
@@ -1553,11 +1529,11 @@ def decide() -> int:
                 if swarm_epic:
                     reason, human = swarm_demand(t["id"], swarm_epic)
                 else:
-                    # Worktrees on: registration creates the branch AND the tree
-                    # (F10), so the old "create its branch" step would cut a second
-                    # branch in `src/` - the trunk checkout nobody edits. An umbrella
-                    # is the exception: it gets no tree and runs in `src/` on its own
-                    # branch, so it keeps the old instruction.
+                    # Worktrees on: registration creates the branch AND the tree,
+                    # so a "create its branch" step would cut a second branch in
+                    # `src/` - the trunk checkout nobody edits. An umbrella is the
+                    # exception: it gets no tree and runs in `src/` on its own
+                    # branch, so it keeps that instruction.
                     how = ("advance.py creates its branch and its worktree, so do not run "
                            "git checkout -b yourself. Run: python "
                            if worktree.enabled() and not t.get("umbrella") else
@@ -1712,23 +1688,16 @@ def main() -> int:
     try:
         return decide()
     except Exception:
-        # FAIL OPEN, AND SAY SO. Failing open is not in question - a crash here
-        # must never trap the user in a stop loop, and it still does not: exit 1
-        # allows the stop exactly as exit 0 did. What changed is that the crash
-        # is no longer indistinguishable from a decision to release.
-        #
-        # Until this task the handler returned allow(), so a crashed hook and a
-        # hook that had examined every run and found nothing to do produced the
-        # identical result: exit 0, no output, session ends. The whole conveyor
-        # would stop advancing and the only evidence would be that it had gone
-        # quiet - the failure mode this file exists to prevent, in the file
-        # itself.
+        # FAIL OPEN, AND SAY SO. A crash here must never trap the user in a stop
+        # loop: exit 1 allows the stop exactly as exit 0 does. It is still told
+        # apart from a decision to release, because a crashed hook and a hook
+        # that found nothing to do would otherwise look identical (exit 0, no
+        # output, session ends) and the conveyor would go quiet with no evidence.
         #
         # The traceback goes to stderr because that is what the harness shows.
-        # It is not printed for its own sake: on a non-zero exit Claude Code
-        # keeps the stderr and raises the `stop-hook-error` notification that
-        # points at it (ctrl+o). On exit 0 it keeps nothing, which is why moving
-        # off 0 is the fix and printing alone would not have been.
+        # On a non-zero exit Claude Code keeps the stderr and raises the
+        # `stop-hook-error` notification that points at it (ctrl+o). On exit 0
+        # it keeps nothing, so printing alone would not surface the crash.
         traceback.print_exc(file=sys.stderr)
         return CRASH_EXIT
 

@@ -23,8 +23,8 @@ checks are identical either way.
 Exit 0 when satisfied, 1 with a reason on stdout otherwise.
 
 CLI:
-    python artifact_gate.py --task task-0007 --kind plan
-    python artifact_gate.py --task task-0007 --glob "docs/design/*.md" --label design
+    python artifact_gate.py --task task-NNNN --kind plan
+    python artifact_gate.py --task task-NNNN --glob "docs/design/*.md" --label design
 """
 
 from __future__ import annotations

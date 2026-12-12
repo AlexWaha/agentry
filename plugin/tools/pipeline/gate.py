@@ -6,7 +6,7 @@ expected value. This is the ONLY thing allowed to declare a stage's gate passed 
 the model asserting "tests are green" does not advance the pipeline; this does.
 
 CLI:
-    python gate.py --task task-0007            # run current stage's gate
+    python gate.py --task task-NNNN            # run current stage's gate
     python gate.py --stage test                # run a named stage's gate
 """
 
@@ -143,11 +143,11 @@ def run_gate(pipeline: dict, stage_name: str, task: str | None = None,
     if task and not TASK_ID_RE.fullmatch(task):
         return {"stage": stage_name, "has_gate": True, "configured": False,
                 "cmd": str(gate["cmd"]), "exit": None, "passed": False,
-                "output": f"refusing task id {task!r}: it must look like task-0123"}
+                "output": f"refusing task id {task!r}: it must look like task-NNNN"}
     cmd = str(gate["cmd"]).replace("{task}", task or "")
     # `{root}` is the project root (the live workspace: the gate scripts that read
-    # pipeline state must see its plans, not a worktree's copy - epic-0004). `{plugin}`
-    # is the plugin root, where the gate scripts themselves live (task-0038).
+    # pipeline state must see its plans, not a worktree's copy). `{plugin}`
+    # is the plugin root, where the gate scripts themselves live.
     for name, path in (("root", state.ROOT), ("plugin", state.paths.PLUGIN_ROOT)):
         if "{" + name + "}" not in cmd:
             continue

@@ -9,22 +9,19 @@ nothing about the change.
 
 This reads the task's own `repo:` frontmatter - the same field `git_state.py`
 scopes merge detection by - and looks it up in the `repos{}` object of
-pipeline.json (contract C-3, FR-42): each entry carries a path, a stack
+pipeline.json: each entry carries a path, a stack
 identifier and a command list per stage. Nothing about any one project lives in
 this file, so a second repo entry with another stack changes which commands run
-without a code edit (FR-44).
+without a code edit.
 
 An empty or absent command list is not a failure. It is the honest answer for a
 repository of YAML and markdown, and it prints an explicit pass naming the repo
-and the stage (FR-43). With repos{} present, a task whose `repo:` is empty or names no
+and the stage. With repos{} present, a task whose `repo:` is empty or names no
 entry FAILS the gate; with repos{} absent the gate is a diagnostic pass ("NOT
 CONFIGURED"), worded so a green line is never mistaken for a gate that ran.
 
-Ported from the `fin.local` tree (FR-6); its `STACKS` / `STACK_CWD` tables named
-one project's containers and package scripts and are gone.
-
 CLI:
-    python stack_gate.py --task task-0004 --stage test [--repo KEY]
+    python stack_gate.py --task task-NNNN --stage test [--repo KEY]
 """
 
 from __future__ import annotations
@@ -83,7 +80,7 @@ def main() -> int:
         # exempt, which is how a green line gets trusted. With repos{} present an
         # empty or unknown `repo:` is a FAILURE: a task that names no configured
         # repo would otherwise skip every gate by leaving the field blank or
-        # misspelling it. Only a configured empty stage (FR-43) and an absent
+        # misspelling it. Only a configured empty stage and an absent
         # repos{} pass.
         if not entries:
             print(

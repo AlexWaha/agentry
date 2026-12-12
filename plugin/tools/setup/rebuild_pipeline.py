@@ -128,8 +128,7 @@ def already_full(pj: Path) -> bool:
     except ValueError:
         return False
     has_gates = isinstance(data.get("gates"), dict)
-    # The v2 schema marker is the two-flow `pipelines` block. It used to be the
-    # browser-diff stage between review and ready, which no longer exists.
+    # The v2 schema marker is the two-flow `pipelines` block.
     has_pipelines = isinstance(data.get("pipelines"), dict)
     return has_gates and has_pipelines
 

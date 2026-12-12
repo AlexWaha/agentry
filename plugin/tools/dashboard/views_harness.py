@@ -1,4 +1,4 @@
-"""Harness inventory and handoff read model (spec-0002 FR-34 to FR-37, FR-123).
+"""Harness inventory and handoff read model.
 
 Agents, rules, skills and hooks are read from the project's `.claude/`, the plugin's own
 skills and hooks.json, and the roster tables of `.claude/CLAUDE.md`; handoff documents come

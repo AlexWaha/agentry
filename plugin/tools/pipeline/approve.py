@@ -19,13 +19,13 @@ skips and out-of-order commits, not a model that deliberately self-approves. The
 hard stop is the Stop hook surfacing the diff and parking the task.
 
 CLI:
-    python approve.py --task task-0007 --gate commit
-    python approve.py --task task-0007 --gate push
-    python approve.py --task task-0007 --gate plan
-    python approve.py --task task-0007 --reject --reason "diff touches an unrelated file"
-    python approve.py --task task-0007 --pause "User force majeure: task-0058 first"
-    python approve.py --task task-0007 --resume
-    python approve.py --task task-0007 --abandon --reason "User dropped the work"
+    python approve.py --task task-NNNN --gate commit
+    python approve.py --task task-NNNN --gate push
+    python approve.py --task task-NNNN --gate plan
+    python approve.py --task task-NNNN --reject --reason "diff touches an unrelated file"
+    python approve.py --task task-NNNN --pause "User force majeure: task-NNNN first"
+    python approve.py --task task-NNNN --resume
+    python approve.py --task task-NNNN --abandon --reason "User dropped the work"
     python approve.py --trunk-push [--remote NAME]
 """
 
@@ -139,7 +139,7 @@ def assess_pause(task: str) -> tuple[str, str]:
     PAUSE_CLEAN when it carries none - the two cases a later reader must be able
     to tell apart ("nothing to commit" versus "forgot to commit").
 
-    A task that lives in a worktree is read THERE (F8). Its tree being MISSING or
+    A task that lives in a worktree is read THERE. Its tree being MISSING or
     INVALID is a refusal, never a fall back to `src/`: the clean `src/` checkout
     would answer "nothing to commit" for work it cannot see."""
     kind = PAUSE_CLEAN
@@ -216,7 +216,7 @@ def resume_run(conn, run: dict) -> tuple[str, str]:
     in_tree = slots > 1 and bool(run.get("worktree"))
     if slots > 1 and (in_tree or umbrella):
         # A run in its own worktree takes a SLOT back, whatever its stage, and the
-        # slots are the limit (F7); it never competes for the `src/` checkout. An
+        # slots are the limit; it never competes for the `src/` checkout. An
         # umbrella has no tree and holds `src/` itself, so it is exclusive in both
         # directions (plan 2.12): it does not resume beside a tree run, and a tree
         # run does not resume beside it. Doubt about the live set is "not now".
@@ -324,7 +324,7 @@ def reject_target(pipeline: dict, run: dict) -> tuple[str, bool]:
     """(stage a rejected run goes back to, whether its plan approval is cleared).
 
     Every flow sends a rejection to its first stage and clears the plan approval,
-    with one exception that exists for the build flow's plan step (task-0045): a
+    with one exception that exists for the build flow's plan step: a
     build run that is already PAST its plan checkpoint was rejected on its code,
     at the commit checkpoint, not on its plan. It goes to the stage after the
     checkpoint (`implement`) and keeps the approval, so the User is not asked to

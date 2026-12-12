@@ -8,7 +8,7 @@ alike, so the hook has to work out who is calling. It does that here:
 
   1. No agent identity in the payload: the main thread. The orchestrator is bound
      by pretool_gate, not by a profile.
-  2. An identity (`agent_type`, measured on 2.1.299: `senior-backend-dev` for a
+  2. An identity (`agent_type`: `senior-backend-dev` for a
      project agent, `general-purpose` / `Explore` for built-ins, `plugin:name` for
      a plugin agent): read `<project>/.claude/agents/<agent_type>.md` and take the
      `profile:` key (dev, docs or readonly) and the `allow_scripts:` list from its
@@ -16,7 +16,7 @@ alike, so the hook has to work out who is calling. It does that here:
   3. Anything that does not resolve - no definition, an unreadable or malformed
      one, an invalid profile, a name that is not a plain file stem - is READONLY.
      A plugin may only tighten what a project allows, so an unknown caller fails
-     closed (decision D3 of task-0038): built-ins and foreign agents lose write
+     closed: built-ins and foreign agents lose write
      access.
 
 The definition is read from the PROJECT root, never from the plugin and never from

@@ -34,9 +34,9 @@ would block registration and freeze edits tree-wide.
 
 CLI:
     python handoff.py --check                    JSON debt report, exit 1 on debt
-    python handoff.py --for task-0016 [--force]  scaffold a pre-filled doc
+    python handoff.py --for task-NNNN [--force]  scaffold a pre-filled doc
     python handoff.py --inject                   SubagentStart chain injection
-    python handoff.py --waive task-0016 --reason "..."   orchestrator-only
+    python handoff.py --waive task-NNNN --reason "..."   orchestrator-only
 """
 
 from __future__ import annotations
@@ -128,7 +128,7 @@ def cap(key: str) -> int | None:
 
     None means "do not enforce", and every unusable value maps to it: absent,
     null, a string, a float, a bool (True is an int to Python and 1 byte is not
-    a cap anyone meant), zero and negatives. This is the NFR-4 fail-open
+    a cap anyone meant), zero and negatives. This is the fail-open
     direction and it is the whole reason this helper exists instead of an inline
     int(): the existing thin-checks read their config with a bare int(), which
     raises on 'abc', and an exception escaping validate_handoff would be caught
@@ -146,12 +146,10 @@ def cap(key: str) -> int | None:
 def cap_exempt(task: str) -> bool:
     """True when this task's doc predates the cap and is grandfathered.
 
-    An explicit id list, not a numeric baseline, and the difference is measured
-    rather than stylistic: on 2026-09-15 the 18 over-cap documents ran from
-    task-0004 to task-0081 while the next document to be written was task-0016,
-    so no numeric threshold separates "already written" from "written from now
-    on". handoff.baseline cannot express this decision; a list can, and it
-    shrinks to nothing as those tasks age out."""
+    An explicit id list, not a numeric baseline: the over-cap documents are not
+    contiguous in task id order, so no numeric threshold separates "already
+    written" from "written from now on". handoff.baseline cannot express this
+    decision; a list can, and it shrinks to nothing as those tasks age out."""
     try:
         raw = cfg().get("max_bytes_exempt")
         if raw is None:
@@ -244,7 +242,7 @@ def validate_handoff(path: Path, task: str) -> list[str]:
     if len("".join(body.split())) < min_total:
         problems.append(f"document body is too thin (need {min_total} non-space chars)")
 
-    # The FR-32 cap. Raw file bytes, not the whitespace-stripped characters the
+    # The per-document cap. Raw file bytes, not the whitespace-stripped characters the
     # two checks above count - a handoff doc is paid for on the wire, so the
     # number that matters is the one on disk.
     max_bytes = cap("max_total_bytes")
@@ -365,9 +363,9 @@ def drop_scaffold_markers(still_owed: set) -> None:
 
 def clean_slate() -> bool:
     """True on a checkout that has never run a task here: no handoff doc on disk
-    AND nothing in tasks/done/. Both folders are gitignored (task-0063, User
-    decision 2026-10-06: the docs describe one project's internals and the repo
-    is public), so a fresh clone carries the full tagged history of main and none
+    AND nothing in tasks/done/. Both folders are gitignored (the docs
+    describe one project's internals and the repo is public), so a fresh clone
+    carries the full tagged history of main and none
     of the documents. Either condition alone is NOT a clean slate: docs with an
     empty done/ is a half-wiped tree, and done/ files with no docs is genuine
     debt. Fail-closed: False on any error, so an unreadable tree still reports."""
@@ -430,9 +428,9 @@ def chain_docs(directory: Path | None = None) -> list[Path]:
 
     Ordered by the `date:` frontmatter field, NOT by task id and NOT by
     modification time. Not by id because the ids are not chronological here:
-    task-0081's doc was written before task-0016's. Not by mtime because mtime
+    a later task's doc can be written before an earlier one's. Not by mtime because mtime
     records when a file was last TOUCHED - a `--for --force` rescaffold, a path
-    sweep (this project ran one in task-0009), a restore or a file sync all
+    sweep, a restore or a file sync all
     rewrite it, and any of them would silently promote a stale or grandfathered
     11985-byte document into the full-size slot. The date is written by the
     author and survives all four. mtime then name are tie-breaks, so the order
@@ -465,24 +463,21 @@ MIN_BODY_BYTES = 512
 
 
 def render_injection(directory: Path | None = None) -> str:
-    """The FR-33 block: the newest doc in full, every older one as one line.
+    """The injected block: the newest doc in full, every older one as one line.
 
-    The whole chain used to travel on every dispatch and it grows by one
-    document per completed task, so the budget FR-32 buys back would be spent
-    again within a phase. An index line still names the path, so an agent that
+    The whole chain would grow by one document per completed task, so only the
+    newest travels in full. An index line still names the path, so an agent that
     needs an older document reads it deliberately.
 
     Capped by handoff.inject_budget_bytes, the same way memory.inject_budget_bytes
     caps the memory block, and failing open the same way (no usable value = no
-    cap). FR-32 alone does not bound this block: grandfathered documents are
+    cap). The per-document cap alone does not bound this block: grandfathered documents are
     exempt from the per-document cap but not from being injected, and the index
     grows by about 100 bytes per completed task forever.
 
     Over budget, the OLDEST index lines go first and the newest document is
-    truncated only after the index is down to nothing. The reverse order was
-    built first and measured: at 7168 it cut 1785 bytes out of task-0015 while
-    preserving 2526 bytes of pointers to documents nobody had opened. Both
-    losses are recoverable, but they are not equally likely to be needed - this
+    truncated only after the index is down to nothing. Both losses are
+    recoverable, but they are not equally likely to be needed - this
     block's contract is the newest document in full, its own header says so, and
     an agent that wants an old one can list the directory with no index line to
     help it."""
@@ -648,9 +643,8 @@ def scaffold(task: str, force: bool = False) -> tuple[bool, str]:
     path.write_text(text, encoding="utf-8")
     # Scaffolding IS the dispatch signal: the orchestrator runs --for immediately
     # before dispatching the agent that fills the doc. Without the marker the
-    # Stop hook demands the doc on every stop while that agent is writing it -
-    # measured on tasks 0004, 0005, 0007, 0008 and three times on 0009, and the
-    # instruction it repeats is to do the thing already being done. Fail-open:
+    # Stop hook demands the doc on every stop while that agent is writing it,
+    # repeating an instruction already being carried out. Fail-open:
     # an unwritable marker costs nagging, never the scaffold.
     try:
         busy.acquire(task, "handoff")
@@ -697,8 +691,7 @@ def main() -> int:
     if args.inject:
         # Its own try/except and its own exit 0: a dispatch must start even if
         # the chain is unreadable. The envelope is mandatory - plain stdout is
-        # DISCARDED on SubagentStart, which is how the memory hook delivered
-        # nothing at all for weeks at exit 0 (task-0081).
+        # DISCARDED on SubagentStart.
         try:
             block = render_injection()
             if block:

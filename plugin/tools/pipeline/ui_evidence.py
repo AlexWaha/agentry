@@ -5,7 +5,7 @@ Unit tests prove logic in isolation. They say nothing about whether the page
 renders, whether the route resolves, or whether the browser gets the shape the
 server actually sends. A contract mismatch between a field the server returns
 and the field the client reads passes every test on both sides and breaks the
-feature on every single click. That happened, with two green suites.
+feature on every single click.
 
 So a change that touches the UI, or an endpoint the UI consumes, has to be
 opened in a real browser, and the gate checks the evidence rather than the

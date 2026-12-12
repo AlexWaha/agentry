@@ -52,7 +52,7 @@ pretool_gate.py). The dev profile is fail-open: any internal error allows the to
 (exit 0) - a bug here must never brick the agent that builds the harness. readonly and
 docs fail CLOSED for Bash and the file tools: the allowlist (check_program) runs before
 every lexical check, an error inside it denies, and an error anywhere else in the handler
-denies too (SEC-A H2 of task-0120), because a gate that fails open is bypassed by whatever
+denies too, because a gate that fails open is bypassed by whatever
 input crashes it.
 """
 
@@ -80,7 +80,7 @@ import zones
 # a global option between `git` and the subcommand (`git -C dir push`,
 # `git -c k=v commit`) defeated the regex form and handed subagents the same
 # bypass the main-thread gate had. `merge-base` is a distinct subcommand token,
-# so listing `merge` no longer needs a negative lookahead.
+# so listing `merge` needs no negative lookahead.
 MUTATING_GIT_SUBS = frozenset({
     "commit", "push", "add", "reset", "clean", "restore", "rebase", "merge",
 })
@@ -88,7 +88,7 @@ MUTATING_GIT_STASH_ARGS = ("pop", "apply", "drop")
 
 # Second layer, the same shape git_invokes() already carries: a plain regex net
 # for git text argv walking cannot see from the outside (`bash -c "git add -A"`,
-# or whatever glued form the next reviewer finds). The subcommand must be
+# or whatever glued form turns up). The subcommand must be
 # preceded by whitespace and not continue into another word, so `git merge-base`,
 # `git log --merges` and `--author=add` do not false-positive.
 #
@@ -123,9 +123,7 @@ MUTATING_SUBCOMMANDS = {
 # Non-git Bash fragments that mutate the working tree. FALLBACK ONLY: this runs
 # on text that cannot be tokenised (see bash_mutates). Run over the whole
 # command string it matched its literal inside a quoted argument, so a memory
-# row whose prose said "never run rm -rf on the tree" was denied as an rm -
-# task-0078's second denial, which the main-thread gate fixed and this one did
-# not.
+# row whose prose said "never run rm -rf on the tree" was denied as an rm.
 MUTATING_BASH = [
     r"\brm\s",
     r"\bmv\s",
@@ -144,24 +142,24 @@ MUTATING_BASH = [
     r"\bapt(-get)?\s+(install|remove)\b",
 ]
 
-# task-0078: these three checks used to match their literal anywhere in the raw
-# command text, so naming the tool was denied as running it - a dev agent's
-# read-only `git show <sha> -- <path>/approve.py` was refused as self-approval.
-# They now ask pretool_gate whether the script is actually INVOKED (argv0, or
-# the script argument of an interpreter), which is the same tokenisation every
-# other gate here uses and is fail-closed on text it cannot tokenise.
+# These three checks ask pretool_gate whether the script is actually INVOKED
+# (argv0, or the script argument of an interpreter), not whether its name
+# appears in the command text: a dev agent's read-only
+# `git show <sha> -- <path>/approve.py` is not self-approval. It is the same
+# tokenisation every other gate here uses and is fail-closed on text it cannot
+# tokenise.
 # handoff.py --waive records a User waiver - orchestrator-only, same trust
 # boundary as approve.py. --for / --check stay allowed for every profile.
 HANDOFF_SCRIPT_RE = re.compile(r"(?:^|[\\/])handoff\.py[. )]*$", re.IGNORECASE)
 
 runs_approve_script = pretool_gate.runs_approve_script
-# One git option-abbreviation rule for both gates (task-0125).
+# One git option-abbreviation rule for both gates.
 is_long_option_prefix = pretool_gate.is_long_option_prefix
 
 
-# task-0097: approvals.py and mode.py write .agentry/state/approvals and
-# .agentry/state/mode, the files task-0075 already keeps the docs profile from
-# writing. The approvals level decides which checkpoints clear without the User,
+# approvals.py and mode.py write .agentry/state/approvals and
+# .agentry/state/mode, the files the docs profile may not write. The approvals
+# level decides which checkpoints clear without the User,
 # so setting it from Bash is the same boundary crossed by another door. Only the
 # SETTING form is denied: both scripts read when given no argument or `--show` /
 # `show` (their own first-argument test), and every profile may. `--help` / `-h`
@@ -173,7 +171,7 @@ is_long_option_prefix = pretool_gate.is_long_option_prefix
 #
 # zones.py joins for `--prove` / `--release`: the frozen zone map decides which paths a
 # dev agent may write, so a subagent that could freeze or release it could lift its own
-# fence (SEC-A of task-0120). `--show` reads and stays allowed.
+# fence. `--show` reads and stays allowed.
 #
 # repo_scan.py joins the list for its `--write`, which edits the protected
 # .agentry/pipeline.json: it writes repos{} (and lanes{}), and the `stages` command
@@ -345,7 +343,7 @@ def runs_waive(command: str, _depth: int = 0) -> bool:
                for body in pretool_gate.nested_command_bodies(command))
 
 
-# --- Worktree layout (epic-0004) ------------------------------------------------------
+# --- Worktree layout ------------------------------------------------------
 # With worktrees.enabled, advance.py creates a task's tree and the merge cleanup removes it.
 # A dev agent that could add, move, remove or re-link one by hand could point its task at
 # another tree or pull the tree out from under a running gate. worktree.py --list and
@@ -476,7 +474,7 @@ def dev_ref_write(command: str, _depth: int = 0) -> str:
 # Redirect detection is shared with the main-thread gate - single source of truth.
 redirect_write_target = pretool_gate.redirect_write_target
 
-# One definition of the path questions both gates ask (task-0096): pretool_gate owns
+# One definition of the path questions both gates ask: pretool_gate owns
 # them, this module re-exports them so a docs agent and the review freeze can never
 # answer the same path differently.
 README_RE = pretool_gate.README_RE
@@ -489,7 +487,7 @@ is_root_claude_md = pretool_gate.is_root_claude_md
 # lives there. .agentry/pipeline.json is protected for the same reason: it holds the
 # gate configuration, so a subagent that could edit it could switch the gates off.
 # Windows resolves `state.` and `state ` (and `state./x`, `pipeline.json.`) to the
-# same entry (measured), so the segment tolerates trailing dots and spaces.
+# same entry, so the segment tolerates trailing dots and spaces.
 PROTECTED_STATE_RE = re.compile(r"(^|/)\.agentry/(state[. ]*(/|$)|pipeline\.json[. ]*$)")
 PROTECTED_STATE_MSG = ("{who}: '{path}' is under .agentry/state/, is .agentry/pipeline.json, is "
                        "the live harness (the plugin root with its tools and skills, and the project "
@@ -501,7 +499,7 @@ PROTECTED_STATE_MSG = ("{who}: '{path}' is under .agentry/state/, is .agentry/pi
                        "the orchestrator.")
 # Any repository's .git directory (or the gitfile named .git): a hook written there runs
 # as the orchestrator at its next commit or push, and `config` can name a program for
-# every later git call (SEC-A M3 of task-0120). Windows ignores trailing dots and spaces
+# every later git call. Windows ignores trailing dots and spaces
 # on a name, so `.git.` and `.git ` are the same entry. `.gitignore`, `.github` and
 # `.githooks` are different names and stay ordinary files.
 GIT_DIR_RE = re.compile(r"(^|/)\.git[. ]*(/|$)")
@@ -632,11 +630,11 @@ def is_protected(path: str, cwd: str = "") -> bool:
 
 
 def is_docs_path(path: str) -> bool:
-    """.agentry/ was ADDED alongside .claude/, not substituted for it: FR-13
-    moved the work product (tasks, handoffs, specs, plans, epics) to .agentry/,
+    """.agentry/ was ADDED alongside .claude/, not substituted for it: the work product
+    moved (tasks, handoffs, specs, plans, epics) to .agentry/,
     which is exactly what the docs profile writes - but rules/, skills/ and
     agents/ stayed under .claude/, so a docs agent still needs both. The root
-    CLAUDE.md was added the same way (task-0075), and .agentry/ is allowed except
+    CLAUDE.md was added the same way, and .agentry/ is allowed except
     for .agentry/state/, which holds the approvals, mode and run flags."""
     if is_protected_state(path):
         return False
@@ -664,7 +662,7 @@ def git_mutates(command: str, _depth: int = 0, subs: frozenset | None = None) ->
     (ZONED_GIT_DENIED): every spelling of a listed subcommand counts, `git stash` and
     `git checkout <branch>` included, and the text-only nets below stay out of it.
 
-    Two layers, in the order task-0078 requires. argv resolution is the real
+    Two layers. argv resolution is the real
     check, and it now recurses into every nested body (a shell's `-c` argument,
     an `eval` operand, a `$( ... )` substitution) exactly as pretool_gate does,
     so the git call inside one shlex token is RESOLVED rather than guessed at.
@@ -746,7 +744,7 @@ def bash_mutates(command: str, _depth: int = 0) -> str:
         return hit
     segments = pretool_gate.command_segments(command)
     if segments is None:
-        # Fail-closed fallback: text shlex cannot tokenise gets the old net.
+        # Fail-closed fallback: text shlex cannot tokenise is matched against the raw patterns.
         low = " ".join(pretool_gate.strip_heredocs(command).split())
         for pattern in MUTATING_BASH:
             m = re.search(pattern, low, re.IGNORECASE)
@@ -1015,7 +1013,7 @@ def write_operands(command: str, cwd: str = "", _depth: int = 0, paths_only: boo
             yield from write_operands(body, cwd, _depth + 1, paths_only)
 
 
-# --- The writers only the trunk freeze judges (epic-0004) -----------------------------
+# --- The writers only the trunk freeze judges -----------------------------
 # write_operands() knows the writers the plan gate and the swarm zone map share. The trunk
 # freeze adds the other common ones, and the git calls that rewrite the working tree. They
 # stay out of MUTATING_COMMANDS on purpose: the plan gate and the readonly profile judge
@@ -1130,11 +1128,11 @@ def writes_protected_state(command: str, _depth: int = 0, cwd: str = "") -> str:
     """The protected path (see is_protected) a Bash command writes through a
     redirect or a mutating command (`tee`, `sed -i`, `cp` onto it, `rm`, ...), else ''.
 
-    task-0097 denied the dev profile a Write or Edit there, but `echo auto >
-    .agentry/state/approvals` set the same level from Bash. Operands are judged where
+    A Write or Edit there is denied to the dev profile, and so is `echo auto >
+    .agentry/state/approvals`, which would set the same level from Bash. Operands are judged where
     they resolve (junction, 8.3 name, case, `..`, a stream suffix, a glob, the payload
     cwd, a `cd` earlier in the command). Code an interpreter runs (`python -c
-    "open(...)"`) is still not seen (task-0100): the readonly and docs profiles refuse
+    "open(...)"`) is still not seen: the readonly and docs profiles refuse
     the interpreter itself (program_denied), the dev profile does not."""
     for tok, dirs, _ in write_operands(command, cwd, _depth):
         if protected_operand(tok, dirs):
@@ -1142,13 +1140,13 @@ def writes_protected_state(command: str, _depth: int = 0, cwd: str = "") -> str:
     return ""
 
 
-# --- Default-deny Bash for the readonly and docs profiles (task-0116) --------
+# --- Default-deny Bash for the readonly and docs profiles --------
 # The gates above recognise writes lexically, so a Python one-liner, a script the
 # agent wrote itself or any program the denylist forgot (awk, dd of=, perl -i, curl
 # -o, node) reaches the same files. These two profiles have no reason to run code, so
 # they are inverted: a simple command runs only when its argv0 is on this list.
 # Every program here has an option allowlist of its own (FLAG_SPECS, below: an option
-# that is not named is refused, SEC-A H1 of task-0120); sed and awk are absent on purpose
+# that is not named is refused); sed and awk are absent on purpose
 # (`sed -n 'w f'`, `awk system()`), the Read/Grep/Glob tools replace them.
 READ_ONLY_PROGRAMS = frozenset({
     "cat", "head", "tail", "ls", "dir", "pwd", "echo", "printf", "wc", "cut", "tr", "nl", "tac",
@@ -1193,7 +1191,7 @@ PROGRAM_MSG = ("{who}: '{what}' is " + ALLOWLIST_PHRASE + " of this profile (rea
                "its hook line.")
 
 
-# --- git for the readonly and docs profiles (FX-3 of task-0120) --------------
+# --- git for the readonly and docs profiles --------------
 # `git log --pretty=format:auto --output=.agentry/state/approvals` exits 0 and writes
 # `auto` into the approvals file: an allowed program's own flag is a file write. The
 # same family reaches the exec side (`git -c core.fsmonitor=CMD status`, an alias set
@@ -1289,7 +1287,7 @@ def git_denied(args: list) -> str:
     return next((f"{sub} {tok}" for tok in rest if git_option_writes(sub, tok)), "")
 
 
-# --- memory.py --out / --db (FX-3 of task-0120) -------------------------------
+# --- memory.py --out / --db -------------------------------
 # `memory.py --export --out FILE` overwrites FILE with a markdown export and `--db FILE`
 # creates a store there, so a path anywhere else replaces pipeline.json, a state file
 # or gate code - and a broken gate script exits non-2, which is an allow. memory.py is
@@ -1371,7 +1369,7 @@ def memory_target_deny(who: str, command: str, cwd: str) -> int:
     return deny(MEMORY_TARGET_MSG.format(who=who, option=hit[0], value=hit[1])) if hit else allow()
 
 
-# --- git writing options in the dev profile (FX-3b of task-0120) --------------
+# --- git writing options in the dev profile --------------
 # readonly and docs refuse every git call that is not a read. The dev profile commits
 # and branches, so git stays open there, but `git log --output=FILE` writes FILE exactly
 # as a redirect does: onto the approvals file, the trunk-push marker, pipeline.json or
@@ -1476,7 +1474,7 @@ def git_target_deny(who: str, command: str, cwd: str) -> int:
     return deny(GIT_TARGET_MSG.format(who=who, option=hit[0], value=hit[1])) if hit else allow()
 
 
-# --- Per-program flag allowlists (SEC-A H1 of task-0120) ------------------------------
+# --- Per-program flag allowlists ------------------------------
 # A program on READ_ONLY_PROGRAMS runs with the options listed for it here and no others.
 # The denylist this replaces (find actions, sort -o, uniq's second operand, rg --pre) was
 # closed under nothing: `sort --compress-program=PROG` runs PROG, `rg --search-zip` runs a
@@ -1915,7 +1913,7 @@ def program_denied(command: str, profile: str, allow_scripts: tuple = (), cwd: s
     return ""
 
 
-# --- Swarm zones (task-0060 S3) -----------------------------------------------
+# --- Swarm zones -----------------------------------------------
 # While a frozen zone map is in force (zones.load(): the umbrella task sits at implement
 # or test) a dev agent may write only inside the zone its own dispatch prompt names, or
 # under a shared directory. Everything else is refused, with the owning zone named. The
@@ -1962,7 +1960,7 @@ def map_is_dormant() -> bool:
     """zones.load() said None. True when that is only 'its task is not at implement/test'
     (a well-formed map of a finished swarm); False when the file is unreadable or not a map,
     or when the task's stage could not be READ (a locked or corrupt run.db): an unknown
-    stage is not a finished swarm (SEC-A M5 of task-0120). The stage is read again here, and
+    stage is not a finished swarm. The stage is read again here, and
     only a stage that is read and is not live counts, so a database that was unreadable a
     moment ago and says implement now is refused as well."""
     try:
@@ -2088,7 +2086,7 @@ def zone_denial(tool: str, ti: dict, cwd: str, payload: dict | None) -> str:
         return ZONE_BROKEN_MSG.format(why="the check itself failed")
 
 
-# --- Task worktree confinement (task-0134) -----------------------------------------------
+# --- Task worktree confinement -----------------------------------------------
 # While worktrees are in play (pretool_gate.worktrees_active(): the flag is on, or a run
 # that is not done records a tree) a subagent that writes must write inside its OWN task's
 # tree. Its task comes from the `Task worktree: <task>` line of its dispatch prompt, read
@@ -2228,7 +2226,7 @@ def worktree_confinement(who: str, tool: str, ti: dict, cwd: str, payload: dict 
     return deny(reason) if reason else allow()
 
 
-# --- HEAD-moving git in the trunk checkout (epic-0004) ---------------------------------
+# --- HEAD-moving git in the trunk checkout ---------------------------------
 # The trunk freeze reads "HEAD is on main". A subagent that moves HEAD off main (checkout -b,
 # switch -c, --detach, reset, rebase onto another branch, branch -M, symbolic-ref) would lift
 # the freeze for the next write, so with worktrees.enabled those calls are refused in a
@@ -2388,16 +2386,16 @@ def is_narrowed(command: str) -> bool:
     A narrowed run is permitted where the full run is not, because proving a new
     test actually bites means running it with the production line removed. A
     test written and never executed is a claim, not a result: two shipped red
-    under the strict split, which is the incident this allowance closes. The
+    under the strict split, which is what this allowance prevents. The
     UNFILTERED run stays denied, so the one-full-run-per-cycle budget still
     belongs to the orchestrator.
 
     Takes ONE command, not a chain: a filter flag anywhere in
-    `pytest -k x; pytest` used to mark the whole string narrowed, which let the
-    bare second run through. Callers split first - see unnarrowed_test_cmd().
+    `pytest -k x; pytest` must not mark the whole string narrowed, or the bare
+    second run would get through. Callers split first - see unnarrowed_test_cmd().
 
     The flag must be a TOKEN, not a substring: `pytest  # -k nothing` is a full
-    suite run with the flag sitting in a comment, and a substring test read it
+    suite run with the flag sitting in a comment, and a substring test would read it
     as narrowed. Unparseable text (an unbalanced quote) is not narrowed, so the
     full-run deny still applies."""
     try:
@@ -2474,7 +2472,7 @@ def lexical_bash_checks(profile: str, command: str, cwd: str) -> int:
 
 
 def restricted_bash(profile: str, command: str, cwd: str, allow_scripts: tuple) -> int:
-    """A readonly or docs Bash call. The allowlist decides FIRST (SEC-A H2 of task-0120): it is
+    """A readonly or docs Bash call. The allowlist decides FIRST: it is
     the one check that does not depend on recognising a spelling, so a lexical check that
     raises (evaluate() turns that into a refusal for these profiles) is never the only thing
     between an unlisted program and the shell. When it refuses, the lexical checks still run
@@ -2613,8 +2611,8 @@ def evaluate() -> int:
         # not brick the agent that builds the harness, and its writes have the approval
         # gates behind them. readonly and docs are the profiles whose whole value is
         # that they cannot write, and an exception is exactly what a crafted command
-        # provokes, so for them a crash in any check refuses the tools that write (SEC-A
-        # H2 of task-0120). Reads and web tools stay allowed.
+        # provokes, so for them a crash in any check refuses the tools that write.
+        # Reads and web tools stay allowed.
         profile = profile or agent_profile.FALLBACK_PROFILE
         if profile in FAIL_CLOSED_PROFILES and (tool == "Bash" or tool in pretool_gate.EDIT_TOOLS):
             return deny(FAIL_CLOSED_MSG.format(who=PROFILE_LABELS[profile], tool=tool))

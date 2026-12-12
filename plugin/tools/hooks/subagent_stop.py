@@ -3,9 +3,8 @@
 
 When a dispatched subagent finishes, inject a one-line reminder to record any
 lesson from its report into the memory store, with the exact command. The
-reminder used to also carry a curation nudge when the agent's MEMORY.md neared
-the native 200-line injection window; the store replaced those files and does
-not overflow, so there is nothing left to curate.
+reminder carries no curation nudge: the store does not overflow an injection
+window, so there is nothing to curate.
 
 stdout is context injection; exit 0 always (this hook never blocks - lesson
 recording is a discipline, stopping the loop over it would cost more than it

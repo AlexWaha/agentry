@@ -3,9 +3,7 @@
 
 Wired in plugin/hooks/hooks.json (SubagentStart, no matcher: it fires for every
 agent type, including ones added later, and is a no-op for an agent without the
-key). Contract C-7 fixes the field: a list of paths relative to .claude/rules/.
-Design record: .agentry/plans/2026-09-14-task-0013-rule-injection-contract.md
-(FR-28, spec-0001 line 149).
+key). The field is a list of paths relative to .claude/rules/.
 
 Identity comes from the payload's `agent_type` - the key the SubagentStart
 event actually carries, and the one its own matcher queries. `subagent_type`
@@ -23,36 +21,33 @@ error would die in main()'s blanket handler as a silent, permanent no-op.
 CHUNKED, and the number that forces it. Claude Code runs a hook's
 additionalContext through the SAME persist path as its stdout - a single
 `gce(text, id, label, {threshold: PCs})` with `PCs = 1e4`, called as
-`gce(hook.additionalContext, id, "additionalContext", ...)` (2.1.296 names; they
-were `Zhe` and `NEr` in 2.1.269, so anchor on the strings and the value) - so a
+`gce(hook.additionalContext, id, "additionalContext", ...)` (anchor on the
+strings and the value, not the minified names) - so a
 block over 10000 CHARACTERS is written to `hook-<id>-<n>-additionalContext.txt`
 and replaced by a 2000-char preview. There is no separate cap for SubagentStart
-and no 8000-char variant anywhere in the build. Re-measured live on 2.1.296 on
-2026-10-13: a SubagentStart additionalContext of 9900 characters reached the
-agent whole and one of 10100 arrived as the preview plus the file path (see
-docs/technical/claude-code-2.1.296-delta.md, section 4). Every agent declaring more than 10000
-chars of rules therefore received a preview, not its rules, from task-0014 until
-task-0091. Delivery is now one SubagentStart entry per chunk (`--chunk N`) under
-CHUNK_BUDGET, plus an `--index` entry printing the K-of-K line, the same shape
-main_thread_rules.py uses on SessionStart. The number of entries wired in
+and no 8000-char variant anywhere in the build: a 9900-character
+additionalContext reaches the agent whole, a 10100-character one arrives as the
+preview plus the file path (docs/technical/claude-code-2.1.296-delta.md,
+section 4). Delivery is therefore one SubagentStart entry per chunk (`--chunk N`)
+under CHUNK_BUDGET, plus an `--index` entry printing the K-of-K line, the same
+shape main_thread_rules.py uses on SessionStart. The number of entries wired in
 hooks.json is set by the LARGEST declaring agent (reviewer today), so adding a
 rule to any agent can require more entries - ChunkBudgetTest fails when it does.
 
-No byte budget, per decision D4 of the contract. After FR-29 this block is a
-strict subset of what leaves the core @import set, so it cannot raise any
-agent's context. A runtime cap would drop a whole policy at the moment it is
-needed and hide the drop behind exit 0; size is decided where the declarations
-are written (task-0014) and measured by FR-35.
+No byte budget. This block is a strict subset of what leaves the core @import
+set, so it cannot raise any agent's context. A runtime cap would drop a whole
+policy at the moment it is needed and hide the drop behind exit 0; size is
+decided where the declarations are written and counted by payload.py.
 
-An agent with `omitClaudeMd: true` (task-0106) runs without any CLAUDE.md, so the
-core @rules/ set does not reach it through the file walk. It declares the core
+An agent with `omitClaudeMd: true` runs without any CLAUDE.md, so the core
+@rules/ set does not reach it through the file walk. It declares the core
 rules in its own `rules:` key and this hook delivers them like any other; the
 block then carries the core set too, but the CLAUDE.md files it dropped were
-larger (measured on 2.1.296, docs/technical/claude-code-2.1.296-delta.md,
-section 5). test_agent_frontmatter.py pins which agents do this and that each
-declares the whole core set.
+larger (docs/technical/claude-code-2.1.296-delta.md, section 5).
+test_agent_frontmatter.py pins which agents do this and that each declares the
+whole core set.
 
-Fail-open by contract (NFR-4): no `rules:` key prints nothing and exits 0, a
+Fail-open by contract: no `rules:` key prints nothing and exits 0, a
 declared file that does not resolve under .claude/rules/ becomes a diagnostic
 line and exits 0. Rule delivery never blocks a dispatch.
 """
@@ -80,9 +75,8 @@ RULES_DIR = ROOT / ".claude" / "rules"
 sys.path.insert(0, str(HERE.parent))
 from main_thread_rules import pack  # noqa: E402
 
-# Chars, not bytes, and per hook command: PCs = 1e4 (NEr in 2.1.269; re-verified
-# on 2.1.296). 10 percent margin, the same number main_thread_rules.py uses for
-# the identical threshold on SessionStart.
+# Chars, not bytes, and per hook command: PCs = 1e4. 10 percent margin, the same
+# number main_thread_rules.py uses for the identical threshold on SessionStart.
 CHUNK_BUDGET = 9000
 
 # This module imports only paths.py and main_thread_rules.py. If a later change
@@ -118,9 +112,9 @@ def agent_type(payload: dict) -> str:
 def declared_rules(text: str) -> list[str]:
     """The `rules:` entries an agent file declares, in declared order.
 
-    Three value forms, because YAML allows all three and task-0014 will most
-    naturally write the block form that the neighbouring `skills:` and
-    `mcpServers:` keys already use in every agent file:
+    Three value forms, because YAML allows all three and the block form
+    is the one the neighbouring `skills:` and `mcpServers:` keys use in every
+    agent file:
 
         rules: [a.md, b.md]     flow
         rules: a.md             scalar, or `a.md, b.md`
@@ -288,7 +282,7 @@ def main(argv=None) -> int:
         else:
             # Unchunked, for a by-hand run and the unit tests. NEVER wire this
             # form in hooks.json: over 10000 chars it is persisted, not
-            # delivered, which is the bug task-0091 fixed.
+            # delivered.
             block = render(name, agents_dir, rules_dir)
         if block:
             print(json.dumps({"hookSpecificOutput": {
