@@ -245,6 +245,7 @@ class SmallProjectTest(ServerCase):
         expected = run_readers(self.root)
         self.assertEqual({"memory"}, set(data["debt"]))
         self.assertEqual(expected["memory"], data["debt"]["memory"])
+        self.assertEqual(["task-0107", "task-0108"], [d["task"] for d in data["debt"]["memory"]])
 
     def test_runs_of_every_lane_newest_first_then_by_task(self):
         runs = self.data("/api/v1/runs")["data"]
@@ -571,6 +572,7 @@ class EventsAndPagingTest(ServerCase):
 class TaskDetailCapsTest(ServerCase):
 
     CRLF_BODY = "# Заголовок\r\nline two\r\n\r\n- [x] ünï ✓\r\n- [ ] open\r\n"
+    HOSTILE_BODY = "\n<script>alert(1)</script>\n<img src=x onerror=y>\n"
 
     @classmethod
     def build(cls, root: Path) -> None:
@@ -587,6 +589,7 @@ class TaskDetailCapsTest(ServerCase):
                            "stage": "test", "outcome": "fail"} for _ in range(200)]})
         sb.write_task(root, "active", "task-0006")
         sb.write_task(root, "active", "task-0007")
+        sb.write_task(root, "active", "task-0008", body=cls.HOSTILE_BODY)
 
     def test_a_body_over_262144_bytes_is_cut_and_flagged(self):
         task = self.data("/api/v1/tasks/task-0001")["data"]
@@ -608,6 +611,10 @@ class TaskDetailCapsTest(ServerCase):
         task = self.data("/api/v1/tasks/task-0003")["data"]
         self.assertEqual(self.CRLF_BODY, task["body"])
         self.assertFalse(task["body_truncated"])
+
+    def test_html_inside_a_markdown_body_comes_back_unchanged_as_data(self):
+        task = self.data("/api/v1/tasks/task-0008")["data"]
+        self.assertEqual(self.HOSTILE_BODY, task["body"])
 
     def test_only_the_newest_200_events_are_returned_oldest_first_and_flagged(self):
         task = self.data("/api/v1/tasks/task-0006")["data"]

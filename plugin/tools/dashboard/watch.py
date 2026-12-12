@@ -110,7 +110,7 @@ def _tasks(ctx: Any) -> tuple:
 
 
 def _stamps(ctx: Any) -> tuple:
-    return (_listing(ctx.project_root / ".agentry" / "state" / "memory"),)
+    return _listing(ctx.project_root / ".agentry" / "state" / "memory")
 
 
 def _status(ctx: Any) -> tuple:
