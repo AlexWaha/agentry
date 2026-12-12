@@ -397,7 +397,7 @@ class SerialEquivalenceTest(StopCase):
         seen = self.decide_all(lambda: (self.legacy(TASK, **PAUSED), self.queue(NEXT)))
         self.assertEqual({flag: START for flag in self.SERIAL}, seen)
 
-    def test_the_start_text_is_todays_when_the_flag_is_off_or_absent(self):
+    def test_the_start_text_tells_the_agent_to_create_the_branch_when_the_flag_is_off_or_absent(self):
         for flag in ("absent", "off"):
             with self.subTest(flag):
                 self.set_flag(flag)
@@ -453,7 +453,7 @@ class StartInstructionTest(StopCase):
 
 
 class ReconcilerTest(StopCase):
-    """2.8: the reconciler NAMES a merged task's tree and removes nothing (the Stop hook
+    """The reconciler NAMES a merged task's tree and removes nothing (the Stop hook
     has 20 s; advance.py and `worktree.py --remove` own the removal)."""
 
     def merged(self, task=TASK, **fields) -> dict:
@@ -754,7 +754,7 @@ class SupervisorTest(StopCase):
 
 
 class DispatchLineTest(StopCase):
-    """2.10: the line is in every nag, byte-stable, and the backstop still fires."""
+    """The worktree line is in every nag, byte-stable, and the backstop still fires."""
 
     def reason(self, active=False) -> str:
         return self.stop(active)["reason"]
@@ -859,7 +859,7 @@ class ResumeTextTest(StopCase):
 
 
 class HookBudgetTest(StopCase):
-    """The Stop hook runs with a time budget: the new paths run no subprocess."""
+    """The Stop hook runs with a time budget: the paths that read tree runs run no subprocess."""
 
     def no_subprocess(self):
         return unittest.mock.patch("subprocess.Popen", side_effect=AssertionError("subprocess"))
@@ -975,7 +975,7 @@ class FailClosedAndEdgesTest(StopCase):
 
 
 class ForceMajeureTest(RegistrationCase):
-    """2.8: pause frees a slot, the urgent task registers in its own tree, resume waits."""
+    """Pause frees a slot, the urgent task registers in its own tree, resume waits."""
 
     def setUp(self):
         super().setUp()

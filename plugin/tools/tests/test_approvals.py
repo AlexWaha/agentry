@@ -6,7 +6,7 @@ code must agree. These tests pin that they do.
 The level table grants `auto` the push of the work branch, and the withholding
 comes from pipeline.json `approvals_never_granted`, so the pins read: the shipped
 config withholds the push at every level, a missing or unreadable config
-withholds it too, and only an explicit empty list lets `auto` push.
+withholds it too, and only an explicit list that omits `push` lets `auto` push.
 """
 
 from __future__ import annotations
@@ -269,7 +269,7 @@ class MissingConfigFailsSafeTest(unittest.TestCase):
         with unittest.mock.patch.object(state, "PIPELINE_PATH", broken):
             self.assert_push_withheld_at_auto()
 
-    def test_a_real_pipeline_file_with_an_explicit_empty_list_is_the_one_way_to_open_the_push(self):
+    def test_a_real_pipeline_file_with_an_explicit_empty_list_opens_the_push_but_not_the_trunk_push(self):
         opened = tmproot.sandbox(self, "approvals_cfg_") / "pipeline.json"
         opened.write_text('{"approvals_never_granted": []}', encoding="utf-8")
         with unittest.mock.patch.object(state, "PIPELINE_PATH", opened), \

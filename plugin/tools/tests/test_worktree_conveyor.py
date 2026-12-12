@@ -289,7 +289,7 @@ class StartInstructionTest(unittest.TestCase):
         with contract(enabled=True, n=1):
             self.assertIn("creates its branch and its worktree", reason_of(decide([])))
 
-    def test_flag_off_keeps_todays_text_byte_for_byte(self):
+    def test_flag_off_tells_the_agent_to_create_the_branch_byte_for_byte(self):
         with contract(enabled=False, n=2):
             self.assertEqual(self.LEGACY, reason_of(decide([])))
 
@@ -313,7 +313,7 @@ class StartInstructionTest(unittest.TestCase):
 
 
 class DispatchLineTest(unittest.TestCase):
-    """2.10: every nag for a run in a worktree names the tree."""
+    """Every nag for a run in a worktree names the tree."""
 
     NAME = "Task worktree: E:/Personal/Agenty/src-wt/task-0001 (branch feature/task-0001)."
 
@@ -345,7 +345,7 @@ class DispatchLineTest(unittest.TestCase):
         reason = self.nag(tree_run(stage="implement"), marker_note=" (marker note)")
         self.assertTrue(reason.endswith(f"{self.NAME} (marker note)"), reason)
 
-    def test_a_run_without_a_tree_gets_todays_text(self):
+    def test_a_run_without_a_tree_gets_the_nag_without_the_worktree_line(self):
         plain = self.nag(run(stage="implement"), lines={})
         self.assertTrue(plain.endswith("Do not ask the user whether to continue."), plain)
 
@@ -353,7 +353,7 @@ class DispatchLineTest(unittest.TestCase):
         row = tree_run(stage="implement")
         self.assertEqual(self.nag(row), self.nag(row))
 
-    def test_a_failing_line_reader_leaves_the_nag_unchanged(self):
+    def test_a_failing_line_reader_leaves_the_nag_without_the_worktree_line(self):
         with contract(n=2, used=1), \
                 unittest.mock.patch.object(worktree, "dispatch_line", side_effect=RuntimeError):
             reason = reason_of(decide([tree_run(stage="implement")]))
@@ -361,7 +361,7 @@ class DispatchLineTest(unittest.TestCase):
 
 
 class ReconcileTest(unittest.TestCase):
-    """2.8: the reconciler NAMES a merged task's tree and never removes it (the Stop
+    """The reconciler NAMES a merged task's tree and never removes it (the Stop
     hook has 20 s and worktree.remove is up to three git calls with sleeps)."""
 
     TASK = "task-0007"

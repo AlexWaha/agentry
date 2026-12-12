@@ -195,7 +195,7 @@ class BranchGateAfterFirstCommitTest(unittest.TestCase):
         self.assertEqual(code, 2)
 
     def test_main_exists_proper_task_branch_is_allowed(self):
-        # An APPROVED run row is now part of "allowed": the commit check fails
+        # An APPROVED run row is part of "allowed": the commit check fails
         # closed on a task branch whose run cannot be found (a lane mismatch
         # reaches that path), so this test states the whole precondition.
         with TempRepo() as repo, gate_state(runs={"task-9981": {"commit_approved": 1}}):
@@ -235,10 +235,10 @@ class PlanningOnlyExemptionTest(unittest.TestCase):
             code = pretool_gate.handle_bash("git commit -m plan", cwd=repo.path)
         self.assertEqual(code, 0)
 
-    def test_same_files_on_proper_task_branch_also_allowed_unchanged(self):
-        # On a real task branch the planning-only exemption is never even consulted -
-        # task_from_branch() resolves a task id and the run's own commit
-        # approval decides. This proves the exemption did not change that path.
+    def test_planning_files_on_a_task_branch_are_allowed_by_the_runs_commit_approval(self):
+        # On a real task branch the planning-only exemption is never consulted:
+        # task_from_branch() resolves a task id and the run's own commit approval
+        # decides.
         with TempRepo() as repo, gate_state(runs={"task-9982": {"commit_approved": 1}}):
             repo.commit()
             repo.checkout_new("bugfix/task-9982")
@@ -301,8 +301,8 @@ class MixedDiffExemptionTest(unittest.TestCase):
 
 
 class BranchCreationStillEnforcedTest(unittest.TestCase):
-    """Branch-naming and branch-base denials are unchanged outside the
-    bootstrap case."""
+    """Branch-naming and branch-base denials apply once the repo has its first
+    commit, so only the bootstrap exemption lets them be skipped."""
 
     def test_invalid_branch_name_denied_even_after_bootstrap(self):
         with TempRepo() as repo:
@@ -522,9 +522,10 @@ class ProtectedPushTest(unittest.TestCase):
                 self.assertEqual(code, 2)
 
     def test_work_branch_push_is_still_allowed(self):
-        # Control: the form used on this very task must keep working. The push
-        # approval is now part of that form - a task branch with no run row
-        # fails closed, so the row is seeded with push already approved.
+        # Control: pushing the work branch (with or without -u, a refspec or no
+        # arguments) is allowed. The push approval is part of that form - a task
+        # branch with no run row fails closed, so the row is seeded with push
+        # already approved.
         task = pretool_gate.task_from_branch(self.WORK_BRANCH)
         with TempRepo() as repo, gate_state(runs={task: {"push_approved": 1}}):
             repo.commit()
@@ -587,7 +588,7 @@ class ProtectedPushTest(unittest.TestCase):
 
 
 class GitArgvResolutionTest(unittest.TestCase):
-    """Unit-level coverage of the shared helper every gate now routes through."""
+    """Unit-level coverage of the shared helper every gate routes through."""
 
     def test_global_options_are_skipped(self):
         cases = {
