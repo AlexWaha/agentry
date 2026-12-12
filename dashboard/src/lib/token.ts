@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react";
 import { STORAGE_KEYS } from "@/config/storage-keys";
 
 /*
- * The per-launch token (FR-79). The launch URL carries it in the fragment, `/#token=<t>`, which the browser
+ * The per-launch token. The launch URL carries it in the fragment, `/#token=<t>`, which the browser
  * never sends to the server. bootToken() stores it and removes the fragment before the first render; later
  * loads use the stored copy. A 401 marks the token expired and the shell shows the expired-link page.
  */

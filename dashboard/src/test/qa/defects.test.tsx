@@ -15,9 +15,8 @@ import { fail, ok, pagedHandler, qaUser, renderApp, settle } from "./app";
 import { findOverflowRisks, LONG_ROUTES, longValue } from "./long-values";
 
 /*
- * QA DEFECTS. Every test here states the behaviour the spec or the User's decisions require and FAILS today; the
- * name starts with the finding id of .agentry/tasks/swarm/task-0149/qa-frontend.md. When a fix lands the test
- * turns green and stays as a regression test. Nothing in this file may be weakened to pass.
+ * Regression tests for defects found by QA. Each test states the behaviour the page must have. Nothing in this
+ * file may be weakened to pass.
  */
 
 const TASK_META = () => ({ hidden_superseded: 0, facets: { folders: { backlog: 0, active: 0, done: 120 }, types: ["feature"] } });
@@ -25,7 +24,7 @@ const TASKS = pagedHandler(manyTasks("done", 120, 1), { meta: TASK_META });
 
 /* ---------- navigation and error pages ---------- */
 
-describe("QA-F01 a malformed URL does not take the shell down", () => {
+describe("a malformed URL does not take the shell down", () => {
   it.each(["/tasks/%E0%A4%A", "/handoffs/%", "/%"])("%s keeps the sidebar and shows a page", async (path) => {
     await renderApp(path);
     await settle(150);
@@ -35,7 +34,7 @@ describe("QA-F01 a malformed URL does not take the shell down", () => {
   });
 });
 
-describe("QA-F02 an id the API refuses is an unknown id (FR-97)", () => {
+describe("an id the API refuses is an unknown id", () => {
   const invalid = fail(422, "validation_failed", "Invalid request", { id: ["must be task-<digits>"] });
 
   it("a task id that is not task-NNNN shows the task not-found page, not a Retry button", async () => {
@@ -57,7 +56,7 @@ describe("QA-F02 an id the API refuses is an unknown id (FR-97)", () => {
 
 /* ---------- URL validation and filters ---------- */
 
-describe("QA-F03 Tasks drops a type the API would refuse (FR-12, FR-124)", () => {
+describe("Tasks drops a type the API would refuse", () => {
   it("?type=has space is not sent and is removed from the URL", async () => {
     const app = await renderApp("/tasks?type=has%20space", { routes: { "/api/v1/tasks": TASKS } });
     await settle(150);
@@ -68,7 +67,7 @@ describe("QA-F03 Tasks drops a type the API would refuse (FR-12, FR-124)", () =>
   });
 });
 
-describe("QA-F04 the Board epic select shows the epic the URL filters by", () => {
+describe("the Board epic select shows the epic the URL filters by", () => {
   it("?epic=unknown-epic keeps its value visible, as the Tasks page does", async () => {
     await renderApp("/board?epic=unknown-epic");
     await settle(150);
@@ -77,7 +76,7 @@ describe("QA-F04 the Board epic select shows the epic the URL filters by", () =>
   });
 });
 
-describe("QA-F05 Clear filters clears the search text that is still pending", () => {
+describe("Clear filters clears the search text that is still pending", () => {
   it("typing and pressing Clear within the debounce leaves no filter behind", async () => {
     const user = qaUser();
     const app = await renderApp("/tasks?folder=done", { routes: { "/api/v1/tasks": TASKS } });
@@ -93,7 +92,7 @@ describe("QA-F05 Clear filters clears the search text that is still pending", ()
   });
 });
 
-describe("QA-F06 a search text is sent as typed", () => {
+describe("a search text is sent as typed", () => {
   it("?q=1.50 is not turned into 1.5 by the JSON search parser", async () => {
     const app = await renderApp("/tasks?q=1.50", { routes: { "/api/v1/tasks": TASKS } });
     await settle(150);
@@ -102,7 +101,7 @@ describe("QA-F06 a search text is sent as typed", () => {
   });
 });
 
-describe("QA-F07 a page number that does not fit in a request is page 1 or the last page", () => {
+describe("a page number that does not fit in a request is page 1 or the last page", () => {
   it("?page=99999999999999999999 never sends a non-integer offset", async () => {
     const app = await renderApp("/tasks?page=99999999999999999999", { routes: { "/api/v1/tasks": TASKS } });
     await settle(200);
@@ -114,7 +113,7 @@ describe("QA-F07 a page number that does not fit in a request is page 1 or the l
 
 /* ---------- live updates ---------- */
 
-describe("QA-F08 the Overview latest events follow the journal (FR-99)", () => {
+describe("the Overview latest events follow the journal", () => {
   it("an events.appended row appears in the Latest events list while the page is open", async () => {
     await renderApp("/", { ws: true });
     await settle(150);
@@ -146,7 +145,7 @@ describe("QA-F08 the Overview latest events follow the journal (FR-99)", () => {
   });
 });
 
-describe("QA-F09 a row delivered twice is shown once", () => {
+describe("a row delivered twice is shown once", () => {
   it("the second events.appended with the same id changes nothing", async () => {
     await renderApp("/activity", { ws: true });
     await settle(150);
@@ -174,7 +173,7 @@ describe("QA-F09 a row delivered twice is shown once", () => {
 
 /* ---------- rendering ---------- */
 
-describe("QA-F10 two sections with the same title render with unique keys", () => {
+describe("two sections with the same title render with unique keys", () => {
   it("a task body with two '## Notes' sections raises no duplicate-key warning", async () => {
     const warnings: string[] = [];
     vi.spyOn(console, "error").mockImplementation((...args) => {
@@ -190,13 +189,13 @@ describe("QA-F10 two sections with the same title render with unique keys", () =
   });
 });
 
-describe("QA-F11 a link target is classified the way the browser reads it", () => {
+describe("a link target is classified the way the browser reads it", () => {
   it("https:evil.example leaves the app (the dashboard itself runs on http), so it is external", () => {
     expect(safeLink("https:evil.example")?.external).toBe(true);
   });
 });
 
-describe("QA-F12 markdown inline parsing is linear in the text", () => {
+describe("markdown inline parsing is linear in the text", () => {
   it("doubling an unclosed-bracket paragraph less than triples the time", () => {
     const time = (repeat: number): number => {
       const start = performance.now();
@@ -212,7 +211,7 @@ describe("QA-F12 markdown inline parsing is linear in the text", () => {
   });
 });
 
-describe("QA-F13 long values in the Harness, Handoffs and markdown wrap (FR-128, FR-90)", () => {
+describe("long values in the Harness, Handoffs and markdown wrap", () => {
   it.each(["/harness", "/harness?tab=skills", "/handoffs", "/handoffs/task-0107"])("%s", async (page) => {
     await renderApp(page, { routes: LONG_ROUTES });
     await settle(250);
@@ -242,7 +241,7 @@ describe("QA-F13 long values in the Harness, Handoffs and markdown wrap (FR-128,
   });
 });
 
-describe("QA-F14 an ellipsized status label carries its full text (FR-128)", () => {
+describe("an ellipsized status label carries its full text", () => {
   it("StatusChip with a long label has a title", () => {
     const label = longValue("label");
     render(<StatusChip status="need" label={label} />);
@@ -251,7 +250,7 @@ describe("QA-F14 an ellipsized status label carries its full text (FR-128)", () 
   });
 });
 
-describe("QA-F15 orange is for Needs you only (FR-85, User decision)", () => {
+describe("orange is for Needs you only", () => {
   it("a run that waits for nobody does not ring its current human step in orange", async () => {
     const run = {
       ...runsFixture.body.data[0],
@@ -271,7 +270,7 @@ describe("QA-F15 orange is for Needs you only (FR-85, User decision)", () => {
 
 /* ---------- performance, catalog, contrast ---------- */
 
-describe("QA-F16 the Graphs page stays usable on a memory store of NFR-14 size", () => {
+describe("the Graphs page stays usable on a memory store at full size", () => {
   it("draws a 2000-node memory graph in under 1.5 seconds", async () => {
     const nodes = Array.from({ length: 2000 }, (_, index) => ({ id: `n${index}`, kind: "lesson", label: `n${index}`, weight: 1 }));
     const edges = Array.from({ length: 4000 }, (_, index) => ({ source: `n${index % 2000}`, target: `n${(index * 7 + 1) % 2000}`, kind: "x", weight: 1 }));
@@ -285,7 +284,7 @@ describe("QA-F16 the Graphs page stays usable on a memory store of NFR-14 size",
   });
 });
 
-describe("QA-F17 the message catalog holds no dead key", () => {
+describe("the message catalog holds no dead key", () => {
   it("every key of i18n/messages is used by the shipped code, literally or by a prefix it builds", () => {
     const src = path.resolve(import.meta.dirname, "../..");
     const code = readdirSync(src, { recursive: true, encoding: "utf8" })

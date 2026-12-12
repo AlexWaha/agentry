@@ -31,7 +31,7 @@ export function fromFixture(fixture: { body: { data: unknown; meta?: unknown } }
   return ok(fixture.body.data, fixture.body.meta);
 }
 
-/** A `/tasks` answer: the rows of this page, the exact total and the meta the server adds (FR-21). */
+/** A `/tasks` answer: the rows of this page, the exact total and the meta the server adds. */
 export function tasksAnswer(rows: TaskSummary[], total: number, meta: Partial<TasksMeta> = {}): MockResponse {
   return ok(rows, {
     total,

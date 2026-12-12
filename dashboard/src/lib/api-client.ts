@@ -8,7 +8,7 @@ const HTTP_UNPROCESSABLE = 422;
 const HTTP_UNAVAILABLE = 503;
 const MS_PER_S = 1000;
 
-/** A non-2xx answer: `status`, the server's `code` and, for 422, the per-field `errors` (FR-12). */
+/** A non-2xx answer: `status`, the server's `code` and, for 422, the per-field `errors`. */
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -86,7 +86,7 @@ async function send(url: string, signal: AbortSignal | undefined): Promise<Respo
 
 /**
  * GET `/api/v1<path>` with the bearer token. Returns the unwrapped `{data, meta}`. A 503 is retried up to
- * three times, waiting `Retry-After` seconds each time (FR-80). A 401 marks the token expired (the shell then
+ * three times, waiting `Retry-After` seconds each time. A 401 marks the token expired (the shell then
  * shows the expired-link page) and throws.
  */
 export async function apiGet<T, M = undefined>(

@@ -13,7 +13,7 @@ export interface ErrorStateProps {
   className?: string;
 }
 
-/** The error state of a page: a message and a retry control. A 503 reads as a transient notice (FR-89). */
+/** The error state of a page: a message and a retry control. A 503 reads as a transient notice. */
 export function ErrorState({ error, onRetry, className }: ErrorStateProps) {
   const message =
     error instanceof ApiError && error.status === HTTP_UNAVAILABLE

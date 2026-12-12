@@ -1,6 +1,6 @@
 import { enumParam, pageParam, textParam, type PageSearch } from "@/lib/search-params";
 
-/** The `/memory` search params (spec SPA URL contract). `lesson` is the default tab and is omitted from the URL. */
+/** The `/memory` search params. `lesson` is the default tab and is omitted from the URL. */
 export const MEMORY_TABS = ["lesson", "pattern", "module", "stats"] as const;
 export type MemoryTab = (typeof MEMORY_TABS)[number];
 
@@ -17,7 +17,7 @@ export interface MemorySearch extends PageSearch {
 
 export type FilterKey = "q" | "agent" | "area" | "task" | "retired";
 
-/** The filters each tab can send; switching tab drops the others (FR-103). The Stats tab has none. */
+/** The filters each tab can send; switching tab drops the others. The Stats tab has none. */
 export const TAB_FILTERS: Record<MemoryTab, readonly FilterKey[]> = {
   lesson: ["q", "agent", "area", "task", "retired"],
   pattern: ["q", "task"],

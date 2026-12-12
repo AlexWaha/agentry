@@ -14,7 +14,7 @@ import { parseSearch, stringifySearch } from "@/lib/search-params";
 /**
  * What a feature folder provides: `features/<dir>/routes.tsx` exports `createRoutes(parent)`, which returns the
  * code-based routes of that feature (page components loaded with lazy()). The shell never names a feature; it
- * collects them with the glob below (FR-78).
+ * collects them with the glob below.
  */
 export interface FeatureRoutes {
   createRoutes: (parent: AnyRoute) => AnyRoute[];

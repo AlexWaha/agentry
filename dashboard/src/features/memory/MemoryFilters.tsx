@@ -46,7 +46,7 @@ function NameSelect({ label, allLabel, value, counts, onChange }: NameSelectProp
   );
 }
 
-/** The search box and the filters that apply to the current tab (FR-103). Text boxes send after 300 ms. */
+/** The search box and the filters that apply to the current tab. Text boxes send after 300 ms. */
 export function MemoryFilters({ tab, search, stats, setFilters, clear }: MemoryFiltersProps) {
   const allowed: readonly FilterKey[] = TAB_FILTERS[tab];
   const [text, setText] = useSearchText(search.q ?? "", (value) => setFilters({ q: value.trim() || undefined }, { replace: true }));

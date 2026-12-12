@@ -19,7 +19,7 @@ const TASKS = "/api/v1/tasks";
 const EPICS = "/api/v1/epics";
 const DEBOUNCE_MS = 300;
 
-/** A /tasks handler that filters and pages `all` like the real server (FR-21). */
+/** A /tasks handler that filters and pages `all` like the real server. */
 function serverOf(all: TaskSummary[], hidden = 0): MockHandler {
   return (url) => {
     const get = (name: string) => url.searchParams.get(name);
@@ -184,7 +184,7 @@ describe("TasksPage", () => {
     expect(await screen.findByRole("list", { name: "Tasks" })).toBeInTheDocument();
   });
 
-  describe("paging (FR-124)", () => {
+  describe("paging", () => {
     const SIXTY = manyTasks("done", 60, 1);
 
     it("asks for the page in the URL and shows its range", async () => {

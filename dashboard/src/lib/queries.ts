@@ -36,7 +36,7 @@ import type {
  * One query-options factory per route. Routes that carry paging or graph metadata resolve to
  * `{data, meta}` (ApiResult); every other route resolves to its `data` alone. Paged lists keep the previous
  * page on screen while the next one loads. Page tasks use these instead of building keys by hand, so the
- * key of a request always equals queryKeys.* for the same parameters (FR-81).
+ * key of a request always equals queryKeys.* for the same parameters.
  */
 
 const unwrap = async <T>(request: Promise<ApiResult<T>>): Promise<T> => (await request).data;

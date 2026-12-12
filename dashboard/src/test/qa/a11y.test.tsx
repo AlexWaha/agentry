@@ -6,7 +6,7 @@ import { axeClean, qaUser, renderApp, settle } from "./app";
 
 /*
  * QA: accessibility of the whole app (shell plus page) on every route, and of the interactive states that
- * the page-level tests leave closed: chart tables, the graph table, expanded agents, every tab (FR-91).
+ * the page-level tests leave closed: chart tables, the graph table, expanded agents, every tab.
  */
 
 const PAGES = [

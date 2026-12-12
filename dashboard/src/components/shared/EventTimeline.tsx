@@ -86,7 +86,7 @@ export interface EventTimelineProps {
   className?: string;
 }
 
-/** The history of a task as a vertical timeline (FR-98): gates with result and duration, approvals, rejections with reason, parks, merge. */
+/** The history of a task as a vertical timeline: gates with result and duration, approvals, rejections with reason, parks, merge. */
 export function EventTimeline({ events, label, className }: EventTimelineProps) {
   return (
     <ol aria-label={label ?? t("shell.timeline.label")} className={cn("m-0 list-none p-0", className)}>

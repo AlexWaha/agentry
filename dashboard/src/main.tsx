@@ -9,7 +9,7 @@ import { bootToken } from "@/lib/token";
 import { startWsClient } from "@/lib/ws-client";
 import "@/styles/index.css";
 
-// Order matters: the token is read from the URL fragment and the fragment removed before anything renders (FR-79).
+// Order matters: the token is read from the URL fragment and the fragment removed before anything renders.
 bootToken();
 
 const queryClient = createQueryClient();

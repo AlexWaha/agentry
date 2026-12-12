@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { STORAGE_KEYS } from "@/config/storage-keys";
 
 /*
- * Light, Dark and System (FR-84). The choice is stored per origin. "system" follows the OS colour scheme live
+ * Light, Dark and System. The choice is stored per origin. "system" follows the OS colour scheme live
  * through a matchMedia listener. The class on <html> is first set before paint by public/theme-init.js; this
  * module keeps it in step afterwards.
  */

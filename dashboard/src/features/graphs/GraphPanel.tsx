@@ -22,7 +22,7 @@ export interface GraphPanelProps {
 }
 
 /**
- * A graph with its legend, the 2D/3D switch and the "Show as table" switch (FR-106, FR-108). The mode is a search
+ * A graph with its legend, the 2D/3D switch and the "Show as table" switch. The mode is a search
  * param of the URL; absent, it is 3D, or 2D when the OS asks for reduced motion. A 3D scene that cannot start
  * (no WebGL) falls back to 2D with a notice.
  */

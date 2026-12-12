@@ -8,7 +8,7 @@ import { ok, qaUser, renderApp, settle, until } from "./app";
 
 /*
  * QA: the Board's cap boundary (12 and 13), the View all link with every filter combination, and the trip
- * Board -> View all -> Tasks, where the count in the link text must equal the total the Tasks page shows (FR-125).
+ * Board -> View all -> Tasks, where the count in the link text must equal the total the Tasks page shows.
  */
 
 function server(sizes: Record<Folder, number>, superseded = 0) {

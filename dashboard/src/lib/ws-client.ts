@@ -7,7 +7,7 @@ import { getToken } from "@/lib/token";
 import type { Event, Topic, WsMessage } from "@/types/api";
 
 /*
- * The single WebSocket of the app (FR-82, FR-83). Receive-only in v1: nothing is ever sent. The connection
+ * The single WebSocket of the app. Receive-only: nothing is ever sent. The connection
  * counts as live only after the server's `hello`. Every (re)connect and every `resync` invalidates all
  * queries; `invalidate` messages are coalesced per topic; `events.appended` rows go to registered handlers
  * (the Activity page patches its cached list) without a network call.

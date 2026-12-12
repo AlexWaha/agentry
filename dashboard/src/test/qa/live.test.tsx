@@ -7,7 +7,7 @@ import type { Event, Topic } from "@/types/api";
 import { qaUser, renderApp, settle, type QaApp } from "./app";
 
 /*
- * QA: live updates through the WebSocket (FR-82, FR-83, FR-99, FR-100). The socket is a FakeWebSocket; the app is
+ * QA: live updates through the WebSocket. The socket is a FakeWebSocket; the app is
  * the real one. A topic must refresh exactly the pages that show its data, keep what the user typed and chose,
  * and a bad frame must change nothing.
  */

@@ -46,7 +46,7 @@ import type { Scene } from "./layout";
 import { nearestInDirection, placeLabels, type Direction, type LabelBox } from "./view";
 
 /*
- * The 3D view (FR-106): a 3d-force-graph scene (three.js, d3-force-3d) that orbits, zooms, drags nodes and
+ * The 3D view: a 3d-force-graph scene (three.js, d3-force-3d) that orbits, zooms, drags nodes and
  * selects on click. This module is the lazy chunk of the Graphs page, so three.js is fetched only when a 3D view
  * is opened. Highlight rules are the shared ones of highlight.ts: the active node and its neighbours keep full
  * strength and get a halo, links that touch the node are thick, accent coloured and carry particles, the rest

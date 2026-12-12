@@ -7,7 +7,7 @@ export interface ChipProps extends Omit<HTMLAttributes<HTMLSpanElement>, "title"
   /**
    * `false` (default): a long value shrinks to an ellipsis and the full text goes into `title`.
    * `true`: the value wraps onto more lines and is never cut. Use it for hook matchers, command lines,
-   * file paths and memory signatures, which must stay readable in full (FR-128).
+   * file paths and memory signatures, which must stay readable in full.
    */
   wrap?: boolean;
   /** Overrides the tooltip; by default an ellipsized string child is its own title. */
@@ -34,7 +34,7 @@ export function Chip({ children, wrap = false, title, tone = "default", classNam
   );
 }
 
-/** A row of chips that wraps instead of overflowing (FR-128). */
+/** A row of chips that wraps instead of overflowing. */
 export function ChipRow({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return <div className={cn("flex min-w-0 flex-wrap items-center gap-1.5", className)} {...props} />;
 }

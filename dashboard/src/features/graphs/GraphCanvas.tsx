@@ -34,7 +34,7 @@ const VIEW_CLASS =
   "block h-[min(70vh,34rem)] min-h-72 w-full touch-none rounded-md bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring data-[hover=true]:cursor-pointer";
 
 /**
- * The drawing of a graph (FR-106, FR-108): a live force simulation that zooms and lets a node be dragged, as a 2D
+ * The drawing of a graph: a live force simulation that zooms and lets a node be dragged, as a 2D
  * canvas or as a 3D scene that also orbits. The view is ONE tab stop, and the keys are the same in both: the
  * arrow keys move to the nearest node in that direction, PageUp, PageDown, Home and End walk all nodes most
  * linked first (the 3D camera glides to the node reached), Enter or Space selects the current node and

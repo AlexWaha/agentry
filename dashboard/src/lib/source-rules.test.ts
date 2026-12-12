@@ -14,7 +14,7 @@ import shellMessages from "@/i18n/messages/shell";
 
 /*
  * Rules of the codebase that no type or linter states, enforced by scanning the shipped source
- * (everything under src/ except tests and src/test). FR-81, FR-85, FR-87, FR-88, FR-124.
+ * (everything under src/ except tests and src/test).
  */
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
@@ -35,7 +35,7 @@ function shippedSources(): Sources {
 const sources = shippedSources();
 const codeSources = Object.fromEntries(Object.entries(sources).filter(([file]) => /\.tsx?$/.test(file)));
 
-/* ---------- --attention (FR-85) ---------- */
+/* ---------- --attention ---------- */
 
 const ATTENTION_USE = /--attention\b|\b(?:bg|text|border|ring|fill|stroke|outline|from|via|to|shadow|decoration|accent|caret|divide)-attention\b/;
 const ATTENTION_ALLOWED = [
@@ -73,7 +73,7 @@ describe("--attention rule", () => {
 /* ---------- unsafe HTML, polling, locale, raw colours ---------- */
 
 describe("source hygiene", () => {
-  it("never renders HTML from a string (FR-87)", () => {
+  it("never renders HTML from a string", () => {
     const hits = Object.entries(codeSources)
       .filter(([, text]) => /dangerouslySetInnerHTML|\.innerHTML|\.outerHTML|insertAdjacentHTML|document\.write\(/.test(text))
       .map(([file]) => file);
@@ -81,7 +81,7 @@ describe("source hygiene", () => {
     expect(hits).toEqual([]);
   });
 
-  it("has no refetchInterval anywhere (FR-81)", () => {
+  it("has no refetchInterval anywhere", () => {
     const hits = Object.entries(codeSources)
       .filter(([, text]) => /refetchInterval/.test(text))
       .map(([file]) => file);
@@ -89,7 +89,7 @@ describe("source hygiene", () => {
     expect(hits).toEqual([]);
   });
 
-  it("inlines no locale string outside i18n/ (FR-88)", () => {
+  it("inlines no locale string outside i18n/", () => {
     const hits = Object.entries(codeSources)
       .filter(([file]) => !file.startsWith("/src/i18n/"))
       .filter(([, text]) => /(["'`])(?:en|en-[A-Z]{2})\1/.test(text))
@@ -161,7 +161,7 @@ describe("config tables", () => {
   });
 });
 
-/* ---------- index.html, theme script, favicon (FR-84, FR-86) ---------- */
+/* ---------- index.html, theme script, favicon ---------- */
 
 const indexHtml = readFileSync(path.join(ROOT, "index.html"), "utf8");
 
@@ -254,7 +254,7 @@ describe("public assets", () => {
   });
 });
 
-/* ---------- Pager scan (FR-124) ---------- */
+/* ---------- Pager scan ---------- */
 
 describe("list pages", () => {
   const LIST_PAGES = [
@@ -280,7 +280,7 @@ describe("list pages", () => {
   });
 });
 
-/* ---------- ESLint boundary rule (FR-75) ---------- */
+/* ---------- ESLint boundary rule ---------- */
 
 describe("ESLint boundaries", () => {
   const eslint = new ESLint({ cwd: ROOT });

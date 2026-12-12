@@ -48,7 +48,7 @@ function BoardCard({ task }: { task: TaskSummary }) {
 export interface BoardColumnProps {
   folder: Folder;
   query: UseQueryResult<{ data: TaskSummary[]; meta: TasksMeta }>;
-  /** The board's epic filter and superseded toggle, carried into the "View all" link (FR-125). */
+  /** The board's epic filter and superseded toggle, carried into the "View all" link. */
   search: BoardSearch;
   /** The most cards a column shows (BOARD_COLUMN_CAP). */
   cap: number;

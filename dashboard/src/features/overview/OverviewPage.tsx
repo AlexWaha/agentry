@@ -145,7 +145,7 @@ function OverviewData({ status, runs: allRuns, events }: { status: Status; runs:
 
 const latestEventsQuery = () => eventsQuery({ limit: LATEST_EVENTS });
 
-/** Keeps the cached latest-events list current from `events.appended` (FR-99). */
+/** Keeps the cached latest-events list current from `events.appended`. */
 function useLiveLatestEvents(): void {
   const queryClient = useQueryClient();
   useEffect(

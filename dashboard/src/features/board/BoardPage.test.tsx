@@ -116,7 +116,7 @@ describe("BoardPage", () => {
     ]);
   });
 
-  describe("capped columns (FR-125)", () => {
+  describe("capped columns", () => {
     const BIG: Record<Folder, Column> = {
       backlog: { rows: manyTasks("backlog", 15, 1), total: 15 },
       active: { rows: manyTasks("active", 3, 100), total: 3 },

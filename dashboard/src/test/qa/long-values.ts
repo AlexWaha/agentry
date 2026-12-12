@@ -19,7 +19,7 @@ import statusFixture from "@/test/fixtures/shell/status.json";
 import { ok, type MockHandler } from "@/test/utils/api-mock";
 
 /*
- * Helpers for the long-value checks (FR-128): every free-text field of the API answers turned into a 120-character
+ * Helpers for the long-value checks: every free-text field of the API answers turned into a 120-character
  * value without a space, and a DOM walk that finds each place such a value is printed and judges whether the
  * element can hold it (a wrapping class, or an ellipsis class WITH the full text in a title).
  */

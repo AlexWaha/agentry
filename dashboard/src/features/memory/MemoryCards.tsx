@@ -12,7 +12,7 @@ const DATE_LENGTH = 10;
 
 const day = (iso: string): string => iso.slice(0, DATE_LENGTH);
 
-/** A task id links to its page; any other source text is a plain chip. Never ellipsized (FR-128). */
+/** A task id links to its page; any other source text is a plain chip. Never ellipsized. */
 function TaskLink({ id }: { id: string }) {
   if (!id) return null;
   if (!TASK_ID.test(id)) return <Chip wrap>{id}</Chip>;

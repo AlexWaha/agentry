@@ -50,7 +50,7 @@ interface Tween {
 const easeOut = (p: number): number => 1 - (1 - p) ** 3;
 
 /**
- * The live graph (FR-106): a d3-force simulation ticked from one animation-frame loop, drawn on a canvas, with
+ * The live graph: a d3-force simulation ticked from one animation-frame loop, drawn on a canvas, with
  * d3-zoom for wheel, pinch and background pan and d3-drag for moving a node (the node is pinned while held and
  * the layout reheats). The loop runs only while something moves, so an idle graph costs nothing. With reduced
  * motion the layout is settled before the first frame and views change without animation.

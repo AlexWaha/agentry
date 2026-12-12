@@ -92,7 +92,7 @@ function Injection({ injection }: { injection: MemoryStats["injection"] }) {
   );
 }
 
-/** The Stats tab (FR-105): file sizes, counts, growth, counts by agent and area, stamps and the injection block. */
+/** The Stats tab: file sizes, counts, growth, counts by agent and area, stamps and the injection block. */
 export function MemoryStatsPanel({ stats }: { stats: MemoryStats }) {
   const rows = stats.counts.lesson + stats.counts.pattern + stats.counts.module;
   if (rows === 0 && stats.db_bytes === 0) {

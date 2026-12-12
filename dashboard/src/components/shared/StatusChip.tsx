@@ -19,7 +19,7 @@ export function statusOfFolder(folder: Folder | ""): Folder {
 
 export interface StatusChipProps {
   status: StatusKind;
-  /** Replaces the default text ("Backlog", "Active", "Done", "Needs you"). The text is always shown: status is never color alone (FR-91). */
+  /** Replaces the default text ("Backlog", "Active", "Done", "Needs you"). The text is always shown: status is never color alone. */
   label?: string;
   className?: string;
 }

@@ -1,6 +1,6 @@
 import { enumParam } from "@/lib/search-params";
 
-/** The tabs of the Harness page, in display order. The selected one lives in the `tab` search param (FR-127). */
+/** The tabs of the Harness page, in display order. The selected one lives in the `tab` search param. */
 export const HARNESS_TABS = ["agents", "rules", "skills", "hooks", "plugin"] as const;
 
 export type HarnessTab = (typeof HARNESS_TABS)[number];

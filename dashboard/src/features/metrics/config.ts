@@ -1,4 +1,4 @@
-/** The ranges of the Metrics range control, in days (FR-101). */
+/** The ranges of the Metrics range control, in days. */
 export const METRICS_RANGES = [7, 14, 30, 90] as const;
 export type MetricsRange = (typeof METRICS_RANGES)[number];
 
