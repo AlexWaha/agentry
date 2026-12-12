@@ -8,8 +8,8 @@ file-writing shell commands it can read for the task's branch, and small work
 skips the step by task type, from configuration.
 
 Every pipeline in this module is a literal handed to `state.load_pipeline`, so
-the module passes whether or not the real pipeline.json carries the new stages;
-RealConfigTest pins the real file's shape whichever side of that it is on.
+the module passes whether or not the real pipeline.json carries the `plan` and
+`plan-approval` stages; RealConfigTest pins the real file's shape either way.
 """
 
 # ruff: noqa: E402  (sys.path is extended before the sibling imports resolve)
@@ -527,7 +527,7 @@ class PlanGateTest(Harness):
         self.branch.return_value = "feature/task-0801"
         self.assertEqual(0, self.bash("echo x > src/app/main.py"))
 
-    def test_commit_denial_is_unchanged(self):
+    def test_a_commit_is_denied_until_the_commit_approval_is_recorded(self):
         self.assertEqual(2, self.bash("git commit -m 'x'"))
 
 
@@ -664,8 +664,8 @@ class MergeWaitWordingTest(Harness):
 
 
 class RealConfigTest(unittest.TestCase):
-    """Pins the shipped pipeline.json whichever side of the config change it is on:
-    unchanged and plan-less, or carrying the two stages in their agreed shape."""
+    """Pins the shipped pipeline.json whether or not it carries the plan step: it
+    has no `plan` and `plan-approval` stages, or has both in their agreed shape."""
 
     @classmethod
     def setUpClass(cls):
@@ -701,7 +701,7 @@ class RealConfigTest(unittest.TestCase):
         self.assertEqual("implement", advance.start_stage(self.real, "build", "bugfix"))
         self.assertEqual("implement", advance.start_stage(self.real, "build", "techdebt"))
 
-    def test_the_plan_is_still_never_granted_and_the_never_granted_list_is_unchanged(self):
+    def test_the_plan_is_never_granted_at_any_level_and_the_never_granted_list_is_push_and_trunk_push(self):
         self.assertIn(approvals.PLAN, approvals.ALWAYS_WITHHELD)
         self.assertIn(approvals.PLAN, approvals.never_granted())
         self.assertEqual(["push", "trunk_push"], self.real["approvals_never_granted"])

@@ -57,7 +57,7 @@ class LaneValidationTest(unittest.TestCase):
         test_pretool_gate_git.py and LocalMergeDetectionTest in
         test_conveyor_gaps.py, including the project-local location and the
         read-only cleanup: git leaves its object files read-only, which makes a
-        plain rmtree fail on Windows. Both now come from tmproot.
+        plain rmtree fail on Windows. Both come from tmproot (`mkdtemp` and `rmtree`).
         """
         tmp = tmproot.mkdtemp("lane_branch_")
         repo = tmp / "work"
@@ -183,7 +183,7 @@ class LaneValidationTest(unittest.TestCase):
         self.assertIn(f"run.{lane}.db", err)
         self.assertIn("PIPELINE_LANE", err)
 
-    def test_the_default_lane_is_unchanged(self):
+    def test_no_lane_refuses_at_the_run_row_and_names_the_default_store(self):
         # Same repo, same commit, no lane: the gate reaches the same run-row
         # refusal and names the UNSUFFIXED store. Asserting only that one
         # substring is absent would hold on every branch by construction, and a

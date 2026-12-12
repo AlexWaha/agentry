@@ -57,9 +57,10 @@ SETTINGS = CLAUDE_DIR / "settings.json"
 # Every hook registration sits in the plugin's hooks.json, not in settings.json.
 HOOKS_JSON = TOOLS_DIR.parent / "hooks" / "hooks.json"
 
-# A core entry: `@rules/x.md` on its own line. The optional `import ` accepts the
-# spelling, which looks like an include and is not one - the captured path would
-# run to the first whitespace, resolve .claude/import and read the rest as prose.
+# A core entry: `@rules/x.md` on its own line. The optional `import ` makes the
+# regex also match `@import rules/x.md`, which looks like an include and is not
+# one: an include path ends at the first whitespace, so `@import` would resolve
+# .claude/import and `rules/x.md` would be read as prose.
 CORE_RE = re.compile(r"^@(?:import[ \t]+)?rules/([A-Za-z0-9._/-]+\.md)[ \t]*$", re.MULTILINE)
 # One row of the reasons table: | `x.md` | reason |
 REASON_RE = re.compile(r"^\| *`([A-Za-z0-9._/-]+\.md)` *\| *(.+?) *\|$", re.MULTILINE)
@@ -191,8 +192,10 @@ class InjectRulesTestCase(unittest.TestCase):
         return envelope["hookSpecificOutput"]["additionalContext"]
 
 
-class AcceptanceCriteriaTest(InjectRulesTestCase):
-    """Each test runs the hook and checks its real stdout."""
+class DeclaredRulesDeliveryTest(InjectRulesTestCase):
+    """Declared rules arrive in the hook's stdout in declared order, a missing
+    rule becomes a diagnostic, and an agent with no rules key gets nothing. Each
+    test runs the hook and checks its real stdout."""
 
     def test_a_declared_rule_arrives_with_the_real_file_contents(self):
         # Against the shipped .claude/rules/testing.md.
@@ -477,7 +480,7 @@ class FailOpenHandlerTest(InjectRulesTestCase):
     These exist so a handler cannot be deleted unnoticed: a handler
     whose only reachable path is one no test writes can be deleted with the
     suite still green. Replace the `pass` in main() with `raise` and
-    test_a_stdout_that_raises_is_swallowed must go red - it is now the only
+    test_a_stdout_that_raises_is_swallowed must go red - it is the only
     row that gets there, because both reads in render() catch OSError
     themselves rather than letting one failed entry discard the whole block.
     """

@@ -1,4 +1,5 @@
-"""Four small pins: the move refusal text, bookkeeping paths, the scan budget text and a corrupt journal.
+"""Four unrelated pins: the move refusal text, bookkeeping paths, the scan-budget
+deny text and the corrupt-journal CLI.
 
   * advance.py says the move was refused when a done/ copy sits next to the
     leftover active/ copy, instead of claiming the file is "already in done".

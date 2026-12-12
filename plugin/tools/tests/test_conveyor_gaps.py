@@ -328,7 +328,7 @@ class DebtNagBoundTest(unittest.TestCase):
     failing `min_section_chars`, or a store that keeps refusing the stamp, makes
     it unsatisfiable - and then an unbounded block is the stop loop the module
     docstring promises never to create. Every other branch in decide() bounds
-    itself; this one now does too.
+    itself; this one does too.
 
     Both properties are pinned here, because a fix for either one alone is a
     defect: the debt must still be raised, and the raising must terminate."""
@@ -2068,10 +2068,10 @@ class UnlistedStageIsDrivenTest(unittest.TestCase):
 
     def test_the_drive_branch_does_not_nag_over_a_human(self):
         # A GUARD, pinned as a guard: no writer of `awaiting_human` produces an
-        # editing-stage run with the column set today, so this state is
-        # assembled rather than reproduced and the test proves only that the
-        # guard is present. It is here because the editing set is configuration
-        # now - put a checkpoint stage in some flow's editing_stages and this
+        # editing-stage run with the column set, so this state is assembled
+        # rather than reproduced and the test proves only that the guard is
+        # present. It is here because the editing set is read from configuration
+        # - put a checkpoint stage in some flow's editing_stages and this
         # becomes reachable, at which point the conveyor would nag over the
         # human and the reason-repeat backstop would park the run on the third stop.
         calls = unittest.mock.MagicMock()
@@ -2140,11 +2140,12 @@ class CheckpointStageFromConfigTest(unittest.TestCase):
     literal stage name `ready`, so the rule holds for every flow and not only
     for `build`.
 
-    The plan flow's `approval` is the same kind of stage - a human's. A test
-    keyed on the name `ready` would let the conveyor drive the User's approval
-    stage AND read its tree as free. A special case for `approval` would just be
-    a second name for the same problem. Both halves are asserted for both flows,
-    because they are one decision: what is not nagged must still occupy."""
+    The plan flow's `approval` is the same kind of stage - a human's. A drive
+    check keyed on the name `ready` would nag the User's approval stage, and a
+    free-slot check keyed on it would read that stage's tree as free. A special
+    case for `approval` would just be a second name for the same problem. Both
+    halves are asserted for both flows, because they are one decision: what is
+    not nagged must still occupy."""
 
     def test_a_plan_run_at_approval_is_silent_and_holds_the_queue(self):
         # One call, both halves: nothing said about the
@@ -2210,11 +2211,13 @@ class CheckpointStageFromConfigTest(unittest.TestCase):
         self.assertIn('aw == "commit"', code)
 
 
-class BuildFlowEditingStagesTest(unittest.TestCase):
-    """The build flow's editing stages come from `state.editing_stages()`, which
-    falls back to the module constant for `build` when the key is absent, so the
-    fixtures here - which carry no editing_stages key at all - resolve to exactly
-    what the constant gives."""
+class BuildFlowStageHandlingTest(unittest.TestCase):
+    """How the Stop hook treats each build-flow stage: an editing stage is driven,
+    `ready` is silent and still occupies the tree, `done` frees the slot. The
+    editing stages come from `state.editing_stages()`, which falls back to the
+    module constant for `build` when the key is absent, so the fixtures here -
+    which carry no editing_stages key at all - resolve to exactly what the
+    constant gives."""
 
     def test_each_editing_stage_is_driven(self):
         for stage in state.EDITING_STAGES:
@@ -2511,12 +2514,12 @@ class DebtCheckerFailsOpenOutLoudTest(unittest.TestCase):
                 unittest.mock.patch.object(sys, "stderr", err):
             yield err
 
-    def test_every_site_still_fails_open_and_now_says_so(self):
+    def test_every_site_fails_open_and_says_so(self):
         for name, module, attr, call, fallback in self.SITES:
             with self.subTest(site=name):
                 state.CHECKS_SKIPPED.clear()
                 with self._broken(module, attr) as err:
-                    self.assertEqual(call(), fallback)  # fail-OPEN, unchanged
+                    self.assertEqual(call(), fallback)  # fail-OPEN: the fallback value is returned
                 line = err.getvalue()
                 self.assertIn(state.SKIPPED_PREFIX, line)
                 self.assertIn(name, line)                 # names the checker

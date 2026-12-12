@@ -253,7 +253,7 @@ class SwarmStateDirTest(ZoneGateCase):
         payload = self.payload("a0000000000000001")
         self.assertZoneDenied(self.write(f"{self.SWARM}/board.md", payload=payload), "names no")
 
-    def test_non_zoned_runs_are_unchanged(self):
+    def test_without_a_zone_map_the_swarm_dir_and_task_folders_are_open_and_done_is_open_at_ready(self):
         zones.zones_path().unlink()
         for rel in (f"{self.SWARM}/board.md", ".agentry/tasks/backlog/task-0121.md",
                     ".agentry/tasks/done/task-0100.md"):
@@ -485,9 +485,10 @@ class GitMutatorTest(ZoneGateCase):
 
 
 class GitMutatesSubsTest(unittest.TestCase):
-    """git_mutates keeps its old answer without `subs` and answers the zone question with it."""
+    """git_mutates answers from its default mutating set without `subs`, and from
+    the `subs` set (the zone question) with it."""
 
-    def test_default_question_is_unchanged(self):
+    def test_without_subs_the_default_mutating_set_is_used(self):
         self.assertEqual("git commit", agent_gate.git_mutates("git commit -m x"))
         self.assertEqual("", agent_gate.git_mutates("git checkout main"))
         self.assertEqual("git checkout --", agent_gate.git_mutates("git checkout -- a"))

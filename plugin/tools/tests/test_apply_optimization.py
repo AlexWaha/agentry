@@ -27,8 +27,9 @@ sys.path.insert(0, str(TESTS_DIR))
 import apply_optimization  # noqa: E402
 import tmproot  # noqa: E402
 
-# Any `claude-<family>-<version>` shaped id, pinned or not yet invented. The
-# test must catch a successor pin scheme, not just today's two exact strings.
+# Any `claude-<family>-<version>` shaped id, whether or not it is one of the two
+# asserted by name below (`claude-opus-5`, `claude-sonnet-5`), so a successor pin
+# scheme is caught too.
 PINNED_ID_RE = re.compile(r"claude-[a-z]+-\d")
 
 
