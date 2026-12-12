@@ -9,7 +9,7 @@ interface DocsLinkEntry {
 
 const entries: Record<string, DocsLinkEntry> = links;
 
-/** `https://github.com/AlexWaha/agentry/blob/main/<path>` plus `#<anchor>` when the anchor is not empty (FR-112). */
+/** `https://github.com/AlexWaha/agentry/blob/main/<path>` plus `#<anchor>` when the anchor is not empty. */
 export function docsUrl(page: PageId): string {
   const entry = entries[page];
   if (!entry) return DOCS_BLOB_URL;

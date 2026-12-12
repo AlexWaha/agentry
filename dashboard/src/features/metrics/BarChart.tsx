@@ -9,7 +9,7 @@ export interface BarSeries {
 }
 
 export interface BarChartProps {
-  /** Ids of the elements that name and describe the chart (FR-102). */
+  /** Ids of the elements that name and describe the chart. */
   labelledBy: string;
   describedBy: string;
   orientation: "horizontal" | "vertical";
@@ -141,7 +141,7 @@ function Legend({ series }: { series: BarSeries[] }) {
   );
 }
 
-/** A plain SVG bar chart; every bar is one `rect` carrying its value in a `title`. Name and description come from the card (FR-102). */
+/** A plain SVG bar chart; every bar is one `rect` carrying its value in a `title`. Name and description come from the card. */
 export function BarChart({ orientation, ...props }: BarChartProps) {
   return (
     <>

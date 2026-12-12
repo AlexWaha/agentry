@@ -6,7 +6,7 @@ import type { PageId } from "@/config/routes";
 export interface PageHeaderProps {
   title: string;
   subtitle?: ReactNode;
-  /** Adds the "Learn more" link of this page (FR-112). */
+  /** Adds the "Learn more" link of this page. */
   docsPage?: PageId;
 }
 

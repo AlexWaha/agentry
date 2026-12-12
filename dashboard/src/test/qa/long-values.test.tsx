@@ -9,7 +9,7 @@ import { findOverflowRisks, LONG_LENGTH, LONG_ROUTES, longValue } from "./long-v
 
 /*
  * QA: a 120-character value without a space in every free-text field must not push a container wider than the
- * page (FR-128, FR-90). jsdom has no layout, so each value is judged by the classes that decide it: a wrapping
+ * page. jsdom has no layout, so each value is judged by the classes that decide it: a wrapping
  * class on the element or an ancestor, an ellipsis class with the full text in a title, or its own scroll.
  */
 
@@ -43,7 +43,7 @@ describe("long unbroken values", () => {
 });
 
 describe("Chip", () => {
-  it("ellipsizes a long string and carries the full text in its title (FR-128)", () => {
+  it("ellipsizes a long string and carries the full text in its title", () => {
     const text = longValue("epic");
     render(<Chip>{text}</Chip>);
 

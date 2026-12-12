@@ -1,4 +1,4 @@
-/** Route patterns by page id. The page ids are also the keys of docs-links.json (FR-78, FR-112). */
+/** Route patterns by page id. The page ids are also the keys of docs-links.json. */
 export const ROUTES = {
   overview: "/",
   needs: "/needs",

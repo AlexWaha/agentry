@@ -9,7 +9,7 @@ import handoffFixture from "@/test/fixtures/harness/handoff.json";
 import { renderApp, settle } from "./app";
 
 /*
- * QA: hostile markdown in task bodies and handoff documents (FR-87). The rule: nothing from the source may become
+ * QA: hostile markdown in task bodies and handoff documents. The rule: nothing from the source may become
  * an executable element, an event handler attribute or a navigable dangerous URL; HTML stays visible as text.
  */
 

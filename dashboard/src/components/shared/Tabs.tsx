@@ -24,7 +24,7 @@ export const tabId = (idBase: string, value: string): string => `${idBase}-tab-$
 export const panelId = (idBase: string, value: string): string => `${idBase}-panel-${value}`;
 
 /**
- * A tablist with roving focus (FR-127): `aria-selected` on the current tab, Left and Right arrows (and Home
+ * A tablist with roving focus: `aria-selected` on the current tab, Left and Right arrows (and Home
  * and End) move between tabs and select them. The bar scrolls inside itself on narrow widths, never the page.
  */
 export function Tabs<T extends string>({ tabs, value, onChange, label, idBase, className }: TabsProps<T>) {

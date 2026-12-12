@@ -3,7 +3,7 @@ import type { Topic } from "@/types/api";
 /**
  * Which cached resources an `invalidate` topic refreshes. A resource is the first element of a query key
  * (see query-keys.ts). `events` is deliberately in no topic: the journal list is patched in place from
- * `events.appended` rows (FR-100) and refetched only on reconnect and resync, which invalidate everything.
+ * `events.appended` rows and refetched only on reconnect and resync, which invalidate everything.
  */
 export const TOPIC_RESOURCES: Record<Topic, readonly string[]> = {
   runs: ["runs", "task", "metrics"],

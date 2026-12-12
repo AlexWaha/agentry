@@ -236,7 +236,7 @@ describe("Activity paging and filters", () => {
   });
 });
 
-describe("Activity live rows (FR-100)", () => {
+describe("Activity live rows", () => {
   /** Delivers the rows, then lets the query cache notify its observers (it does so on a zero-delay timer). */
   async function appended(...events: Event[]) {
     await act(async () => {

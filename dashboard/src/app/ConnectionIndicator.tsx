@@ -19,7 +19,7 @@ const DOT_STYLES: Record<ConnectionState, string> = {
 };
 
 /**
- * Connection state in the top bar (FR-77). Live only after the WebSocket `hello`; Reconnecting while it
+ * Connection state in the top bar. Live only after the WebSocket `hello`; Reconnecting while it
  * retries; Offline when /status fails with a network error (the server is gone).
  */
 export function useConnectionState(): ConnectionState {

@@ -49,7 +49,7 @@ export interface Frame {
 const colour = (palette: Palette, token: string): string => palette[token] ?? FALLBACK_COLOUR;
 
 /**
- * Paints one frame (FR-108). Without an active node every link is clearly visible. With one, the node and its
+ * Paints one frame. Without an active node every link is clearly visible. With one, the node and its
  * neighbours keep full strength and get a ring, the links that touch the node are thick and in the accent colour,
  * and everything else is strongly dimmed. Labels come last, at a constant screen size, and never overlap.
  */

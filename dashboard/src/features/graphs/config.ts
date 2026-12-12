@@ -1,5 +1,5 @@
 /*
- * Tuning values of the graph view (FR-106 to FR-108). They belong to this feature alone, so they live here and
+ * Tuning values of the graph view. They belong to this feature alone, so they live here and
  * not in the global config. Distances are in graph units, sizes in screen pixels.
  */
 

@@ -3,7 +3,7 @@ import { t } from "@/i18n";
 /*
  * Node colour by kind, from semantic roles only (no raw colour). Two nodes of different kinds also differ by
  * fill versus ring, and every node carries its kind in its accessible name and in the table view, so colour
- * is never the only signal (FR-91). Class names are written out in full so Tailwind finds them.
+ * is never the only signal. Class names are written out in full so Tailwind finds them.
  */
 const SOLID = "stroke-card stroke-1";
 const KIND_CLASS: Record<string, string> = {

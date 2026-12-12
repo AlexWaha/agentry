@@ -88,7 +88,7 @@ describe("Metrics states", () => {
   });
 });
 
-describe("Metrics range control (FR-101)", () => {
+describe("Metrics range control", () => {
   it("asks for 14 days first and offers 7, 14, 30 and 90", async () => {
     const api = mockApi({ [METRICS_PATH]: ok(DATA) });
 
@@ -141,7 +141,7 @@ describe("Metrics range control (FR-101)", () => {
   });
 });
 
-describe("Metrics charts (FR-101, FR-102)", () => {
+describe("Metrics charts", () => {
   it("draws one bar per stage and series, per slow gate and per day and series", async () => {
     mockApi({ [METRICS_PATH]: ok(DATA) });
 

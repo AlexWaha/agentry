@@ -18,7 +18,7 @@ export interface ChartIds {
 export interface ChartCardProps {
   title: string;
   description: string;
-  /** The same numbers as the chart, shown by "Show as table" (FR-102). */
+  /** The same numbers as the chart, shown by "Show as table". */
   table: ChartTable;
   /** True when there is nothing to chart: the card shows the EmptyState instead. */
   empty: boolean;

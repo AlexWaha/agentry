@@ -8,7 +8,7 @@ const THEME_LABEL_KEYS: Record<ThemeChoice, string> = {
   system: "theme.system",
 };
 
-/** Light, Dark or System as one radio group (FR-84). The native radios keep arrow-key and Tab behaviour. */
+/** Light, Dark or System as one radio group. The native radios keep arrow-key and Tab behaviour. */
 export function ThemeSwitch() {
   const { choice, setChoice } = useTheme();
   return (

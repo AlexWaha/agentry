@@ -7,7 +7,7 @@ const BAR_GAP = 4;
 const CHART_HEIGHT = 80;
 const MIN_BAR_HEIGHT = 2;
 
-/** Rows added per day as SVG bars (FR-105). Height is relative to the busiest day; zero days show a stub. */
+/** Rows added per day as SVG bars. Height is relative to the busiest day; zero days show a stub. */
 export function GrowthChart({ growth }: { growth: MemoryStats["growth"] }) {
   const peak = Math.max(1, ...growth.map((point) => point.rows));
   const total = growth.reduce((sum, point) => sum + point.rows, 0);

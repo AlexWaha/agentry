@@ -6,7 +6,7 @@ import path from "node:path";
 import tseslint from "typescript-eslint";
 
 /*
- * Import boundaries (frontend-standards, FR-75). One direction only:
+ * Import boundaries. One direction only:
  *   shared (components, lib, config, types, i18n) -> features/<x> -> app
  * A feature imports only shared code and itself. Shared code imports no feature. app/ composes features
  * and test/ may reach into any of them. Implemented as a local rule so no third-party plugin is needed.
@@ -76,8 +76,8 @@ export default defineConfig(
       "@typescript-eslint/consistent-type-imports": ["error", { fixStyle: "inline-type-imports" }],
       "no-restricted-syntax": [
         "error",
-        { selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']", message: "Untrusted text is never rendered as HTML (FR-87)." },
-        { selector: "Property[key.name='refetchInterval']", message: "Data refreshes through WebSocket invalidation only (FR-81)." },
+        { selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']", message: "Untrusted text is never rendered as HTML." },
+        { selector: "Property[key.name='refetchInterval']", message: "Data refreshes through WebSocket invalidation only." },
       ],
     },
   },

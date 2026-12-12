@@ -84,7 +84,7 @@ function RuntimeBody({ status }: { status: Status }) {
   );
 }
 
-/** The Runtime block at the bottom of the Plugin tab (FR-110): dials per lane, worktrees, supervisor and the debt per task. */
+/** The Runtime block at the bottom of the Plugin tab: dials per lane, worktrees, supervisor and the debt per task. */
 export function RuntimeBlock() {
   const query = useQuery(statusQuery());
   let body: ReactNode;

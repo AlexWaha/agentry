@@ -7,7 +7,7 @@ export interface LogoProps {
 }
 
 /**
- * The Agentry icon: an orange push-button in a thin metal bezel (FR-86). Decorative: the product name is
+ * The Agentry icon: an orange push-button in a thin metal bezel. Decorative: the product name is
  * written next to it. public/favicon.svg is the same artwork as a standalone file.
  */
 export function Logo({ size = 28, className }: LogoProps) {

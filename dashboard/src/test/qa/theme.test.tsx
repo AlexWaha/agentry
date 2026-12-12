@@ -11,7 +11,7 @@ import { declarationsOf, ratio, roles } from "./contrast";
 import { qaUser, renderApp, settle } from "./app";
 
 /*
- * QA: Light / Dark / System through the real shell (FR-84, User decision "theme live"), the before-first-paint
+ * QA: Light / Dark / System through the real shell, the before-first-paint
  * script, a blocked or corrupted store, and the contrast of the two palettes read from the token files.
  */
 

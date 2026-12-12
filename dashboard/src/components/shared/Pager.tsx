@@ -34,7 +34,7 @@ export interface PagerProps {
 }
 
 /**
- * The one pager of every paged list (FR-124): "26-50 of 120 tasks", Previous and Next (disabled at the ends)
+ * The one pager of every paged list: "26-50 of 120 tasks", Previous and Next (disabled at the ends)
  * and numbered pages with `aria-current="page"`. Hidden when the list is empty. Wraps on narrow widths.
  */
 export function Pager({ page, size, total, noun, onPage, className }: PagerProps) {

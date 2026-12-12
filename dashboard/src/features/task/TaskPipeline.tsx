@@ -6,7 +6,7 @@ import { Card } from "@/components/ui/card";
 import { t } from "@/i18n";
 import type { TaskDetail } from "@/types/api";
 
-/** The Pipeline block (FR-98): the stepper when the task has a run row, then its event timeline. */
+/** The Pipeline block: the stepper when the task has a run row, then its event timeline. */
 export function TaskPipeline({ task }: { task: TaskDetail }) {
   return (
     <section className="mt-6">

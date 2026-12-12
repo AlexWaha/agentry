@@ -35,7 +35,7 @@ function HandoffRow({ handoff }: { handoff: Handoff }) {
   );
 }
 
-/** Handoffs (FR-111): the documents newest first, 25 per page, each linking to its reader. */
+/** Handoffs: the documents newest first, 25 per page, each linking to its reader. */
 export function HandoffsPage() {
   const { page, setPage } = useListSearch<PageSearch>();
   const size = PAGE_SIZE.handoffs;

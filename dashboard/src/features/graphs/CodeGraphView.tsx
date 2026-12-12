@@ -109,7 +109,7 @@ export interface CodeGraphViewProps {
   onSelect: (key: string) => void;
 }
 
-/** The code graph: the index list and the module-level graph of the selected index (FR-107). */
+/** The code graph: the index list and the module-level graph of the selected index. */
 export function CodeGraphView({ indexKey, onSelect }: CodeGraphViewProps) {
   const indexes = useQuery(codegraphQuery());
   if (indexes.isError) {

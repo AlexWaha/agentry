@@ -1,7 +1,7 @@
 import axe from "axe-core";
 
 /**
- * Runs axe-core on an element and throws with a readable list when it finds a violation (FR-91). The
+ * Runs axe-core on an element and throws with a readable list when it finds a violation. The
  * colour-contrast rule is off because jsdom has no layout or computed colours; contrast is judged on the
  * screenshots of the UI evidence instead.
  */

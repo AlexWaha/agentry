@@ -14,7 +14,7 @@ const TABLE_CLASS = "w-full min-w-96 border-collapse text-left";
 const HEAD_CELL = "px-3 py-2 font-medium";
 const CELL = "px-3 py-1.5 align-top wrap-anywhere";
 
-/** The "Show as table" alternative of a graph (FR-108): every node and every edge as text. */
+/** The "Show as table" alternative of a graph: every node and every edge as text. */
 export function GraphTable({ nodes, edges }: { nodes: readonly GraphNode[]; edges: readonly GraphEdge[] }) {
   const labels = new Map(nodes.map((node) => [node.id, node.label]));
   const [requestedNodePage, setNodePage] = useState(1);

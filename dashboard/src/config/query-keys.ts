@@ -58,7 +58,7 @@ export type GraphParams = {
 /**
  * The params of one request without the empty ones, keys sorted. The same cleaned object builds the
  * query string and the query key, so two different pages of one list can never share a key and two
- * spellings of the same request always do (FR-81).
+ * spellings of the same request always do.
  */
 export function cleanParams<T extends QueryParams>(params?: T): Record<string, string | number | boolean> {
   const out: Record<string, string | number | boolean> = {};

@@ -23,7 +23,7 @@ export interface NavEntry {
   icon: LucideIcon;
 }
 
-/** The ten sidebar entries, in display order (FR-76). */
+/** The ten sidebar entries, in display order. */
 export const NAV_ENTRIES: readonly NavEntry[] = [
   { id: "overview", to: ROUTES.overview, labelKey: "shell.nav.overview", icon: LayoutGrid },
   { id: "needs", to: ROUTES.needs, labelKey: "shell.nav.needs", icon: User },

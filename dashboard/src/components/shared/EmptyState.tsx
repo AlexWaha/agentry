@@ -10,7 +10,7 @@ export interface EmptyStateProps {
   className?: string;
 }
 
-/** The empty state of a list or page: always says why nothing is shown (FR-89). */
+/** The empty state of a list or page: always says why nothing is shown. */
 export function EmptyState({ title, children, className }: EmptyStateProps) {
   return (
     <div className={cn("px-4 py-5 text-muted-foreground", className)}>

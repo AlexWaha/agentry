@@ -1,7 +1,7 @@
 import { Card } from "@/components/ui/card";
 import { t } from "@/i18n";
 
-/** Shown instead of the page when the API answers 401: the launch token is gone or the server restarted (FR-79). */
+/** Shown instead of the page when the API answers 401: the launch token is gone or the server restarted. */
 export function ExpiredLinkPage() {
   return (
     <Card className="max-w-xl px-5 py-6" role="alert">

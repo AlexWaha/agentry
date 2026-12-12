@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { MAX_PAGE, SEARCH_DEBOUNCE_MS } from "@/config/constants";
 
 /*
- * URL state of the list pages (FR-124). Every filter, search text, tab and the page number of a list live in
+ * URL state of the list pages. Every filter, search text, tab and the page number of a list live in
  * the URL search params, so a reload or a shared link restores the same view. Pages are 1-based and `page` is
  * omitted when it is 1. The router keeps every value as typed (no JSON parsing, so `?q=1.50` stays "1.50"), but
  * its query decoder still turns plain numbers and true/false into numbers and booleans: the parse* helpers
@@ -112,7 +112,7 @@ export interface ListSearch<S extends PageSearch> {
   clearFilters: (keys: readonly (keyof S & string)[]) => void;
 }
 
-/** Search params of the current route plus the setters that follow the FR-124 rules. */
+/** Search params of the current route plus the setters that follow the list URL-state rules. */
 export function useListSearch<S extends PageSearch>(): ListSearch<S> {
   const search = useSearch({ strict: false }) as S;
   const navigate = useNavigate();
@@ -145,7 +145,7 @@ export function useListSearch<S extends PageSearch>(): ListSearch<S> {
 
 /**
  * Once the total is known, a `page` beyond the last page is replaced by the last page in the URL, so the
- * list renders the last page (FR-124). Call it in every paged list page.
+ * list renders the last page. Call it in every paged list page.
  */
 export function useClampPage(
   page: number,

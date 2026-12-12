@@ -153,7 +153,7 @@ export async function axeClean(element: Element): Promise<void> {
 const OFFSET_PATTERN = /^\d+$/;
 
 /**
- * A paged route as the real server answers it (FR-123): `data` holds at most `limit` rows from `offset`, `meta.total`
+ * A paged route as the real server answers it: `data` holds at most `limit` rows from `offset`, `meta.total`
  * is the filtered count, and an `offset` or `limit` that is not a plain integer is a 422 with the field named.
  */
 export function pagedHandler<T>(

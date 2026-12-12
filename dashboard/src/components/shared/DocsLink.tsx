@@ -12,7 +12,7 @@ export interface DocsLinkProps {
   className?: string;
 }
 
-/** "Learn more" link to the GitHub documentation of a page; opens in a new tab (FR-112). */
+/** "Learn more" link to the GitHub documentation of a page; opens in a new tab. */
 export function DocsLink({ page, label, className }: DocsLinkProps) {
   return (
     <a

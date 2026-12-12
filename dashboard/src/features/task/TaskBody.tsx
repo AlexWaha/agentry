@@ -3,7 +3,7 @@ import { SectionHead } from "@/components/shared/PageHeader";
 import { t } from "@/i18n";
 import { renderMarkdown, splitSections, type MarkdownSection } from "@/lib/markdown";
 
-/** The order of the well-known sections (FR-96); any other section follows in file order. */
+/** The order of the well-known sections; any other section follows in file order. */
 const SECTION_ORDER: readonly RegExp[] = [
   /^description\b/i,
   /^acceptance criteria\b/i,

@@ -25,7 +25,7 @@ function crumbOf(pathname: string): string {
   return entry ? t(entry.labelKey) : t("shell.nav.notFound");
 }
 
-/** The frame of every page: sidebar, top bar with the connection state, and the page outlet (FR-76). */
+/** The frame of every page: sidebar, top bar with the connection state, and the page outlet. */
 export function Shell() {
   const expired = useTokenExpired();
   const pathname = useRouterState({ select: (state) => state.location.pathname });

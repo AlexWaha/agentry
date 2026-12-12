@@ -9,7 +9,7 @@ import { memoryGraphQuery } from "@/lib/queries";
 
 import { GraphPanel } from "./GraphPanel";
 
-/** The memory graph: lessons and patterns linked to tasks, agents and areas (FR-106). */
+/** The memory graph: lessons and patterns linked to tasks, agents and areas. */
 export function MemoryGraphView() {
   const graph = useQuery(memoryGraphQuery());
   if (graph.isError) {

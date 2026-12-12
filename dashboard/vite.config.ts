@@ -36,9 +36,9 @@ export default defineConfig({
     restoreMocks: true,
     unstubGlobals: true,
     css: false,
-    // No persistent on-disk module cache. The cache froze the transformed src/i18n/index.ts, so its
-    // import.meta.glob("./messages/*.ts") kept the expansion from when only shell.ts existed and the message
-    // files added later were missing in tests (page tests rendered raw keys).
+    // No persistent on-disk module cache. A cached transform of src/i18n/index.ts keeps the expansion of its
+    // import.meta.glob("./messages/*.ts"), so message files added afterwards are missing in tests (page tests
+    // render raw keys).
     fsModuleCache: false,
   },
 });

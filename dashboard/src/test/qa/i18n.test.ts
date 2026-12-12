@@ -12,7 +12,7 @@ import { MEMORY_TABS, RETIRED_MODES } from "@/features/memory/search";
 import { t } from "@/i18n";
 
 /*
- * QA: every string the user can read comes from the catalog (FR-88). The catalog is checked from three sides:
+ * QA: every string the user can read comes from the catalog. The catalog is checked from three sides:
  * the keys the code builds at run time exist, every placeholder has a value at its call sites, and no shipped
  * JSX prints a literal English word.
  */
@@ -143,7 +143,7 @@ describe("no literal English in the shipped JSX", () => {
   });
 });
 
-describe("punctuation (NFR-12)", () => {
+describe("punctuation", () => {
   it("no em dash and no en dash in any file of the dashboard source, index.html or the public scripts", () => {
     const root = path.resolve(SRC, "..");
     const files = [

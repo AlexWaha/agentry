@@ -7,7 +7,7 @@ export type ResultFilter = (typeof RESULT_VALUES)[number];
 /** The task filter the API accepts: letters, digits and hyphens, 1 to 32 characters. */
 const TASK_FILTER = /^[A-Za-z0-9-]{1,32}$/;
 
-/** The filters of the Activity page; they and the page number are the search params of its URL (FR-100, FR-124). */
+/** The filters of the Activity page; they and the page number are the search params of its URL. */
 export interface ActivitySearch extends PageSearch {
   task?: string;
   kind?: string;

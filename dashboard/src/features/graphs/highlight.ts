@@ -1,7 +1,7 @@
 import type { Scene } from "./layout";
 
 /*
- * The highlight rules both views share (FR-108): the node under the pointer, else the selected one, is the
+ * The highlight rules both views share: the node under the pointer, else the selected one, is the
  * active node; it and its neighbours stay at full strength, every other node and link is strongly dimmed.
  */
 

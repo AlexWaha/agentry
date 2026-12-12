@@ -152,7 +152,7 @@ describe("TaskPage", () => {
     expect(screen.queryByRole("heading", { name: "Description" })).not.toBeInTheDocument();
   });
 
-  describe("Pipeline block (FR-98)", () => {
+  describe("Pipeline block", () => {
     it("shows the current step, the human checkpoints and the gate counts", async () => {
       mockApi({ [route("task-0104")]: fromFixture(detailFixture) });
       await render("task-0104");

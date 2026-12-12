@@ -10,7 +10,7 @@ import { pagedHandler, qaUser, renderApp, settle, type QaApp } from "./app";
 /*
  * QA: paging edges on the four paged lists through the real router: the last page, a page beyond the total, an
  * empty list, garbage page numbers, filters that reset the page, search typing that must not add history
- * entries, and the Pager's own window arithmetic (FR-123, FR-124).
+ * entries, and the Pager's own window arithmetic.
  */
 
 const gate = (id: number): Event => ({

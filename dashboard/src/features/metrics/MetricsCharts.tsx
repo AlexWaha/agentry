@@ -15,7 +15,7 @@ import { SERIES_FILLS } from "./config";
 const count = (value: number): string => String(value);
 const dayLabel = (day: string): string => day.slice(5);
 
-/** The five charts of the Metrics page, each with its table alternative (FR-101, FR-102). */
+/** The five charts of the Metrics page, each with its table alternative. */
 export function MetricsCharts({ metrics }: { metrics: Metrics }) {
   const gateStages = metrics.gates.map((gate) => stageLabel(gate.stage));
   const dwellStages = metrics.dwell.map((row) => stageLabel(row.stage));
@@ -149,7 +149,7 @@ export function MetricsCharts({ metrics }: { metrics: Metrics }) {
   );
 }
 
-/** The latest rejections with the reason the reviewer or the User gave (FR-101). */
+/** The latest rejections with the reason the reviewer or the User gave. */
 export function RejectionsCard({ rejections }: { rejections: Metrics["rejections"] }) {
   return (
     <Card className="min-w-0 p-4">

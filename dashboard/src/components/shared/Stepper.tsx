@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import type { Stage } from "@/types/api";
 
 export interface StepperProps {
-  /** `Run.stages` or `TaskDetail.stages`, computed by the server (FR-20). */
+  /** `Run.stages` or `TaskDetail.stages`, computed by the server. */
   stages: Stage[];
   /** True when the run is blocked: the current step then reads "Blocked" and takes the attention color. */
   blocked?: boolean;
@@ -35,7 +35,7 @@ function noteOf(stage: Stage, blocked: boolean, needsYou: boolean, abandoned: bo
 }
 
 /**
- * The pipeline of a run as steps (FR-98): finished steps are checked, the current one is ringed, human
+ * The pipeline of a run as steps: finished steps are checked, the current one is ringed, human
  * checkpoints show a person, skipped steps are dashed, and gate pass/fail counts sit under the label. Orange
  * is for a run that waits for the User only (`needsYou`), never for a checkpoint nobody is waiting on. Every
  * step carries a text note, so state is never conveyed by color alone. The wrapper pads the scroll area so the

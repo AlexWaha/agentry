@@ -11,7 +11,7 @@ export interface NotFoundProps {
   message?: string;
 }
 
-/** The 404 body: used for a path the router does not know and for an id the API answered 404 for (FR-97). */
+/** The 404 body: used for a path the router does not know and for an id the API answered 404 for. */
 export function NotFound({ title, message }: NotFoundProps) {
   return (
     <Card className="max-w-xl px-5 py-6">

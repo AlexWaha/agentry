@@ -46,7 +46,7 @@ function Loading() {
   );
 }
 
-/** Harness (FR-109, FR-127): the agents, rules, skills, hooks and plugin as five tabs, the tab held in the URL. */
+/** Harness: the agents, rules, skills, hooks and plugin as five tabs, the tab held in the URL. */
 export function HarnessPage() {
   const query = useQuery(harnessQuery());
   const search = useSearch({ strict: false }) as HarnessSearch;

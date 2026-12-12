@@ -60,7 +60,7 @@ function Document({ doc }: { doc: HandoffDoc }) {
   );
 }
 
-/** The reader of one handoff document (FR-111): the body goes through the safe markdown, `problems` are listed. */
+/** The reader of one handoff document: the body goes through the safe markdown, `problems` are listed. */
 export function HandoffPage() {
   const { taskId = "" } = useParams({ strict: false });
   const query = useQuery(handoffQuery(taskId));

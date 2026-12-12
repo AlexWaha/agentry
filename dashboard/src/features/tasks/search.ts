@@ -6,7 +6,7 @@ const TYPE_FILTER = /^[A-Za-z0-9_-]{1,32}$/;
 
 export const FOLDERS: readonly Folder[] = ["backlog", "active", "done"];
 
-/** The Tasks page's URL state (FR-124, FR-126): every filter, the superseded toggle and the page. */
+/** The Tasks page's URL state: every filter, the superseded toggle and the page. */
 export interface TasksSearch {
   folder?: Folder;
   type?: string;
