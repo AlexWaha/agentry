@@ -33,7 +33,6 @@ sys.path.insert(0, str(TESTS_DIR))
 
 import advance
 import busy
-import handoff
 import state
 import stop_gate
 import supervisor
@@ -322,7 +321,7 @@ class OneMarkerOneTaskTest(MarkerCase):
     def test_a_hand_written_marker_naming_another_task_is_not_trusted(self):
         # The shape that caused failure mode 1: one file, standing for two tasks.
         busy.path("task-0010").write_text(json.dumps({
-            "task": "task-0009", "stage": "handoff", "started": busy.time.time(),
+            "task": "task-0009", "stage": "implement", "started": busy.time.time(),
             "timeout": 900}), encoding="utf-8")
 
         self.assertEqual(busy.INVALID, busy.read("task-0010").status)
@@ -392,31 +391,6 @@ class EveryWriterUsesTheHelperTest(MarkerCase):
                      and pattern.search(p.read_text(encoding="utf-8"))]
 
         self.assertEqual([], offenders)
-
-    def test_scaffolding_writes_through_the_helper(self):
-        for target, attr, value in (
-                (handoff, "handoff_dir", lambda: self.tmp / "handoffs"),
-                (handoff, "_merge_facts", lambda task: ("abc123", "a.py")),
-                (handoff, "_task_title", lambda task: "A title")):
-            patcher = unittest.mock.patch.object(target, attr, value)
-            patcher.start()
-            self.addCleanup(patcher.stop)
-        proc = self.session()
-        os.environ[busy.SESSION_PID_ENV] = str(proc.pid)
-
-        handoff.scaffold("task-0099")
-
-        marker = busy.read("task-0099")
-        self.assertEqual("handoff", marker.stage)
-        self.assertEqual(proc.pid, marker.owner_pid)
-
-    def test_dropping_scaffold_markers_reads_through_the_helper(self):
-        busy.acquire("task-0099", "handoff")
-        busy.acquire("task-0100", "implement")
-
-        handoff.drop_scaffold_markers(set())
-
-        self.assertEqual(["task-0100"], busy.tasks())
 
 
 if __name__ == "__main__":

@@ -232,8 +232,7 @@ class SwarmStateDirTest(ZoneGateCase):
 
     def test_the_rest_of_agentry_tasks_stays_denied(self):
         for rel in (".agentry/tasks/backlog/task-0121.md", ".agentry/tasks/active/task-0120.md",
-                    ".agentry/tasks/done/task-0100.md", ".agentry/tasks/handoffs/task-0118.md",
-                    ".agentry/tasks/epics/epic-0002.md"):
+                    ".agentry/tasks/done/task-0100.md", ".agentry/tasks/epics/epic-0002.md"):
             with self.subTest(rel=rel):
                 self.assertZoneDenied(self.write(rel), "no zone owns it")
                 self.assertZoneDenied(self.bash(f"echo x > {rel}"), "no zone owns it")

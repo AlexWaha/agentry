@@ -384,10 +384,6 @@ class SharedHelpersTest(unittest.TestCase):
         for name in ("approvals.py)", "mode.py )", "x/mode.py.)"):
             with self.subTest(regex="setter", name=name):
                 self.assertTrue(agent_gate.STATE_SETTER_RE.search(name))
-        for name in ("handoff.py)", "x/handoff.py )", "x/handoff.py.", "x/handoff.py"):
-            with self.subTest(regex="handoff", name=name):
-                self.assertTrue(agent_gate.HANDOFF_SCRIPT_RE.search(name))
-        self.assertFalse(agent_gate.HANDOFF_SCRIPT_RE.search("handoff.pyc"))
 
     def test_a_stderr_pipe_into_an_interpreter_runs_the_piped_operand(self):
         self.assertIn("x/approve.py", pretool_gate.executed_names("cat x/approve.py |& python -"))

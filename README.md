@@ -18,7 +18,7 @@ Long agent runs fail in three predictable ways.
 |---|---|
 | The agent drifts away from the plan | You approve the plan before any code is written, and hooks deny edits until you do |
 | The agent says "done" and it is not | A stage advances only when its exit command passes, and a script records the result |
-| Context is lost between tasks | The next task cannot start until the previous one has a written handoff note |
+| Context is lost between tasks | The next task cannot start until the previous one is distilled into the memory store |
 
 ## What you get
 
@@ -26,7 +26,7 @@ Long agent runs fail in three predictable ways.
 - **31 role agents.** Architect, backend, frontend, QA, reviewer, security, writer and more. Each has a profile that limits what it may touch.
 - **Folder-as-state tasks.** A task is in `backlog/`, `active/` or `done/`. There is no status field to fall out of sync.
 - **Three dials you control.** Mode (build, plan, talk), approval level (manual, assisted, auto) and swarm (on, off), each set with one slash command.
-- **Memory between tasks.** Handoff notes and a searchable lesson store are injected into every agent dispatch.
+- **Memory between tasks.** A searchable store of lessons, patterns and module notes is injected into every agent dispatch.
 
 ## Quick start
 

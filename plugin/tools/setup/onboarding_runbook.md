@@ -55,10 +55,10 @@ Hard rules:
       the table cannot express, e.g. a module name inside prose), hand-edit those
       few spots. Runtime tokens `{{TASK}}`, `{{TITLE}}`, `{{DATE}}`, `{{FILES}}`,
       `{{VERSION}}`, `{{MERGE_COMMIT}}`, `{{PLACEHOLDER}}`, `{{PLACEHOLDERS}}` that
-      appear only inside task/handoff templates or system-describing prose are
+      appear only inside task templates or system-describing prose are
       INTENTIONAL - leave them.
-   SKIP files (intentional runtime tokens): `_onboarding.md`, `_init-prompt.md`,
-   `tasks/templates/handoff-template.md`. Never write a machine-local absolute
+   SKIP files (intentional runtime tokens): `_onboarding.md`, `_init-prompt.md`.
+   Never write a machine-local absolute
    path into settings.json or agents/*.md - hooks keep using `$CLAUDE_PROJECT_DIR`.
 
 3. PRUNE optional rule imports in the root CLAUDE.md: keep `rules/i18n.md` only if
@@ -68,7 +68,7 @@ Hard rules:
 
 4. PIPELINE.JSON (Phase B defaults, NO interview). If ROOT/.agentry/pipeline.json is
    an older/minimal schema (missing the two-flow `pipelines` block, or the
-   memory/handoff/gates/orchestrator_gate blocks), REBUILD it from the source
+   memory/gates/orchestrator_gate blocks), REBUILD it from the source
    pipeline.json schema with defaults derived from the detected stack:
    - stages: [implement, test, review, ready, done]
    - exit gates: implement -> build cmd, test -> test cmd, review -> lint cmd
@@ -80,9 +80,8 @@ Hard rules:
      read-only Read/Glob/Grep/Bash
    - branch {type}/{task}; protected main = detected main branch; 2 checkpoints
      (approve commit, approve push)
-   - retry_budget 3; memory.enabled + handoff.enabled +
-     handoff.document_latest_on_start = true
-   - baseline (memory.baseline AND handoff.baseline) = highest done task id in
+   - retry_budget 3; memory.enabled = true
+   - memory.baseline = highest done task id in
      tasks/done/ (grandfather prior work), or "" if none
    - gates: stack-appropriate destructive_command_patterns, repl_write_*,
      dev_forbidden_commands; forbid_dev_null true (Windows)
@@ -114,7 +113,7 @@ Hard rules:
 
 6. VERIFY (run; report each). Windows-safe, no unix redirects:
    - `grep -rE '\{\{[A-Z_]+\}\}' ROOT/.claude/` then ignore matches in
-     _onboarding.md / _init-prompt.md / handoff-template.md -> should be empty
+     _onboarding.md / _init-prompt.md -> should be empty
    - `grep -r 'PROJECT-SPECIFIC - REPLACE ME' ROOT/.agentry/project/` -> empty
    - `python "$AGENTRY_ROOT/tools/pipeline/state.py" --show` -> loads without error
 

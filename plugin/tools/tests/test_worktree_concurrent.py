@@ -156,7 +156,7 @@ class WorkspaceCase(unittest.TestCase):
             "approvals_never_granted": ["push", "trunk_push"],
             "repos": {"agentry": {"path": "src"}},
             "workflow": {"mode": "solo", "push_needs_approval": True},
-            "handoff": {"enabled": False}, "memory": {"enabled": False},
+            "memory": {"enabled": False},
             "worktrees": {"enabled": True, "max_parallel": 2},
             "pipelines": {"build": build, "plan": plan}}
         (self.root / ".agentry" / "pipeline.json").write_text(json.dumps(config), encoding="utf-8")

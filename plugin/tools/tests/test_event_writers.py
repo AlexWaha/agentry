@@ -566,7 +566,7 @@ class JournalNeverFeedsAGateTest(unittest.TestCase):
     except through the two readers named in ALLOWED."""
 
     DECIDERS = ("pretool_gate.py", "agent_gate.py", "stop_gate.py", "advance.py",
-                "approve.py", "approvals.py", "git_state.py", "handoff.py", "mode.py",
+                "approve.py", "approvals.py", "git_state.py", "mode.py",
                 "busy.py", "stack_gate.py", "diff_checkpoint.py", "supervisor.py",
                 "state.py")
     # (module, enclosing function, read). The only readers of the journal:

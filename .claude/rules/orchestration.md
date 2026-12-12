@@ -129,14 +129,13 @@ to the context-absorption chain from `pipeline.md`.
 | Event | Script | What it enforces |
 |-------|--------|------------------|
 | `SessionStart` | `state.py --resume` | Injects in-flight runs so a new session resumes, not restarts. |
-| `PreToolUse` (Bash\|Edit\|Write) | `pretool_gate.py` | Denies `git commit` until commit is approved, `git push` until push is approved, any push to the protected branch (in `solo` mode, except the one-shot trunk push the User approved with `approve.py --trunk-push`), and code edits while a task is in the read-only `review` stage. Also **generic gates** (no config): work-branch name must be `<type>/task-<id>` and be cut from `main`; no AI-authorship trailer in commit messages; no em/en dash in written content; no writes under the runtime `~/.claude/` (exceptions: `~/.claude/plans/` - the harness's own plan-mode scratch area - and exactly `~/.claude/CLAUDE.md`, the user's own global memory file). Plus **stack-configured gates** from `pipeline.json` `gates` (filled at onboarding): destructive-command deny, live-REPL write deny, and optional `/dev/null` redirect deny. With `handoff.hard_edit_gate` on, code edits are also frozen while handoff debt exists and no task is mid-stage. Bookkeeping under `.claude/`, `.agentry/` and `docs/` is otherwise allowed. |
-| `Stop` | `stop_gate.py` | The non-stop engine. Blocks the stop and feeds back the next instruction while any task is advanceable or a ready backlog task remains. Reads the queue from `tasks/backlog/`, not a `status:` field, and only picks up a new task when the current approvals level grants the `take` checkpoint. **Blocks while any completed task lacks its handoff doc or its memory stamp** - the instruction it feeds back is "write the handoff first", then "distill and stamp it". Neither check reads whether a slot is free: a single task parked on the User - the normal state of a pipeline with a human in it - does not silence either. Driving an in-flight run still comes first, and surfacing a BLOCKED run still comes first; the debt is the last thing before the session is allowed to end. Before idling it also **reconciles status drift**: a merged task file still in `tasks/active/` (its run reached `done`, or `main` carries its `[task-id]` tag) is moved to `tasks/done/`, and a run whose file already left `active/` is closed - so file state and `run.db` never rot. Allows the stop only when every task is parked at a checkpoint, blocked, or done. |
+| `PreToolUse` (Bash\|Edit\|Write) | `pretool_gate.py` | Denies `git commit` until commit is approved, `git push` until push is approved, any push to the protected branch (in `solo` mode, except the one-shot trunk push the User approved with `approve.py --trunk-push`), and code edits while a task is in the read-only `review` stage. Also **generic gates** (no config): work-branch name must be `<type>/task-<id>` and be cut from `main`; no AI-authorship trailer in commit messages; no em/en dash in written content; no writes under the runtime `~/.claude/` (exceptions: `~/.claude/plans/` - the harness's own plan-mode scratch area - and exactly `~/.claude/CLAUDE.md`, the user's own global memory file). Plus **stack-configured gates** from `pipeline.json` `gates` (filled at onboarding): destructive-command deny, live-REPL write deny, and optional `/dev/null` redirect deny. Bookkeeping under `.claude/`, `.agentry/` and `docs/` is otherwise allowed. |
+| `Stop` | `stop_gate.py` | The non-stop engine. Blocks the stop and feeds back the next instruction while any task is advanceable or a ready backlog task remains. Reads the queue from `tasks/backlog/`, not a `status:` field, and only picks up a new task when the current approvals level grants the `take` checkpoint. **Blocks while any completed task lacks its memory stamp** - the instruction it feeds back is "distill and stamp it". The check does not read whether a slot is free: a single task parked on the User - the normal state of a pipeline with a human in it - does not silence it. Driving an in-flight run still comes first, and surfacing a BLOCKED run still comes first; the debt is the last thing before the session is allowed to end. Before idling it also **reconciles status drift**: a merged task file still in `tasks/active/` (its run reached `done`, or `main` carries its `[task-id]` tag) is moved to `tasks/done/`, and a run whose file already left `active/` is closed - so file state and `run.db` never rot. Allows the stop only when every task is parked at a checkpoint, blocked, or done. |
 
 More enforcement points live inside `advance.py` (not hooks, but deterministic gates on the transition it authorizes):
 
 - **Spec gate (registration):** a task may only ENTER the pipeline when its frontmatter names an `approved` spec via `spec: <id>` - or explicitly opts out with `spec: none` + a one-line reason. No silent improvisation: formalize -> plan -> spec -> task.
-- **Handoff gate (registration):** a new task is refused while ANY completed task above `handoff.baseline` (pipeline.json) lacks a valid handoff doc in `.agentry/tasks/handoffs/`. The invariant is "every done task documented before any subsequent registration", not strict N -> N+1 adjacency (the pipeline is edit-serialized but pipelined, so task N+1 may register while task N is still parked at `ready`). Validation, scaffolding and the User waiver live in `tools/pipeline/handoff.py`.
-- **Memory gate (registration):** a new task is also refused while any completed task above `memory.baseline` lacks its stamp in `.agentry/state/memory/`. Same baseline semantics, same fail-open contract, checked immediately after the handoff gate because the rows are distilled FROM the doc. The stamp is refused by `tools/memory/update.py` unless the store actually gained a row (or `--none` is passed), so satisfying the gate cannot be faked by touching a file.
+- **Memory gate (registration):** a new task is refused while any completed task above `memory.baseline` (pipeline.json) lacks its stamp in `.agentry/state/memory/`. The invariant is "every done task reviewed before any subsequent registration", not strict N -> N+1 adjacency (the pipeline is edit-serialized but pipelined, so task N+1 may register while task N is still parked at `ready`). The stamp is refused by `tools/memory/update.py` unless the store actually gained a row (or `--none` is passed), so satisfying the gate cannot be faked by touching a file.
 - **Backlog -> active on start:** `advance.py` itself moves the task file `backlog/ -> active/` when a task first registers - there is no separate "take" step for the model to do by hand.
 - **Merge-gated done:** a task reaches `done` only when `git_state.py` confirms `main` carries it (branch merged, or a `[task-id]` commit on `main`) - not when the branch was merely pushed. Until then `advance.py` parks the task saying a merge is still needed, and re-running it later is what actually moves the file `active/ -> done/`.
 
@@ -150,34 +149,15 @@ scripts run. The symptom of that block is not documented here.
 
 For each task, drive the deterministic FSM - never hand-wave a stage as done:
 
-0. **Handoff first.** Run `python "$AGENTRY_ROOT/tools/pipeline/handoff.py" --check`. It
-   exits non-zero for two different reasons and they need different answers, so
-   read the JSON rather than the exit code alone. `thread_problems` is an epic
-   thread document that is malformed or over `handoff.thread_max_bytes`: fix
-   that file yourself, there is no task to document and no agent to dispatch;
-   registration is unaffected, since `advance.py` reads `uncovered_done_tasks()`
-   and never this section. `handoff_debt` is the real chain debt. If it
-   reports debt, dispatch the NEXT task's assignee to write the handoff doc for the
-   completed task BEFORE registering anything: scaffold with `handoff.py --for
-   task-XXXX`, then the agent fills every section of
-   `.agentry/tasks/handoffs/task-XXXX.md`, and is instructed to write in its own
-   words (from the done task file, its merge diff on main, and the gate log),
-   reading `.agentry/project/project-context.md` and its OWN task's spec first,
-   so that the writing is the context absorption. What `handoff.py` enforces is
-   structure, not authorship: the frontmatter `task:` matches the filename, the
-   six required headings are present, no `FILL-ME` marker survives, each section
-   has at least 40 non-space characters and the body at least 500, `Context
-   loaded` confirms project-context.md and the spec (or `none`), and the file is
-   under the byte cap. Nothing compares the text with the task file, so a pasted
-   task description that meets those checks passes. `advance.py` refuses registration and the Stop hook blocks
-   the start message until the doc validates. `handoff.py --waive` is the
-   User-approved escape hatch - orchestrator-only, run it only after the User
-   explicitly approves in chat (same trust boundary as `approve.py`).
-   Then run `python "$AGENTRY_ROOT/tools/memory/update.py" --check` and clear what it
-   reports the same way: registration is refused on an unstamped completed task
-   as flatly as on an undocumented one, and the Stop hook will not let the
-   session end while either debt stands. Distill first, stamp second - the
-   stamp is refused unless the store really gained a row.
+0. **Memory first.** Run `python "$AGENTRY_ROOT/tools/memory/update.py" --check`. If it
+   reports debt, distill the completed task BEFORE registering anything: read
+   `.agentry/tasks/done/task-XXXX.md`, its merge diff on main and
+   `python "$AGENTRY_ROOT/tools/pipeline/events.py" --task task-XXXX`, record one
+   row per item with `memory.py --record`, then stamp with `update.py --stamp
+   --task task-XXXX`. Registration is refused on an unstamped completed task, and
+   the Stop hook will not let the session end while that debt stands. Distill
+   first, stamp second - the stamp is refused unless the store really gained a
+   row.
 1. **Start.** Create the branch per `git-workflow.md` - **from up-to-date `main`
    only, never from another branch** (verify with
    `git merge-base --is-ancestor origin/main HEAD`, which must exit `0`). Then run
@@ -201,11 +181,8 @@ For each task, drive the deterministic FSM - never hand-wave a stage as done:
    name; a task whose stack does not match its assignee is a task-creation defect.
    Every `implement` dispatch prompt MUST instruct the agent to read, before any
    code: (a) `.agentry/project/project-context.md`, (b) the task's spec (`spec:`
-   frontmatter). Do NOT tell it to read the last 1-3 handoff docs - the
-   `SubagentStart` hook (`handoff.py --inject`) already delivers the newest one
-   in full plus an index line per older document, so an instruction to read them
-   buys the same bytes a second time. Point it at the index instead: read an
-   older handoff only when the task needs that one.
+   frontmatter). The memory rows matching the task arrive injected by the
+   `SubagentStart` hook (`memory/inject.py`).
 3. **Advance.** When the agent reports done, run `advance.py --task task-XXXX`.
    The script runs the stage's exit gate itself and only advances on a real pass.
    On failure it bumps `retries` and tells you to fix and re-run; after the
@@ -372,9 +349,8 @@ orchestrator's alone and runs only after the User has decided, in an
   `--gate`, `--reject`, `--pause` or `--resume` it exits 2, and `--gate` or
   `--reject` on an abandoned run exits 2 too.
 
-The handoff and memory debt readers (`handoff.uncovered_done_tasks`,
-`update.unstamped_done_tasks`) skip an abandoned task, so it owes no doc and no
-stamp. An abandoned umbrella does not cover its subtasks' debt either
+The memory debt reader (`update.unstamped_done_tasks`) skips an abandoned
+task, so it owes no stamp. An abandoned umbrella does not cover its subtasks' debt either
 (`state.covering_umbrella`) and sweeps none of them (`state.move_swarm_subtasks`).
 The drift reconciler (`stop_gate` step 4) works from the folder and the run row,
 and an abandoned run is a `done` run to it.
@@ -424,23 +400,17 @@ of how likely they are to bite:
   to do and did not do it.
 
 **A marker's reach is wide; know it before setting one by hand.** A marker
-short-circuits the Stop hook ahead of everything that follows: both
-documentation-debt demands, the backlog queue and the drift reconciler all go
-quiet while any marker is fresh. A stale marker therefore silences all four of
+short-circuits the Stop hook ahead of everything that follows: the
+memory-debt demand, the backlog queue and the drift reconciler all go
+quiet while any marker is fresh. A stale marker therefore silences all three of
 those. The bound is `state.BUSY_TIMEOUT`, 900 seconds, after which
 every one of them speaks again - so a marker is a deferral, not permanent
 silence.
 
-**The orchestrator is not the only writer.** `handoff.py --for` writes a marker
-for the task it scaffolds, so the debt demand stays quiet while the agent fills
-the doc instead of ordering it to do what it is doing. `handoff.py --check` drops
-that marker as soon as the doc validates, so the normal path pays seconds rather
-than the full 900; the full 900 is paid only when the scaffold is never filled.
-
 **The marker has an owner, and the file is not yours to write.**
 `tools/pipeline/busy.py` is the only code that knows the marker's file name and
-format; `advance.py` (`--busy`/`--idle`, and the bracket around every gate),
-`handoff.py` and the Stop hook all go through it. Three consequences:
+format; `advance.py` (`--busy`/`--idle`, and the bracket around every gate)
+and the Stop hook go through it. Three consequences:
 
 - **The marker names the SESSION, not the writer.** It records `owner_pid`, the
   Claude Code process, read from `CLAUDE_PID` (Claude Code exports it into every
@@ -565,8 +535,8 @@ tree. A run holds its slot while it is in an editing stage, parked at a
 checkpoint, `blocked` or busy; a `paused` run and a finished one hold none. The
 queue pipelines past a task parked for the User. A queued umbrella waits until
 every slot is free, and while it runs nothing else starts; its start text is
-"create its branch per git-workflow.md". Doc-scaffold busy markers still silence the hook; markers
-of tree runs only count as slots. With `max_parallel` 1 or the flag off the
+"create its branch per git-workflow.md". A busy marker of a task with no live run
+still silences the hook; markers of tree runs only count as slots. With `max_parallel` 1 or the flag off the
 serial code path runs. `worktree.Doubt` from the slot count (run
 store unreadable) means no free slot: no start, and `approve.py` refuses the
 resume.
@@ -808,12 +778,12 @@ This project's specifics:
   an unlisted subtask stays. The sweep happens only when the umbrella's run row
   has `commit_approved` set, and a move never overwrites an existing
   destination file.
-- **Umbrella debt.** Handoff and memory-stamp debt is owed by the umbrella task
+- **Umbrella debt.** Memory-stamp debt is owed by the umbrella task
   alone. A done subtask whose covering umbrella (an umbrella run row at stage
   `done` with the commit approved, same non-empty `epic:`, the task in its
-  recorded `subtasks` list) is itself debt-checked is skipped by `handoff.py` and
-  `memory/update.py`, so one handoff doc and one stamp for the umbrella cover all
-  of its subtasks and no per-subtask waiver is needed. The umbrella's own debt is
+  recorded `subtasks` list) is itself debt-checked is skipped by
+  `memory/update.py`, so one stamp for the umbrella covers all
+  of its subtasks and no per-subtask stamp is needed. The umbrella's own debt is
   still reported. `git_state.task_in_main` matches the `[task-N]` tag only at
   the start of a commit message line: write `[task-N] feat: work`, not
   `feat: work [task-N]`.
@@ -845,7 +815,7 @@ This project's specifics:
   allowed). `qa-engineer` at the `test` stage needs its own `Swarm zone:` line
   to write at all. Every zoned agent can append to the board and write QA reports
   in the swarm state folder of the map's task, resolved under the workspace root
-  like `.agentry`; task files, `done/`, handoffs and the swarm folder of any other
+  like `.agentry`; task files, `done/` and the swarm folder of any other
   task stay denied. The readonly and docs profiles are not
   zone-gated. Not covered: an
   interpreter one-liner, a script the agent wrote and `npm install` writes, and
@@ -1122,7 +1092,7 @@ stage transition, gate result (command, exit status, duration; never the gate
 output), park, block, approval, rejection (with its reason), continuation,
 pause, resume, abandon, merge and close. Read it with
 `python "$AGENTRY_ROOT/tools/pipeline/events.py" --task T` (one task) or `--summary
-[--since DATE]` (all tasks); both print JSON. Handoff authors use `--task`.
+[--since DATE]` (all tasks); both print JSON. Memory distillation uses `--task`.
 
 `gate_log` in `run.db` is retired: nothing writes it, and an old store keeps its
 table and rows untouched (the journal copies them on its first creation). The

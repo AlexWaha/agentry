@@ -177,11 +177,10 @@ may write (e.g. `CHANGELOG.md`, `mkdocs.yml`)? [none]" -> write them as globs
 into `orchestrator_gate.extra_allow`. Keep `enabled: true` unless the user
 explicitly opts out of the gate.
 
-**B10. Memory + documentation chains.** Confirm the two post-task gates stay on
-[both on]: `memory.enabled` (distill every done task into `.agentry/memory/`
-layers before the next task; `memory.baseline` = highest pre-existing done task
-id when adopting mid-project, else empty) and `handoff.document_latest_on_start`
-(single-task backlog requires the latest main commit documented first). Ask for
+**B10. Memory chain.** Confirm the post-task gate stays on [on]: `memory.enabled`
+(distill every done task into `.agentry/memory/` layers before the next task;
+`memory.baseline` = highest pre-existing done task id when adopting
+mid-project, else empty). Ask for
 `{{COMM_LANG}}` - the language agents use when reporting to the User (e.g.
 English, Russian) - and replace it in `rules/communication.md`.
 

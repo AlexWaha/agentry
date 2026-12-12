@@ -22,7 +22,7 @@ The harness splits between the plugin and your project.
 | `.claude/settings.json` | Permissions and which rules load | You |
 | `.agentry/pipeline.json` | Stages, gates, retry budget, workflow mode | You |
 | `.agentry/project/` | Product, stack and architecture notes for agents | You |
-| `.agentry/tasks/` | `backlog/`, `active/`, `done/`, `epics/`, `handoffs/`, `templates/` | The pipeline |
+| `.agentry/tasks/` | `backlog/`, `active/`, `done/`, `epics/`, `templates/` | The pipeline |
 | `.agentry/plans/`, `.agentry/specs/` | Plans and specs agents write | Agents |
 | `.agentry/state/` | The three dials (`mode`, `approvals`, `swarm`), `run.db`, `events.db` | The pipeline |
 | `.agentry/memory/memory.db` | Lessons, patterns and a module map | Agents |
@@ -48,8 +48,7 @@ Values below are what this repository ships, which is a working example, not a r
 | `pipelines.build.stages[ready].auto_approve` | `[]` | Checkpoints the pipeline approves itself, for example `["commit"]`. Empty means you approve both |
 | `worktrees.enabled` | `false` | One git worktree per task, so tasks can edit in parallel |
 | `worktrees.max_parallel` | `2` | How many tasks may be in an editing stage at once when worktrees are on |
-| `handoff.baseline` | `""` | Highest task already done when you adopted Agentry. Tasks up to it need no handoff note. Empty means every done task is covered |
-| `memory.baseline` | `""` | The same idea for the memory review |
+| `memory.baseline` | `""` | Highest task already done when you adopted Agentry. Tasks up to it need no memory review. Empty means every done task is covered |
 | `orchestrator_gate.extra_allow` | `[]` | Extra path globs the orchestrator may write, such as `"CHANGELOG.md"` |
 | `supervisor.enabled` | `true` | A background process that watches the runs of the session that started it, parks a looping run and reports stalled or hung ones in its log. It never starts a session and exits when its session ends. It is bound to the session that started it: a second session open on the same lane has no daemon once the first one exits, until its own next SessionStart. Set `false` to switch it off |
 
@@ -84,4 +83,4 @@ If these files are empty or still contain `[PROJECT-SPECIFIC - REPLACE ME]` mark
 
 ## Keys to leave alone
 
-`continuation_ceiling`, `stop_hook_repeat_ceiling`, the `gates` block, the `handoff` size caps and the `supervisor` timing keys are tuned and tested together. Change them only when a specific symptom points at one, and read the `_comment` beside it first.
+`continuation_ceiling`, `stop_hook_repeat_ceiling`, the `gates` block and the `supervisor` timing keys are tuned and tested together. Change them only when a specific symptom points at one, and read the `_comment` beside it first.

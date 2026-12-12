@@ -22,8 +22,7 @@ from pathlib import Path
 
 # stack.md is the MAP SOURCE - substituting inside it would replace the {{TOKEN}}
 # keys in its own value table and destroy the map for later runs. Never touch it.
-SKIP_FILES = ("_onboarding.md", "_init-prompt.md", "handoff-template.md",
-              "stack.md")
+SKIP_FILES = ("_onboarding.md", "_init-prompt.md", "stack.md")
 ROW_RE = re.compile(r"^\|\s*`\{\{([A-Z_]+)\}\}`\s*\|\s*(.*?)\s*\|")
 SKIP_VALUE = re.compile(r"PROJECT-SPECIFIC|REPLACE ME|\{\{[A-Z_]+\}\}")
 

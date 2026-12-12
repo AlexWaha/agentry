@@ -25,13 +25,10 @@ only the hook scripts record one.
 - A task's state is the folder it sits in - `backlog/`, `active/`, or
   `done/` - not a `status:` field, so the file's location and the pipeline's
   record of it cannot drift apart.
-- The next task's assignee writes the previous task's handoff doc in their
-  own words before their own task can register; validation checks for six
-  named sections, each with a minimum length, no leftover scaffold marker,
-  and a 500-character minimum total, but it does not check whether the
-  words are actually the writer's own. This makes skipping the context
-  absorption the rule exists for cost more effort than doing it, rather than
-  assuming it happened.
+- A task takes its context from its task file, its spec, the project notes
+  and the memory store. The previous completed task must be distilled into the
+  store and stamped before the next task can register, so what a task learned
+  reaches the next one as memory rows.
 - Memory is one SQLite store with an FTS5 index, queried per dispatch with
   the actual task text, rather than a markdown file whose first lines get
   auto-injected regardless of relevance.
@@ -99,11 +96,6 @@ and commands in `project/stack.md`.
 - `gate` - the actual command (test suite, formatter, lint) that decides
   whether a stage passed; "green" means this command's real output, read
   this session, not an assumption.
-- `handoff doc` - the file in `.agentry/tasks/handoffs/` that the next task's
-  assignee writes about the previous task, in their own words, before their
-  own task can register. Validation checks structure and length (six named
-  sections, no scaffold marker, minimum length), not whether the content is
-  genuinely the writer's own.
 - `approvals level` - one of `manual`, `assisted`, `auto`: how many
   checkpoints clear without asking the User. `manual` grants nothing,
   `assisted` the commit only, `auto` take and commit. The shipped

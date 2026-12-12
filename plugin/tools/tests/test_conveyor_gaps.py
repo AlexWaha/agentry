@@ -21,9 +21,9 @@ every turn of a real session:
    write stage=NULL under an "advanced" message, because NULL is in neither the
    editing set nor awaiting_human and the Stop hook would read a free slot, which
    is properties 1 and 3 through another door;
-7. the handoff-debt and memory-debt checks run outside that free-slot branch, so
-   a task parked on the User - the normal state of a pipeline with a human in it -
-   does not switch off the only machine that reports undocumented work.
+7. the memory-debt check runs outside that free-slot branch, so a task parked on
+   the User - the normal state of a pipeline with a human in it - does not switch
+   off the only machine that reports an unreviewed task.
 """
 
 from __future__ import annotations
@@ -53,7 +53,6 @@ import approve
 import busy
 import gate as gate_module
 import git_state
-import handoff
 import state
 import stop_gate
 import tmproot
@@ -90,8 +89,8 @@ class _FakeConn:
 
 
 def decide_output_with(runs: list[dict], backlog=("task-0002",), pipeline=None,
-                       set_fields=None, debt=(), mem_debt=(), count_nags=False,
-                       busy=False, any_busy=False, latest=None, level=None,
+                       set_fields=None, mem_debt=(), count_nags=False,
+                       busy=False, any_busy=False, level=None,
                        marker_note="", drift=([], []), queue=None) -> dict | None:
     """stop_gate.decide() over a synthetic run set. Returns the hook's whole JSON
     output, or None when it printed nothing. No DB, no git, no task files.
@@ -107,10 +106,8 @@ def decide_output_with(runs: list[dict], backlog=("task-0002",), pipeline=None,
     the marker itself. busy_marker_note reads that directory too, so it is
     pinned to `marker_note` (empty unless a test is about the note).
 
-    debt / mem_debt default to none, so every assertion here is
-    about a pipeline with its documentation paid up. `latest` defaults to None
-    for the same reason, and it is a patch, so a probe that forgets to pass it
-    silently tests a branch that cannot fire - so a green result there proves nothing.
+    mem_debt defaults to none, so every assertion here is
+    about a pipeline with its memory reviews paid up.
 
     count_nags is off by default, which is deliberate and not laziness. The real
     counter persists in a file under state.STATE_DIR: left live it would make
@@ -143,9 +140,7 @@ def decide_output_with(runs: list[dict], backlog=("task-0002",), pipeline=None,
             unittest.mock.patch.object(stop_gate.state, "set_fields",
                                        set_fields or unittest.mock.MagicMock()), \
             unittest.mock.patch.object(stop_gate, "read_backlog", return_value=queue), \
-            unittest.mock.patch.object(stop_gate, "handoff_debt", return_value=list(debt)), \
             unittest.mock.patch.object(stop_gate, "memory_debt", return_value=list(mem_debt)), \
-            unittest.mock.patch.object(stop_gate, "latest_undocumented", return_value=latest), \
             unittest.mock.patch.object(stop_gate, "reconcile_status_drift", return_value=drift), \
             approval_patch, \
             unittest.mock.patch.object(stop_gate, "busy_marker_fresh", return_value=busy), \
@@ -222,94 +217,73 @@ class FreeSlotTest(unittest.TestCase):
 
 
 class DocumentationDebtTest(unittest.TestCase):
-    """The handoff-debt and memory-debt checks do not depend on the free-slot
-    calculation, so a task parked on a human does not switch them off.
+    """The memory-debt check does not depend on the free-slot calculation, so a
+    task parked on a human does not switch it off.
 
-    With one task parked blocked and two done tasks undocumented,
-    `handoff.py --check` reports 2 and the Stop hook must not allow the stop
+    With one task parked blocked and two done tasks unstamped,
+    `update.py --check` reports 2 and the Stop hook must not allow the stop
     without a word. "Some task is waiting for the User" is the normal state of
     a pipeline with a human in it, so it cannot disable the check.
 
-    A completed task's documentation is owed whether or not another task is
-    parked, so neither check reads the free slot."""
+    A completed task's memory review is owed whether or not another task is
+    parked, so the check does not read the free slot."""
 
-    HANDOFF = ({"task": "task-0067",
-                "reason": "no handoff doc at .agentry/tasks/handoffs/task-0067.md"},)
     MEMORY = ({"task": "task-0067",
                "reason": "memory layers not reviewed after completion"},)
 
-    def test_handoff_debt_is_reported_while_a_blocked_run_holds_the_slot(self):
-        # A blocked run already surfaced (so step 1 is
-        # silent about it) plus outstanding handoff debt. The hook must not
-        # return None and allow the stop with nothing objecting.
-        reason = decide_with([run(stage="implement", status=state.ST_BLOCKED,
-                                  awaiting_human=stop_gate.AWAITING_BLOCKED)],
-                             debt=self.HANDOFF)
-        self.assertIsNotNone(reason)
-        self.assertIn("task-0067", reason)
-        self.assertIn("handoff", reason.lower())
-
-    def test_handoff_debt_is_reported_with_an_empty_backlog(self):
-        # The debt is owed by a COMPLETED task, so it does not depend on there
-        # being a next task to gate. An empty queue must still enter the debt
-        # branch with the slot free.
-        reason = decide_with([], backlog=(), debt=self.HANDOFF)
-        self.assertIsNotNone(reason)
-        self.assertIn("task-0067", reason)
-        self.assertIn("handoff", reason.lower())
-
-    def test_handoff_debt_is_reported_while_the_ceo_reads_a_diff(self):
-        for awaiting in ("commit", "push", "merge"):
-            with self.subTest(awaiting_human=awaiting):
-                reason = decide_with([run(stage="ready", awaiting_human=awaiting)],
-                                     debt=self.HANDOFF)
-                self.assertIsNotNone(reason)
-                self.assertIn("task-0067", reason)
-
     def test_memory_debt_is_reported_while_a_blocked_run_holds_the_slot(self):
+        # A blocked run already surfaced (so step 2 is silent about it) plus
+        # outstanding memory debt. The hook must not return None and allow the
+        # stop with nothing objecting.
         reason = decide_with([run(stage="implement", status=state.ST_BLOCKED,
                                   awaiting_human=stop_gate.AWAITING_BLOCKED)],
-                             debt=(), mem_debt=self.MEMORY)
+                             mem_debt=self.MEMORY)
         self.assertIsNotNone(reason)
         self.assertIn("task-0067", reason)
         self.assertIn("memory", reason.lower())
+
+    def test_memory_debt_is_reported_with_an_empty_backlog(self):
+        # The debt is owed by a COMPLETED task, so it does not depend on there
+        # being a next task to gate. An empty queue must still enter the debt
+        # branch with the slot free.
+        reason = decide_with([], backlog=(), mem_debt=self.MEMORY)
+        self.assertIsNotNone(reason)
+        self.assertIn("task-0067", reason)
+        self.assertIn("memory", reason.lower())
+
+    def test_memory_debt_is_reported_while_the_ceo_reads_a_diff(self):
+        for awaiting in ("commit", "push", "merge"):
+            with self.subTest(awaiting_human=awaiting):
+                reason = decide_with([run(stage="ready", awaiting_human=awaiting)],
+                                     mem_debt=self.MEMORY)
+                self.assertIsNotNone(reason)
+                self.assertIn("task-0067", reason)
 
     def test_the_debt_message_names_the_command_that_clears_it(self):
         # A gate that refuses without saying how to satisfy it costs a round
         # trip every time.
         reason = decide_with([run(stage="ready", awaiting_human="commit")],
-                             debt=self.HANDOFF)
-        self.assertIn('handoff.py" --for task-0067', reason)
-        reason = decide_with([run(stage="ready", awaiting_human="commit")],
                              mem_debt=self.MEMORY)
         self.assertIn('update.py" --stamp --task task-0067', reason)
-
-    def test_handoff_debt_is_reported_before_memory_debt(self):
-        # A doc must exist before it can be distilled, so the order is not
-        # cosmetic: reporting the memory debt first would ask for a
-        # distillation of a document nobody has written.
-        reason = decide_with([run(stage="ready", awaiting_human="commit")],
-                             debt=self.HANDOFF, mem_debt=self.MEMORY)
-        self.assertIn("handoff", reason.lower())
-        self.assertNotIn("--stamp", reason)
+        self.assertIn("events.py --task task-0067", reason)
 
     def test_driving_an_in_flight_stage_still_outranks_the_debt(self):
         # Precedence guard: the debt report is the last thing before idling, not
         # a new way to interrupt a stage that is actually being advanced.
-        reason = decide_with([run(stage="implement")], debt=self.HANDOFF)
+        reason = decide_with([run(stage="implement")], mem_debt=self.MEMORY)
         self.assertIn("task-0001 is at stage 'implement'", reason)
 
     def test_surfacing_a_blocked_run_still_outranks_the_debt(self):
         # Same precedence, for the run nobody is driving: the User hears about
         # the blocker first, and the debt on the stop after it.
         reason = decide_with([run(stage="implement", status=state.ST_BLOCKED)],
-                             debt=self.HANDOFF)
+                             mem_debt=self.MEMORY)
         self.assertIn("task-0001 is parked BLOCKED", reason)
 
     def test_starting_a_task_still_gates_on_the_debt_first(self):
         # With a free slot and a ready task, the debt is framed as the thing to
         # do before starting it.
-        reason = decide_with([], debt=self.HANDOFF)
+        reason = decide_with([], mem_debt=self.MEMORY)
         self.assertIn("Before starting task-0002", reason)
         self.assertIn("task-0067", reason)
 
@@ -324,17 +298,16 @@ class DebtNagBoundTest(unittest.TestCase):
     """The debt block repeats, and repeating has to end somewhere.
 
     The reasoning that lets it repeat at all is that the agent can clear the
-    debt, which assumes the demand is satisfiable. A handoff doc that keeps
-    failing `min_section_chars`, or a store that keeps refusing the stamp, makes
-    it unsatisfiable - and then an unbounded block is the stop loop the module
-    docstring promises never to create. Every other branch in decide() bounds
-    itself; this one does too.
+    debt, which assumes the demand is satisfiable. A store that keeps refusing
+    the stamp makes it unsatisfiable - and then an unbounded block is the stop
+    loop the module docstring promises never to create. Every other branch in
+    decide() bounds itself; this one does too.
 
     Both properties are pinned here, because a fix for either one alone is a
     defect: the debt must still be raised, and the raising must terminate."""
 
-    DEBT = ({"task": "task-0067", "reason": "section 'Key decisions' is too thin"},)
     MEM = ({"task": "task-0067", "reason": "memory layers not reviewed"},)
+    OTHER = ({"task": "task-0068", "reason": "memory layers not reviewed"},)
 
     def setUp(self):
         self.tmp = tmproot.sandbox(self, "debtnag")
@@ -350,12 +323,12 @@ class DebtNagBoundTest(unittest.TestCase):
     def test_the_debt_is_raised_up_to_the_ceiling_then_escalated_then_silent(self):
         for n in range(1, stop_gate.DEBT_NAG_CEILING + 1):
             with self.subTest(stop=n):
-                reason = self.stop(debt=self.DEBT)
-                self.assertIn("has no valid handoff doc", reason)
+                reason = self.stop(mem_debt=self.MEM)
+                self.assertIn("has not been distilled", reason)
                 self.assertNotIn("AskUserQuestion", reason)
 
         # One escalation, naming the card and saying it will not repeat.
-        reason = self.stop(debt=self.DEBT)
+        reason = self.stop(mem_debt=self.MEM)
         self.assertIn("AskUserQuestion", reason)
         self.assertIn("task-0067", reason)
         self.assertIn(f"survived {stop_gate.DEBT_NAG_CEILING} stops", reason)
@@ -363,31 +336,32 @@ class DebtNagBoundTest(unittest.TestCase):
         # And then the session can actually end, which is the whole point.
         for n in range(3):
             with self.subTest(after_escalation=n):
-                self.assertIsNone(self.stop(debt=self.DEBT))
+                self.assertIsNone(self.stop(mem_debt=self.MEM))
 
     def test_the_count_survives_the_process(self):
         # Each stop is a fresh interpreter, so a counter in memory would reset
         # every time and bound nothing. The file is the mechanism.
-        self.stop(debt=self.DEBT)
+        self.stop(mem_debt=self.MEM)
         self.assertEqual(
-            {"key": "handoff:task-0067", "count": 1},
+            {"key": "memory:task-0067", "count": 1},
             json.loads((self.tmp / stop_gate.DEBT_NAG_FILE).read_text(encoding="utf-8")))
 
     def test_a_different_debt_starts_its_own_budget(self):
         for _ in range(stop_gate.DEBT_NAG_CEILING + 2):
-            self.stop(debt=self.DEBT)
-        # Progress on the handoff half is not a spent budget for the memory half.
-        reason = self.stop(mem_debt=self.MEM)
+            self.stop(mem_debt=self.MEM)
+        # A spent budget for one task is not a spent budget for another.
+        reason = self.stop(mem_debt=self.OTHER)
+        self.assertIn("task-0068", reason)
         self.assertIn("has not been distilled", reason)
         self.assertNotIn("AskUserQuestion", reason)
 
     def test_paying_the_debt_restores_the_full_budget(self):
         for _ in range(stop_gate.DEBT_NAG_CEILING + 2):
-            self.stop(debt=self.DEBT)
+            self.stop(mem_debt=self.MEM)
         self.assertIsNone(self.stop())                     # debt paid, count cleared
         self.assertFalse((self.tmp / stop_gate.DEBT_NAG_FILE).exists())
-        reason = self.stop(debt=self.DEBT)                 # a NEW debt, later
-        self.assertIn("has no valid handoff doc", reason)
+        reason = self.stop(mem_debt=self.MEM)              # a NEW debt, later
+        self.assertIn("has not been distilled", reason)
 
     def test_a_corrupt_counter_file_heals_instead_of_pinning_the_count_at_one(self):
         # A process killed mid-write leaves a file json.loads cannot parse. While
@@ -398,7 +372,7 @@ class DebtNagBoundTest(unittest.TestCase):
         for junk in ("{not json", "", "[1, 2, 3]", "42"):
             with self.subTest(junk=junk):
                 (self.tmp / stop_gate.DEBT_NAG_FILE).write_text(junk, encoding="utf-8")
-                self.assertEqual([1, 2, 3], [stop_gate.debt_nags("handoff:task-0067")
+                self.assertEqual([1, 2, 3], [stop_gate.debt_nags("memory:task-0067")
                                              for _ in range(3)])
 
     def test_a_corrupt_counter_file_still_escalates_through_decide(self):
@@ -406,9 +380,9 @@ class DebtNagBoundTest(unittest.TestCase):
         (self.tmp / stop_gate.DEBT_NAG_FILE).write_text("{not json", encoding="utf-8")
         for n in range(stop_gate.DEBT_NAG_CEILING):
             with self.subTest(stop=n + 1):
-                self.assertIn("has no valid handoff doc", self.stop(debt=self.DEBT))
-        self.assertIn("AskUserQuestion", self.stop(debt=self.DEBT))
-        self.assertIsNone(self.stop(debt=self.DEBT))
+                self.assertIn("has not been distilled", self.stop(mem_debt=self.MEM))
+        self.assertIn("AskUserQuestion", self.stop(mem_debt=self.MEM))
+        self.assertIsNone(self.stop(mem_debt=self.MEM))
 
     def test_a_counter_that_cannot_persist_keeps_reporting_rather_than_going_quiet(self):
         # debt_nags() returns 1 on any internal error, which is what a state dir
@@ -417,17 +391,17 @@ class DebtNagBoundTest(unittest.TestCase):
         # count_nags=False forces exactly that value.
         for n in range(5):
             with self.subTest(stop=n):
-                self.assertIn("has no valid handoff doc",
+                self.assertIn("has not been distilled",
                               decide_with([run(stage="ready", awaiting_human="commit")],
-                                          debt=self.DEBT))
+                                          mem_debt=self.MEM))
 
 
 class StopHookActiveBackstopTest(unittest.TestCase):
     """The reason-repeat backstop: `stop_hook_active` honoured as a last resort.
 
-    Every one of the eleven block sites has a budget, so the question
+    Every one of the eight block sites has a budget, so the question
     this class has to answer first is what is left for a backstop to catch. Two
-    things, and both are pinned below. Five of those budgets are per RUN and per
+    things, and both are pinned below. Three of those budgets are per RUN and per
     STAGE, so a loop that keeps the stage moving - or that never charges at all
     because its branch re-enters before the write - spends nothing; and three
     sites are bounded by an ARGUMENT rather than by a counter ("this can only
@@ -437,10 +411,10 @@ class StopHookActiveBackstopTest(unittest.TestCase):
     The danger in the other direction is a
     global quiet path that silences a demand nothing else reports. So the tests
     that matter most here are the negative ones - the blocked-run surfacing and
-    both documentation demands must survive the backstop, and a trip that has no
+    the memory demands must survive the backstop, and a trip that has no
     run to park must escalate rather than go quiet."""
 
-    DEBT = ({"task": "task-0067", "reason": "section 'Key decisions' is too thin"},)
+    MEM = ({"task": "task-0067", "reason": "memory layers not reviewed"},)
 
     def setUp(self):
         self.PIPE = {"stop_hook_repeat_ceiling": 3}
@@ -588,7 +562,7 @@ class StopHookActiveBackstopTest(unittest.TestCase):
         self.assertEqual([], self.parked())
 
     def test_a_demand_with_no_run_to_park_escalates_instead_of_going_quiet(self):
-        # Site 11's residual risk, and both debt demands. There is
+        # Site 11's residual risk, and the debt demands. There is
         # nothing to park, so the trip MUST speak. Going quiet here would be the
         # silent halt rules/orchestration.md says never to buy over noise.
         for n in (1, 2):
@@ -632,12 +606,12 @@ class StopHookActiveBackstopTest(unittest.TestCase):
         self.assertIn("task-0004 is parked BLOCKED", second)
 
     def test_the_debt_demand_is_still_raised_and_its_escalation_still_lands(self):
-        # The two demands nothing else in the harness reports. The backstop may
-        # defer them; it may not replace bounded_block()'s escalation with
+        # The demand nothing else in the harness reports. The backstop may
+        # defer it; it may not replace bounded_block()'s escalation with
         # silence. Run the real nag counter so both bounds interact for real.
         runs = [run(stage="ready", awaiting_human="commit")]
-        seen = [self.stop(runs, debt=self.DEBT, count_nags=True) for _ in range(6)]
-        self.assertTrue(any(s and "has no valid handoff doc" in s for s in seen),
+        seen = [self.stop(runs, mem_debt=self.MEM, count_nags=True) for _ in range(6)]
+        self.assertTrue(any(s and "has not been distilled" in s for s in seen),
                         "the debt was never uttered")
         self.assertTrue(any(s and "AskUserQuestion" in s for s in seen),
                         "the debt was swallowed before it could escalate")
@@ -686,7 +660,7 @@ class BlockedRunSurfacingBoundTest(unittest.TestCase):
     must not be silenced by the marker that bounds it. So the sequence
     below runs three consecutive stops over one blocked run."""
 
-    DEBT = ({"task": "task-0067", "reason": "no handoff doc"},)
+    MEM = ({"task": "task-0067", "reason": "no memory stamp"},)
 
     def blocked(self, surfaced: bool) -> list[dict]:
         return [run(stage="implement", status=state.ST_BLOCKED,
@@ -703,7 +677,7 @@ class BlockedRunSurfacingBoundTest(unittest.TestCase):
                 self.assertIsNone(decide_with(self.blocked(True)))
 
     def test_surfaced_once_and_the_debt_is_still_reported_after(self):
-        first = decide_with(self.blocked(False), debt=self.DEBT)
+        first = decide_with(self.blocked(False), mem_debt=self.MEM)
         self.assertIn("task-0001 is parked BLOCKED", first)
         self.assertNotIn("task-0067", first)
 
@@ -711,7 +685,7 @@ class BlockedRunSurfacingBoundTest(unittest.TestCase):
         # the marker must not hide is. Both properties, simultaneously.
         for i in range(3):
             with self.subTest(stop=i + 2):
-                later = decide_with(self.blocked(True), debt=self.DEBT)
+                later = decide_with(self.blocked(True), mem_debt=self.MEM)
                 self.assertNotIn("is parked BLOCKED", later)
                 self.assertIn("task-0067", later)
 
@@ -721,11 +695,11 @@ class BlockedRunSurfacingBoundTest(unittest.TestCase):
 
 
 class MemoryStampRegistrationGateTest(unittest.TestCase):
-    """The next registration is blocked until this task's handoff doc exists AND
-    its memory review is stamped.
+    """The next registration is blocked until the finished task's memory review
+    is stamped.
 
-    The handoff half and the memory half are each enforced by advance.py; a
-    pipeline that closes a task unstamped must be refused.
+    The gate is enforced by advance.py; a pipeline that closes a task unstamped
+    must be refused.
 
     The gate is invisible while someone volunteers to do its job: the
     orchestrator stamps by hand out of habit, so a stamp that already exists
@@ -756,12 +730,10 @@ class MemoryStampRegistrationGateTest(unittest.TestCase):
             self.addCleanup(p.stop)
         # Forced on rather than read from the shipped pipeline.json: a test that
         # passes because of config can leave a gate switched off unnoticed.
-        for target, name, value in (
-                (memory_update, "cfg", {"enabled": True, "baseline": ""}),
-                (handoff, "uncovered_done_tasks", [])):
-            p = unittest.mock.patch.object(target, name, return_value=value)
-            p.start()
-            self.addCleanup(p.stop)
+        p = unittest.mock.patch.object(
+            memory_update, "cfg", return_value={"enabled": True, "baseline": ""})
+        p.start()
+        self.addCleanup(p.stop)
 
     def test_an_unstamped_completed_task_refuses_the_next_registration(self):
         refusal = advance.check_task_ready("task-0100")
@@ -769,7 +741,7 @@ class MemoryStampRegistrationGateTest(unittest.TestCase):
         self.assertIn("memory", refusal.lower())
 
     def test_the_refusal_names_the_command_that_satisfies_it(self):
-        # As the handoff gate's message does. A gate that refuses without saying
+        # A gate that refuses without saying
         # how to clear it costs a round trip every single time.
         refusal = advance.check_task_ready("task-0100")
         self.assertIn('memory.py" --record', refusal)
@@ -789,45 +761,6 @@ class MemoryStampRegistrationGateTest(unittest.TestCase):
                 memory_update, "cfg",
                 return_value={"enabled": True, "baseline": "task-0099"}):
             self.assertEqual("", advance.check_task_ready("task-0100"))
-
-    def test_the_handoff_debt_is_reported_before_the_memory_debt(self):
-        # Order is not cosmetic: the memory rows are distilled FROM the handoff
-        # doc, so demanding the distillation of a document nobody has written
-        # yet is an instruction that cannot be followed.
-        with unittest.mock.patch.object(
-                handoff, "uncovered_done_tasks",
-                return_value=[{"task": "task-0099", "reason": "no handoff doc"}]):
-            refusal = advance.check_task_ready("task-0100")
-        self.assertIn("handoff debt", refusal)
-        self.assertNotIn("--stamp", refusal)
-
-    def stamp_it(self, task="task-0099"):
-        (self.stamps / f"{task}.json").write_text(
-            f'{{"task": "{task}", "stamped_at": "2026-09-14T00:00:00+00:00", '
-            f'"counts": {{"lesson": 1}}, "none": false}}', encoding="utf-8")
-
-    def criteria_less(self):
-        (self.dirs["active"] / "task-0100.md").write_text(
-            "---\ntask: task-0100\nspec: none\n---\n", encoding="utf-8")
-
-    def test_a_broken_handoff_checker_does_not_blind_the_other_checks(self):
-        # The handoff call must not sit bare under check_task_ready's blanket
-        # `except Exception: return ""`, or a broken handoff.py returns "allow"
-        # past the acceptance-criteria check and the spec-approval gate - the
-        # pipeline's floor - and not merely past its own gate. One checker's
-        # failure may only disable that checker.
-        self.stamp_it()
-        self.criteria_less()
-        with unittest.mock.patch.object(handoff, "uncovered_done_tasks",
-                                        side_effect=RuntimeError("boom")):
-            self.assertIn("Acceptance Criteria", advance.check_task_ready("task-0100"))
-
-    def test_a_broken_handoff_checker_still_lets_the_memory_gate_fire(self):
-        # The other half of the same containment: the check AFTER the broken one
-        # must still run, not just the ones before it.
-        with unittest.mock.patch.object(handoff, "uncovered_done_tasks",
-                                        side_effect=RuntimeError("boom")):
-            self.assertIn("memory debt", advance.check_task_ready("task-0100"))
 
     def test_a_broken_memory_module_does_not_block_registration(self):
         # Fail-open, like every other gate here: a checker bug must not stop
@@ -1572,7 +1505,7 @@ class ContinuationBoundTest(unittest.TestCase):
     reasons unrelated to looping. So every bound below is asserted together with
     the stop before it, which must still drive the work.
 
-    The eleven block sites in decide(), N of N, and which door each goes
+    The eight block sites in decide(), N of N, and which door each goes
     through:
 
       charge() - blocks on a run, spends that stage's continuation budget:
@@ -1581,21 +1514,15 @@ class ContinuationBoundTest(unittest.TestCase):
         3. editing stage, in progress
       bounded_block() - blocks on something with NO run row, spends the nag
       budget for that demand's key:
-        4. handoff debt before starting a backlog task      key `handoff:`
-        5. memory debt before starting a backlog task       key `memory:`
-        6. the latest merged task undocumented              key `main-handoff:`
-        7. handoff debt with no other work to drive         key `handoff:`
-        8. memory debt with no other work to drive          key `memory:`
-      Site 6's namespace is not decoration: the reconciliation at the top of
-      decide() clears a key only when its namespace was evaluated, and site 6's
-      source (latest_undocumented) is not evaluated there. Bounds asserted by
-      DebtBoundBeforeStartingTest, site 6 included.
+        4. memory debt before starting a backlog task       key `memory:`
+        5. memory debt with no other work to drive          key `memory:`
+      Bounds asserted by DebtBoundBeforeStartingTest.
       deliberately uncounted, because they cannot repeat:
-        9. surfacing a BLOCKED run - one-shot, marked by `awaiting_human`
-       10. drift reconciliation - it reconciles BEFORE blocking, so the next
+        6. surfacing a BLOCKED run - one-shot, marked by `awaiting_human`
+        7. drift reconciliation - it reconciles BEFORE blocking, so the next
            stop finds nothing left to reconcile
       deliberately uncounted, and the one residual risk:
-       11. "start the next ready task" - there is no run to charge (that is what
+        8. "start the next ready task" - there is no run to charge (that is what
            the instruction asks the orchestrator to create), and bounding it
            would make the queue go silent, which is the halt failure
            rules/orchestration.md says never to buy. It repeats only while the
@@ -1699,12 +1626,12 @@ class ContinuationBoundTest(unittest.TestCase):
     def test_a_fresh_marker_anywhere_silences_every_run_less_branch(self):
         # Debt, the queue and the drift reconciler all talk to an agent that is
         # already working.
-        debt = ({"task": "task-0067", "reason": "no handoff doc"},)
-        for kw in ({"debt": debt}, {"mem_debt": debt}, {}):
+        debt = ({"task": "task-0067", "reason": "no memory stamp"},)
+        for kw in ({"mem_debt": debt}, {}):
             with self.subTest(**kw):
                 self.assertIsNone(decide_with([], any_busy=True, **kw))
         # Control: without the marker each of those DOES speak up.
-        self.assertIn("task-0067", decide_with([], debt=debt))
+        self.assertIn("task-0067", decide_with([], mem_debt=debt))
         self.assertIn("Start the next ready task", decide_with([]))
 
     def test_continuations_has_exactly_one_writer(self):
@@ -1716,15 +1643,15 @@ class ContinuationBoundTest(unittest.TestCase):
         self.assertIn("continuations=cont", inspect.getsource(stop_gate.charge))
 
     def test_every_block_site_in_decide_is_accounted_for(self):
-        # Twelve. Eleven are enumerated in this class's docstring; the twelfth
+        # Nine. Eight are enumerated in this class's docstring; the ninth
         # is the run-loop branch for a live run on a stage its own
         # flow defines and editing_stages does not name. It goes through the
-        # charge() door like the other five run-bearing sites, which is what
+        # charge() door like the other run-bearing sites, which is what
         # UnlistedStageIsDrivenTest asserts on the counter itself. A new branch
         # changes a count here and the author has to say which door it uses.
         src = inspect.getsource(stop_gate.decide)
         self.assertEqual(7, src.count("return block("))
-        self.assertEqual(5, src.count("return bounded_block("))
+        self.assertEqual(2, src.count("return bounded_block("))
         # And none of them may reach the channel directly. block() is where the
         # reason-repeat backstop lives and bounded_block() routes
         # through it, so emit() is the one way to print a block WITHOUT a bound.
@@ -1751,23 +1678,15 @@ class ReadyStageOccupiesTest(unittest.TestCase):
                       decide_with([run(stage="done")]))
 
 
-# Site 6's demand: the newest task-tagged commit on main with no handoff doc.
-# Module level rather than a class attribute, which ruff reads as a mutable
-# default (RUF012) - the sibling DEBT/MEM fixtures are tuples and escape it.
-LATEST_UNDOCUMENTED = {"task": "task-0077", "sha": "abcdef123456",
-                       "reason": "no handoff doc"}
-
-
 class DebtBoundBeforeStartingTest(unittest.TestCase):
-    """The debt block that gates a backlog task was the unbounded copy.
+    """The debt block that gates a backlog task is bounded.
 
-    Its twin, the one that fires when there is nothing else to drive, has been
-    bounded; this one must be bounded too, as it is
-    the copy that fires while a backlog task waits. Both spend the same budget,
-    keyed by the debt, because it is one debt and which copy speaks depends only
-    on whether a backlog task happened to exist."""
+    Its twin, the one that fires when there is nothing else to drive, is
+    bounded too. Both spend the same budget, keyed by the debt, because it is
+    one debt and which copy speaks depends only on whether a backlog task
+    happened to exist."""
 
-    DEBT = ({"task": "task-0067", "reason": "no handoff doc"},)
+    MEM = ({"task": "task-0067", "reason": "no memory stamp"},)
 
     def setUp(self):
         self.tmp = tmproot.sandbox(self, "startdebt")
@@ -1782,17 +1701,17 @@ class DebtBoundBeforeStartingTest(unittest.TestCase):
     def test_the_debt_gates_the_start_then_escalates_then_goes_quiet(self):
         for n in range(1, stop_gate.DEBT_NAG_CEILING + 1):
             with self.subTest(stop=n):
-                reason = self.stop(debt=self.DEBT)
+                reason = self.stop(mem_debt=self.MEM)
                 self.assertIn("Before starting task-0002", reason)
                 self.assertNotIn("AskUserQuestion", reason)
 
-        reason = self.stop(debt=self.DEBT)
+        reason = self.stop(mem_debt=self.MEM)
         self.assertIn("AskUserQuestion", reason)
         self.assertIn("task-0067", reason)
 
         for n in range(3):
             with self.subTest(after_escalation=n):
-                self.assertIsNone(self.stop(debt=self.DEBT))
+                self.assertIsNone(self.stop(mem_debt=self.MEM))
 
     def test_a_spent_key_does_not_mute_the_same_demand_when_it_recurs(self):
         """A spent nag key must not outlive the demand that spent it.
@@ -1800,118 +1719,36 @@ class DebtBoundBeforeStartingTest(unittest.TestCase):
         The clearing must not sit at the LAST branch of decide(), which the run
         loop returns before on every stop that has work to drive. With the
         budget spent and three stops with an editing run in flight, a file still
-        holding {"key": "handoff:task-0067", "count": 5} would let the same
+        holding {"key": "memory:task-0067", "count": 5} would let the same
         demand recur without being uttered once. The count
         is bookkeeping, so it is reconciled above the loop, on every stop."""
         for _ in range(stop_gate.DEBT_NAG_CEILING + 2):
-            self.stop(debt=self.DEBT)
+            self.stop(mem_debt=self.MEM)
         # Stops with a run to drive: the loop returns and every branch below it
-        # is skipped. The debt is gone in this window (the doc was written).
+        # is skipped. The debt is gone in this window (the stamp was written).
         for _ in range(3):
             decide_with([run(stage="implement")], count_nags=True)
         self.assertFalse((self.tmp / stop_gate.DEBT_NAG_FILE).exists())
-        # The doc is edited back below min_section_chars later on.
-        reason = self.stop(debt=self.DEBT)
+        # The stamp is removed later on.
+        reason = self.stop(mem_debt=self.MEM)
         self.assertIn("Before starting task-0002", reason)
-        self.assertNotIn("AskUserQuestion", reason)
-
-    def test_the_merged_task_demand_escalates_then_goes_quiet(self):
-        """Site 6 is bounded by a namespace of its own, and needs its own test.
-
-        It fires only when handoff and memory debt are both empty, so the
-        reconciliation at the top of decide() sees an EMPTY live set on exactly
-        the stops this demand speaks on. Sharing the `handoff:` namespace made
-        every one of those stops look like "that key is dead": eight
-        consecutive stops all at count 1, never escalating and never muting.
-        `main-handoff:` is outside RECONCILED_PREFIXES, so an evaluation that
-        did not look at it leaves it alone."""
-        for n in range(1, stop_gate.DEBT_NAG_CEILING + 1):
-            with self.subTest(stop=n):
-                reason = self.stop(latest=LATEST_UNDOCUMENTED)
-                self.assertIn("task-0077", reason)
-                self.assertNotIn("AskUserQuestion", reason)
-
-        self.assertIn("AskUserQuestion", self.stop(latest=LATEST_UNDOCUMENTED))
-        for n in range(3):
-            with self.subTest(after_escalation=n):
-                self.assertIsNone(self.stop(latest=LATEST_UNDOCUMENTED))
-
-    def test_the_merged_task_demand_keeps_its_own_budget(self):
-        # The namespace must separate the budgets in both directions: spending
-        # the handoff budget must not mute a demand that has said nothing.
-        for _ in range(stop_gate.DEBT_NAG_CEILING + 2):
-            self.stop(debt=self.DEBT)
-        reason = self.stop(latest=LATEST_UNDOCUMENTED)
-        self.assertIn("task-0077", reason)
         self.assertNotIn("AskUserQuestion", reason)
 
     def test_an_outstanding_key_keeps_its_spent_budget(self):
         # The other half: clearing per key must not hand a live demand a fresh
         # budget on every stop, which would make the bound unreachable.
         for _ in range(stop_gate.DEBT_NAG_CEILING):
-            self.stop(debt=self.DEBT)
-        self.assertIn("AskUserQuestion", self.stop(debt=self.DEBT))
+            self.stop(mem_debt=self.MEM)
+        self.assertIn("AskUserQuestion", self.stop(mem_debt=self.MEM))
 
     def test_the_two_copies_of_one_debt_share_one_budget(self):
         # Spend it through the free-slot copy...
         for _ in range(stop_gate.DEBT_NAG_CEILING + 2):
-            self.stop(debt=self.DEBT)
+            self.stop(mem_debt=self.MEM)
         # ...and the no-work-to-drive copy is spent too. Two budgets for one
         # demand would mean twice as many stops before the User hears about it.
         self.assertIsNone(decide_with([run(stage="ready", awaiting_human="commit")],
-                                      count_nags=True, debt=self.DEBT))
-
-
-class ScaffoldWritesABusyMarkerTest(unittest.TestCase):
-    """handoff.py --for is run immediately before the agent that fills the doc
-    is dispatched, so it is the signal that the work is in flight. Without it
-    the Stop hook demands the doc on every stop while it is being written."""
-
-    def setUp(self):
-        self.tmp = tmproot.sandbox(self, "scaffoldbusy")
-        for target, attr, value in (
-                (state, "STATE_DIR", self.tmp),
-                (handoff, "handoff_dir", lambda: self.tmp / "handoffs"),
-                (handoff, "_merge_facts", lambda task: ("abc123", "a.py")),
-                (handoff, "_task_title", lambda task: "A title")):
-            p = unittest.mock.patch.object(target, attr, value)
-            p.start()
-            self.addCleanup(p.stop)
-        env = unittest.mock.patch.dict(os.environ)
-        env.start()
-        self.addCleanup(env.stop)
-        os.environ.pop(busy.SESSION_PID_ENV, None)
-
-    def test_scaffolding_marks_the_task_busy(self):
-        self.assertFalse(stop_gate.busy_marker_fresh("task-0099"))
-        created, msg = handoff.scaffold("task-0099")
-        self.assertTrue(created)
-        self.assertTrue(stop_gate.busy_marker_fresh("task-0099"))
-        self.assertTrue(stop_gate.any_busy_marker_fresh())
-        # A marker the reader cannot see the end of is the halt failure. The
-        # message names both the bound and the command that ends it early.
-        self.assertIn(str(int(state.BUSY_TIMEOUT)), msg)
-        self.assertIn("--idle", msg)
-
-    def test_the_marker_goes_when_the_doc_validates(self):
-        # 900s is a ceiling, not a price to pay in full: the marker's reason is
-        # "an agent is filling this doc", and it ends when the doc validates.
-        handoff.scaffold("task-0099")
-        self.assertTrue(stop_gate.busy_marker_fresh("task-0099"))
-
-        handoff.drop_scaffold_markers({"task-0099"})          # still owed
-        self.assertTrue(stop_gate.busy_marker_fresh("task-0099"))
-
-        handoff.drop_scaffold_markers(set())                  # doc validates
-        self.assertFalse(stop_gate.busy_marker_fresh("task-0099"))
-
-    def test_a_gate_marker_is_never_dropped_by_the_handoff_check(self):
-        # A marker written by advance.py around a live stage belongs to a RUN.
-        # Unlinking it would start nagging an agent that is still working, so
-        # only markers this module wrote (stage == "handoff") are touched.
-        busy.acquire("task-0100", "implement")
-        handoff.drop_scaffold_markers(set())
-        self.assertTrue(stop_gate.busy_marker_fresh("task-0100"))
+                                      count_nags=True, mem_debt=self.MEM))
 
 
 # The plan flow, as a literal. Same reason
@@ -2482,22 +2319,15 @@ class DebtCheckerFailsOpenOutLoudTest(unittest.TestCase):
     """A debt checker that raises fails open out loud, not in silence.
 
     Fail-open is correct (a checker bug must not brick the conveyor). Silence
-    is the defect: a raising `handoff.uncovered_done_tasks` must not produce
+    is the defect: a raising `update.unstamped_done_tasks` must not produce
     `[]`, exit 0 and zero bytes of stderr, which is byte-identical to a clean
     tree."""
 
-    # Every fail-open debt-checker site, enumerated from the code: five,
-    # advance.memory_debt included. `session_start.cleanup_nul` is not a debt
-    # checker and is not covered.
+    # Every fail-open debt-checker site, enumerated from the code: two.
+    # `session_start.cleanup_nul` is not a debt checker and is not covered.
     SITES = (
-        ("stop_gate.handoff_debt", handoff, "uncovered_done_tasks",
-         lambda: stop_gate.handoff_debt(), []),
         ("stop_gate.memory_debt", memory_update, "unstamped_done_tasks",
          lambda: stop_gate.memory_debt(), []),
-        ("stop_gate.latest_undocumented", handoff, "latest_main_task_undocumented",
-         lambda: stop_gate.latest_undocumented(), None),
-        ("advance.handoff_debt", handoff, "uncovered_done_tasks",
-         lambda: advance.handoff_debt(), []),
         ("advance.memory_debt", memory_update, "unstamped_done_tasks",
          lambda: advance.memory_debt(), []),
     )
@@ -2531,10 +2361,10 @@ class DebtCheckerFailsOpenOutLoudTest(unittest.TestCase):
     def test_a_healthy_checker_says_nothing(self):
         # The other half of the claim: the diagnostic marks a skip, not a run.
         err = io.StringIO()
-        with unittest.mock.patch.object(handoff, "uncovered_done_tasks",
+        with unittest.mock.patch.object(memory_update, "unstamped_done_tasks",
                                         return_value=[]), \
                 unittest.mock.patch.object(sys, "stderr", err):
-            self.assertEqual(stop_gate.handoff_debt(), [])
+            self.assertEqual(stop_gate.memory_debt(), [])
         self.assertEqual(err.getvalue(), "")
         self.assertEqual(state.CHECKS_SKIPPED, [])
 
@@ -2544,7 +2374,7 @@ class DebtCheckerFailsOpenOutLoudTest(unittest.TestCase):
         # own CRASH_EXIT comment. A block must NOT be converted into an allow,
         # so emit() is untouched.
         self.assertEqual(stop_gate.allow(), 0)
-        state.CHECKS_SKIPPED.append("stop_gate.handoff_debt")
+        state.CHECKS_SKIPPED.append("stop_gate.memory_debt")
         self.assertEqual(stop_gate.allow(), stop_gate.CRASH_EXIT)
         self.assertNotEqual(stop_gate.CRASH_EXIT, 2)  # 2 would BLOCK the stop
         with redirect_stdout(io.StringIO()) as out:
@@ -2556,8 +2386,8 @@ class DebtCheckerFailsOpenOutLoudTest(unittest.TestCase):
         with redirect_stdout(io.StringIO()) as out:
             advance.result("started", "task-0100", run, "go")
         self.assertNotIn("checks_skipped", json.loads(out.getvalue()))
-        state.CHECKS_SKIPPED.append("advance.handoff_debt")
+        state.CHECKS_SKIPPED.append("advance.memory_debt")
         with redirect_stdout(io.StringIO()) as out:
             advance.result("started", "task-0100", run, "go")
         self.assertEqual(json.loads(out.getvalue())["checks_skipped"],
-                         ["advance.handoff_debt"])
+                         ["advance.memory_debt"])

@@ -27,7 +27,6 @@ sys.path.insert(0, str(TESTS_DIR))
 import advance
 import events
 import git_state
-import handoff
 import state
 import stop_gate
 import tmproot
@@ -186,20 +185,15 @@ class UmbrellaDebtTest(_Base):
             finally:
                 conn.close()
 
-    def handoff_debt(self) -> list:
-        return [d["task"] for d in handoff.uncovered_done_tasks()]
-
     def memory_debt(self) -> list:
         return [d["task"] for d in update.unstamped_done_tasks()]
 
-    def test_a_merged_umbrella_owes_its_own_doc_and_stamp_and_covers_the_subtask(self):
+    def test_a_merged_umbrella_owes_its_own_stamp_and_covers_the_subtask(self):
         self.make(abandoned=False)
-        self.assertEqual([UMBRELLA], self.handoff_debt())
         self.assertEqual([UMBRELLA], self.memory_debt())
 
     def test_an_abandoned_umbrella_owes_nothing_but_leaves_the_subtask_uncovered(self):
         self.make(abandoned=True)
-        self.assertEqual([SUB], self.handoff_debt())
         self.assertEqual([SUB], self.memory_debt())
 
 

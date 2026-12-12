@@ -6,7 +6,7 @@ docs mutation checks). It scanned the flat shlex tokens, and `pad_separators` do
 not pad parentheses, so `(git commit -m x)` tokenised as `(git` and no `git` token
 existed at all. A trailing `)` stayed glued to the last word, so
 `(cd d && git push origin main)` resolved the target `main)`, which is no
-protected branch. The same glue hid `--waive)` from `agent_gate.runs_waive`.
+protected branch.
 
 These tests pin each spelling: the invocation is resolved with its
 exact argv, the real gates deny it, read-only git in the same spellings stays
@@ -390,10 +390,6 @@ class ProcessSubstitutionTest(unittest.TestCase):
                 self.assertEqual([], pretool_gate.substitution_bodies(command))
                 self.assertFalse(pretool_gate.git_invokes(command, "commit", "push"))
 
-    def test_a_process_substituted_waive_is_seen(self):
-        self.assertTrue(agent_gate.runs_waive(
-            f"cat <(python {GluedWaiveTest.HANDOFF} --waive)"))
-
 
 class QuotedParenIsAnArgumentTest(unittest.TestCase):
     """A quoted `")"` is a word, not a group's closer. Dropping it shifted the operand
@@ -440,11 +436,11 @@ class EscapesAndNewlinesTest(unittest.TestCase):
     """A paren is escaped only after an ODD run of backslashes, and a newline ends
     every open substitution frame."""
 
-    HANDOFF = "plugin/tools/pipeline/handoff.py"
+    APPROVE = "plugin/tools/pipeline/approve.py"
 
     def test_an_even_run_of_backslashes_does_not_escape_the_closing_paren(self):
-        command = "echo $(echo a\\\\)\n(python " + self.HANDOFF + " --waive)"
-        self.assertTrue(agent_gate.runs_waive(command))
+        command = "echo $(echo a\\\\)\n(python " + self.APPROVE + " --task t)"
+        self.assertTrue(pretool_gate.runs_approve_script(command))
 
     def test_a_later_group_is_padded_after_an_even_backslash_run(self):
         command = "cat <(echo a\\\\); (git push origin main)"
@@ -489,44 +485,6 @@ class SyntaxThatIsNoGitStaysAllowedTest(unittest.TestCase):
                 with self.subTest(command=command):
                     code, err = denial_reason(command, repo.path)
                     self.assertEqual(0, code, err)
-
-
-class GluedWaiveTest(unittest.TestCase):
-    """`--waive)` was one token, so the exact-token compare in runs_waive missed it."""
-
-    HANDOFF = "plugin/tools/pipeline/handoff.py"
-
-    def test_a_glued_waive_closer_is_seen(self):
-        for template in GROUPING:
-            command = render(template, f"python {self.HANDOFF} --waive")
-            with self.subTest(command=command):
-                self.assertTrue(agent_gate.runs_waive(command))
-
-    def test_the_spaced_spelling_is_still_seen(self):
-        self.assertTrue(agent_gate.runs_waive(f"( python {self.HANDOFF} --waive )"))
-
-    def test_a_glued_waive_with_a_value_is_seen(self):
-        self.assertTrue(agent_gate.runs_waive(f"(python {self.HANDOFF} --waive --reason x)"))
-        self.assertTrue(agent_gate.runs_waive(f"(timeout 30 python {self.HANDOFF} --task t --waive)"))
-
-    def test_a_substituted_waive_is_still_seen(self):
-        self.assertTrue(agent_gate.runs_waive(f"echo $(python {self.HANDOFF} --waive)"))
-
-    def test_every_profile_denies_a_glued_waive(self):
-        command = f"(python {self.HANDOFF} --waive)"
-        for name in ("handle_dev", "handle_readonly", "handle_docs"):
-            with self.subTest(profile=name):
-                code, err = run_profile(name, command)
-                self.assertEqual(2, code, err)
-                self.assertIn("--waive is orchestrator-only", err)
-
-    def test_checking_a_handoff_without_waive_stays_allowed(self):
-        for template in GROUPING:
-            command = render(template, f"python {self.HANDOFF} --check")
-            with self.subTest(command=command):
-                self.assertFalse(agent_gate.runs_waive(command))
-        self.assertFalse(agent_gate.runs_waive(f"(git log -- {self.HANDOFF} --waive-not)"))
-        self.assertFalse(agent_gate.runs_waive(f"(echo --waive); python {self.HANDOFF} --check"))
 
 
 if __name__ == "__main__":

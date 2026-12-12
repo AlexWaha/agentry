@@ -44,7 +44,7 @@ commands are defined in `.agentry/project/stack.md`.
 
 ## Workflow
 
-1. Absorb context per `rules/pipeline.md`: handoff docs, project-context, the
+1. Absorb context per `rules/pipeline.md`: project-context, the
    task's spec, acceptance criteria, the memory rows injected at dispatch.
 2. Explore via codegraph first (`rules/code-retrieval.md`) to find the
    implementation chain before writing tests against it.

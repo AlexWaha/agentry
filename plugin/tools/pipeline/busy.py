@@ -4,16 +4,15 @@
 The Stop hook stays quiet about a task while its marker is live, so the marker
 is a promise that someone is working. This module is the ONLY code that knows
 the marker's file name, format and lifecycle: advance.py (a long gate, or a
-dispatched subagent), handoff.py (a scaffolded handoff doc) and stop_gate.py
-(the reader) all go through it. A marker written by hand has no owner and no
-release, so a leftover one silences the conveyor.
+dispatched subagent) and stop_gate.py (the reader) go through it. A marker
+written by hand has no owner and no release, so a leftover one silences the
+conveyor.
 
 LIFECYCLE
     acquire()  writes it; release() removes it; hold() is acquire + release in
-               a finally, for work that runs inside one process. Dispatches and
-               scaffolds outlive the process that starts them, so they call
-               acquire() and a later release() (advance.py --idle, or
-               handoff.py --check dropping the scaffold's marker).
+               a finally, for work that runs inside one process. A dispatch
+               outlives the process that starts it, so it calls acquire() and
+               a later release() (advance.py --idle).
     read()     says which of five things a task's marker is. Never raises.
 
 ONE MARKER, ONE TASK. The file is per task, and acquire() refuses anything that

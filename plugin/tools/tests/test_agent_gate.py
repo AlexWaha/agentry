@@ -302,16 +302,15 @@ class DevProfileCannotWriteStateFilesTest(unittest.TestCase):
 class DocsProfileWritePathsTest(unittest.TestCase):
     """The docs profile writes the work product AND the harness config.
 
-    Tasks, handoffs, specs and plans live in .agentry/ while rules/,
-    skills/ and agents/ live in .claude/. is_docs_path() must accept both
-    trees, or every docs agent is denied its own handoff doc - which raises
-    handoff debt and freezes edits tree-wide."""
+    Tasks, specs and plans live in .agentry/ while rules/, skills/ and
+    agents/ live in .claude/. is_docs_path() must accept both trees, or
+    every docs agent is denied its own task, spec and plan files."""
 
     def test_the_work_product_tree_is_writable(self):
-        for path in (".agentry/tasks/handoffs/task-0008.md",
+        for path in (".agentry/plans/task-0008.md",
                      ".agentry/specs/spec-0001.md",
                      ".agentry/tasks/backlog/task-0010.md",
-                     r".agentry\tasks\handoffs\task-0008.md"):
+                     r".agentry\plans\task-0008.md"):
             with self.subTest(path=path):
                 self.assertEqual(0, agent_gate.handle_docs("Write", {"file_path": path}))
 
@@ -440,7 +439,7 @@ class DocsProfileRootClaudeMdTest(unittest.TestCase):
     def test_every_earlier_documentation_path_is_still_allowed(self):
         # The trap this function is known for: one allowance added, another lost.
         for path in (".claude/CLAUDE.md", "README.md", "README.rst", "docs/technical/a.md",
-                     "src/.claude/rules/testing.md", ".agentry/tasks/handoffs/task-0075.md",
+                     "src/.claude/rules/testing.md", ".agentry/plans/task-0075.md",
                      str(state.ROOT / ".claude" / "CLAUDE.md"),
                      str(state.ROOT / "README.rst")):
             with self.subTest(path=path):

@@ -21,7 +21,7 @@ Agents, rules, `settings.json` and project skills live in your project's `.claud
 | Agent file, roster row | Yes | Yes |
 | Rule file, `claudeMdExcludes`, `rules:` key | Yes | Yes |
 | Project skill | Yes | Yes |
-| Edit `hooks.json` (chunk wiring, memory and handoff matchers) | No, the plugin payload is replaced on upgrade (an update is a real copy, `docs/technical/plugin-install-2.1.299.md`, lines 150-151) | Yes |
+| Edit `hooks.json` (chunk wiring and memory matchers) | No, the plugin payload is replaced on upgrade (an update is a real copy, `docs/technical/plugin-install-2.1.299.md`, lines 150-151) | Yes |
 | Edit the tests in `plugin/tools/tests` | No | Yes |
 
 ## Add your own agent
@@ -91,7 +91,7 @@ rules:
 Three more behaviors to know before you rely on a new agent:
 
 - A wrong `profile:` value does not fail. The lookup returns nothing for a value outside `dev`, `docs` and `readonly`, so the agent silently resolves to `readonly` (`agent_profile.py`, lines 83-84).
-- Memory and handoff injection are matched by agent name. `hooks.json` lists 12 agents in its SubagentStart matchers (lines 164, 184 and 334), so a new agent gets neither unless you add its name there. That is a plugin edit, so it applies to a fork only.
+- Memory injection is matched by agent name. `hooks.json` lists 12 agents in its SubagentStart matchers (lines 163, 173 and 183), so a new agent gets no memory rows unless you add its name there. That is a plugin edit, so it applies to a fork only.
 - A subagent cannot write `.claude/agents`, `.claude/rules` or `.claude/skills` (`pretool_gate.py`, `LIVE_HARNESS_RE`). Create these files yourself or from the main session, not by dispatching an agent.
 
 Sources: `plugin/tools/pipeline/agent_profile.py`, `plugin/tools/tests/test_agent_frontmatter.py`, `plugin/tools/setup/apply_optimization.py` (`MAX_TURNS`).

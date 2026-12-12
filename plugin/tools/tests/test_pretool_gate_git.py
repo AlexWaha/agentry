@@ -1382,15 +1382,6 @@ class GatedToolNamedNotRunTest(unittest.TestCase):
         self.assertIn("cannot be tokenised", msg)
         self.assertNotIn("orchestrator-only", msg)
 
-    def test_waive_is_gated_on_the_invocation_not_the_mention(self):
-        code, msg = self.dev("git show sha -- plugin/tools/pipeline/handoff.py")
-        self.assertEqual(0, code, msg)
-        code, msg = self.dev("python plugin/tools/pipeline/handoff.py --check")
-        self.assertEqual(0, code, msg)
-        code, msg = self.dev("python plugin/tools/pipeline/handoff.py --waive task-0001")
-        self.assertEqual(2, code)
-        self.assertIn("--waive is orchestrator-only", msg)
-
     def test_force_push_in_prose_is_not_a_force_push(self):
         command = ('python plugin/tools/memory/memory.py --record '
                    '--fix "never run git push --force on a task branch"')
@@ -1424,11 +1415,6 @@ class GatedToolNamedNotRunTest(unittest.TestCase):
                 code, msg = self.dev(command)
                 self.assertEqual(2, code)
                 self.assertIn("orchestrator-only", msg)
-
-    def test_the_waive_path_has_the_same_wrappers_closed(self):
-        code, msg = self.dev("env python plugin/tools/pipeline/handoff.py --waive task-1")
-        self.assertEqual(2, code)
-        self.assertIn("--waive is orchestrator-only", msg)
 
 
 class AgentGateProseIsNotAnActionTest(unittest.TestCase):

@@ -48,7 +48,7 @@ src/                              # git repository root; commands run here
 ├── .agentry/                     # the project's own work product
 │   ├── pipeline.json             # declarative stage machine and gate config
 │   ├── project/                  # this overlay
-│   ├── tasks/                    # backlog/, active/, done/, handoffs/, epics/, swarm/
+│   ├── tasks/                    # backlog/, active/, done/, epics/, swarm/
 │   ├── specs/  plans/            # approved specs and per-task plans
 │   ├── memory/                   # memory.db (gitignored)
 │   └── state/                    # run.db and lane files (gitignored, never edited by agents)
@@ -108,10 +108,9 @@ runs as its own process (a hook or a CLI). There are no packages and no
 | `approve.py` | Records a checkpoint approval, pause, resume or reject. Orchestrator only |
 | `pretool_gate.py` | PreToolUse hook: commit, push, merge, branch, plan and review-stage rules; main-thread write scope |
 | `agent_gate.py` | PreToolUse hook inside subagents: the `dev`, `docs` and `readonly` profiles |
-| `stop_gate.py` | Stop hook: keeps a session advancing in-flight work, reports owed handoff and memory debt |
+| `stop_gate.py` | Stop hook: keeps a session advancing in-flight work, reports owed memory debt |
 | `git_state.py` | Repo discovery from `repos{}` (a linked worktree, whose `.git` is a file, is never taken for a repo), merge detection, per-task branch reports, `work_trees_for_task` (where to read a task's changes) and `behind_trunk` (commits the trunk has that a ref lacks) |
 | `worktree.py` | Single owner of worktree facts: config (`enabled`, `max_parallel`), `add` and `remove` (the only functions that run git), `status` (OK, LEGACY, MISSING, INVALID), `work_dir`, `owner_of`, `is_trunk_checkout`, slot counting, the dispatch line, orphan report; CLI `--list`, `--sweep`, `--remove`, `--repair`. Read-only functions are subprocess-free so hooks can call them |
-| `handoff.py` | Validates, injects and indexes the handoff docs |
 | `diff_checkpoint.py` | Builds the diff preview shown at the commit checkpoint |
 | `mode.py`, `swarm.py`, `busy.py` | Session mode, the swarm dial, the busy marker |
 | `supervisor.py` | Daemon bound to the session that started it (exits on the first poll after it ends): classifies runs healthy, stalled, looping or hung, parks looping work blocked and only reports the rest; never starts a session |
@@ -150,7 +149,7 @@ opened `mode=ro`; no module writes anything.
 | `stores.py` | `ro_connect` (the only `sqlite3.connect` in the folder), `store()`, lane discovery, task and epic parsing with a stat-keyed cache, query-string validation, the `ApiError` type, byte caps |
 | `views_pipeline.py` | `/status`, `/runs`, `/tasks`, `/tasks/{id}`, `/epics`, `/events`, `/metrics` |
 | `views_memory.py` | `/memory`, `/memory/stats`, `/graphs/memory`, `/codegraph`, `/codegraph/{key}/graph` |
-| `views_harness.py` | `/harness`, `/handoffs`, `/handoffs/{id}` |
+| `views_harness.py` | `/harness` |
 | `ws.py`, `watch.py` | RFC 6455 handshake, frame codec and client sessions; the 1 s change watcher that feeds them |
 | `dist_manifest.py` | `--write` (run by `npm run build`) and `check()` (server start and the Python suite): one hash algorithm over `dist/` and the `dashboard/` source |
 | `dist/` | The built SPA, committed and marked `binary linguist-generated`; its `manifest.json` is verified at server start |
@@ -185,7 +184,7 @@ flowchart TD
     STOP -->|keeps session advancing| ORCH
     SUB[supervisor.py] -->|observes| RUN
     SUB -->|parks looping work| RUN
-    START[SubagentStart] --> INJ[memory/inject.py + handoff.py --inject]
+    START[SubagentStart] --> INJ[memory/inject.py]
     INJ -->|reads| MEM[(.agentry/memory/memory.db)]
     INJ -->|context| AG
 ```
@@ -209,10 +208,10 @@ denial does not depend on what the model remembers.
 - `pretool_gate.normalize` is the one path normaliser; `agent_gate` re-exports
   it rather than keeping a copy.
 - `dashboard/` reads, it never writes. The harness readers it reuses are an allowlist of
-  pure functions (`state` stage and lane readers, `handoff.owed`, `update.unstamped_done_tasks`,
-  `memory.fts_query`, `inject.render`, ...) enforced by an AST test; the four that take an optional
+  pure functions (`state` stage and lane readers, `update.unstamped_done_tasks`,
+  `memory.fts_query`, `inject.render`, ...) enforced by an AST test; the three that take an optional
   connection let the dashboard hand them its read-only one
-  (`state.is_abandoned` and `covering_umbrella`, `handoff.owed`, `update.unstamped_done_tasks`),
+  (`state.is_abandoned`, `covering_umbrella` and `update.unstamped_done_tasks`),
   and `events._open_existing` opens `mode=ro`. A hook calls them without a connection. `ws.py` never imports `server.py`; the handler passes itself in.
 - Nothing in `plugin/tools/` imports a third-party package. `ruff` is a
   development tool, not a dependency.

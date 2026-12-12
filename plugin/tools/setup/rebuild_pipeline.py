@@ -3,7 +3,7 @@
 
 apply_optimization.py copies pipeline.json only if absent (copy_if_absent), so a
 project that carried an older minimal pipeline.json kept it - missing the
-two-flow "pipelines" block, the gates/memory/handoff/orchestrator_gate blocks,
+two-flow "pipelines" block, the gates/memory/orchestrator_gate blocks,
 and still holding {{PLACEHOLDER}} command tokens (which gate.py treats as a HARD
 BLOCK). This rebuilds those from the source schema, deterministically, no LLM:
 
@@ -13,8 +13,8 @@ BLOCK). This rebuilds those from the source schema, deterministically, no LLM:
     ({{BUILD_CMD}}/{{TEST_CMD}}/{{LINT_CMD}}) and {{MAIN_BRANCH}} from the
     project's stack.md; a command whose value is empty/none/n-a becomes "" (an
     empty gate cmd auto-passes in gate.py); set forbid_dev_null per OS; pick
-    stack-family destructive/repl/dev-forbidden gate defaults; set the memory +
-    handoff baseline to the highest existing tasks/done id.
+    stack-family destructive/repl/dev-forbidden gate defaults; set the memory
+    baseline to the highest existing tasks/done id.
 
 Generic gates (branch base, AI-attribution, dash, ~/.claude writes) always run
 regardless, so minimal per-stack gate data is safe and non-overengineered.
@@ -177,7 +177,6 @@ def rebuild(root: Path, rep: dict) -> None:
     }
     base = highest_done(claude)
     data.setdefault("memory", {})["baseline"] = base
-    data.setdefault("handoff", {})["baseline"] = base
     pj.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n",
                   encoding="utf-8")
     rep["pipeline"] = f"rebuilt(family={fam},baseline={base or 'none'})"

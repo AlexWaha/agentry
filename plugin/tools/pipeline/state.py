@@ -163,11 +163,10 @@ def now() -> str:
 
 
 def today() -> str:
-    """Calendar date for text a HUMAN reads (task files, handoff docs, review
-    stamps) - the machine's LOCAL date, so `completed: 2026-09-13` matches the
-    User's own clock. A bare UTC date silently shows tomorrow (or yesterday) for
-    anyone far enough from UTC, which is how a handoff doc ends up dated a day
-    off its own commit. Machine timestamps stay UTC - see now().
+    """Calendar date for text a HUMAN reads (task files, review stamps) - the
+    machine's LOCAL date, so `completed: 2026-09-13` matches the User's own
+    clock. A bare UTC date silently shows tomorrow (or yesterday) for anyone far
+    enough from UTC. Machine timestamps stay UTC - see now().
     `.astimezone()` converts the UTC-aware value to local, which keeps the call
     timezone-aware (ruff DTZ) instead of using a naive date.today()."""
     return datetime.now(timezone.utc).astimezone().date().isoformat()
@@ -596,7 +595,7 @@ def is_paused(run: dict | None) -> bool:
 def is_abandoned(task: str, conn: sqlite3.Connection | None = None) -> bool:
     """True when the User dropped the task (approve.py --abandon). Never raises: a
     missing or unreadable row answers False, the direction in which the debt
-    readers still demand a doc and a stamp.
+    reader still demands a stamp.
 
     `conn` is the caller's open run-store connection. Given one, this reads through it
     and never calls connect() (which creates the store and migrates its columns), so a
@@ -889,13 +888,12 @@ def move_swarm_subtasks(task: str, conn: sqlite3.Connection | None = None) -> li
 
 
 def covering_umbrella(task: str, conn: sqlite3.Connection | None = None) -> str | None:
-    """The done umbrella that covers a swarm subtask's handoff doc and memory
-    stamp, or None.
+    """The done umbrella that covers a swarm subtask's memory stamp, or None.
 
-    An umbrella task is documented once, for the whole swarm; its subtasks are
-    swept to done/ with it and carry no doc of their own, so the debt readers
-    (handoff.uncovered_done_tasks, update.unstamped_done_tasks) would otherwise
-    demand 15 documents for one piece of work. A task is covered when an umbrella
+    An umbrella task is reviewed once, for the whole swarm; its subtasks are
+    swept to done/ with it and carry no stamp of their own, so the debt reader
+    (update.unstamped_done_tasks) would otherwise demand one stamp per subtask
+    for one piece of work. A task is covered when an umbrella
     run row shares the task's non-empty `epic:` and listed the task, and that
     umbrella's file sits in done/, so a queued or active file naming a task cannot
     cancel that task's debt. The umbrella's flag, epic and list come from its run
@@ -904,7 +902,7 @@ def covering_umbrella(task: str, conn: sqlite3.Connection | None = None) -> str 
     a registered umbrella whose file was merely moved to done/ by hand has been
     through neither the pipeline nor the User's diff, and covers nothing. An
     abandoned umbrella covers nothing either: abandon leaves the
-    approval flags as they were, and work that never merged is documented by no one.
+    approval flags as they were, and work that never merged is reviewed by no one.
 
     `conn` is the caller's open run-store connection; given one it is used and left
     open, and connect() is never called (see is_abandoned).

@@ -9,7 +9,6 @@ This page is for readers who want to know how Agentry enforces its rules and whe
 - [Approvals](#approvals)
 - [Orchestrator write limit](#orchestrator-write-limit)
 - [Agent profiles](#agent-profiles)
-- [Handoff validation](#handoff-validation)
 - [Editing stages and exclusivity](#editing-stages-and-exclusivity)
 - [Why there is no visual-diff stage](#why-there-is-no-visual-diff-stage)
 - [Known gaps](#known-gaps)
@@ -22,8 +21,8 @@ Agentry does not ask the model to follow the pipeline. It puts Python scripts wh
 |---|---|---|
 | `PreToolUse` | `pretool_gate.py` | Denies commits and pushes without a recorded approval, edits before plan approval, writes outside the orchestrator's allowed folders, and a list of unsafe command shapes |
 | `PreToolUse` (subagents) | `agent_gate.py` | Applies the agent's gate profile inside the subagent itself, independent of permission mode |
-| `Stop` | `stop_gate.py` | Keeps the session driving in-flight work and blocks it from ending while a handoff or memory debt stands |
-| `SubagentStart` | memory and handoff injectors | Adds the best-matching lessons and the newest handoff note to the agent's context |
+| `Stop` | `stop_gate.py` | Keeps the session driving in-flight work and blocks it from ending while a memory debt stands |
+| `SubagentStart` | memory injector | Adds the best-matching lessons, patterns and module notes to the agent's context |
 | `SubagentStop` | reminder hook | Reminds the orchestrator to record any lesson from the agent's report |
 
 The model proposes that a stage is done. `advance.py` runs the stage's exit command, reads its exit code and writes the transition. The hook layer and the script layer share one source of truth: `.agentry/state/run.db`.
@@ -59,21 +58,6 @@ Interpreter-written files, for example `python -c "open(...)"`, are outside what
 
 Each agent file declares `profile:` as `dev`, `docs` or `readonly`. The plugin's `hooks.json` runs `agent_gate.py` for subagents, and the profile is resolved from the agent's definition in the project. A caller the gate cannot resolve is treated as read-only. Because agents run with prompts bypassed so that nothing interrupts you, the profile gates are the actual restraint.
 
-## Handoff validation
-
-Before a new task registers, the previous completed task needs a handoff document in `.agentry/tasks/handoffs/`. The next task's assignee is instructed to write it in their own words from the merged diff and the gate log. The point is that writing it forces the reading.
-
-The validator checks structure only:
-
-- the frontmatter task id matches the file name
-- six required headings are present
-- there is no leftover scaffold marker
-- each section has at least 40 non-space characters and the body at least 500
-- the context-loaded confirmations are present
-- the file is under the byte cap
-
-It does not check authorship. A pasted task description that meets those checks passes. What the rule buys is that skipping the reading costs more effort than doing it, not a proof that it happened.
-
 ## Editing stages and exclusivity
 
 `plan`, `implement`, `test` and `review` are editing stages. With worktrees off, only one task occupies one at a time, so two tasks never edit the same working tree. With worktrees on, each task has its own tree and up to `max_parallel` tasks can edit at once. An epic registered as a swarm umbrella task is the exception: it runs several agents inside `implement` and stays in the main tree. `done` is reached only when `git_state.py` confirms the branch is merged into the main branch, not merely pushed.
@@ -88,6 +72,5 @@ Earlier versions had a stage backed by a local browser UI for reading the diff. 
 |---|---|
 | Interpreter and change-directory shell writes to `pipeline.json` are not blocked for subagents | A determined agent could edit the never-granted list. Review the diff of that file |
 | Interpreter-written files bypass the plan gate and the orchestrator write limit | The gates read tool calls and shell text, not what a script does when it runs |
-| Handoff validation checks structure, not authorship | See [Handoff validation](#handoff-validation) |
 | Tag-form pin, upgrade and rollback are not yet measured | See [Upgrade, pin and roll back](../upgrade.md) |
 | Hooks fail open on an unreadable state file | A corrupt state file loosens a check rather than freezing every edit. The trade-off favors recoverability |

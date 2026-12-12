@@ -308,14 +308,13 @@ class RealTreeTest(unittest.TestCase):
 
     def test_subagent_start_hooks_come_from_the_plugin_hooks_file(self):
         # No hook is registered in settings.json any more; the measurement reads
-        # plugin/hooks/hooks.json, and a dev agent gets the rule chunks, the
-        # memory block and the handoff chain from it.
+        # plugin/hooks/hooks.json, and a dev agent gets the rule chunks and the
+        # memory block from it.
         self.assertNotIn("hooks", self.harness.settings())
         entries = self.harness.hook_entries("senior-backend-dev")
         self.assertTrue(all("${CLAUDE_PLUGIN_ROOT}/tools/" in cmd for cmd, _ in entries), entries)
         labels = [label for _, label in entries]
         self.assertIn("inject.py --kinds lesson,pattern --limit 6", labels)
-        self.assertIn("handoff.py --inject", labels)
         self.assertEqual(sum(label.startswith("inject_rules.py --chunk") for label in labels), 13)
 
 

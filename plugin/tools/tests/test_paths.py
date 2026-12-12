@@ -108,7 +108,7 @@ class GatePlaceholderTest(unittest.TestCase):
         self.assertIn("refusing {plugin}", result["output"])
 
 
-class EnvironmentHandoffTest(unittest.TestCase):
+class EnvironmentExportTest(unittest.TestCase):
 
     def test_session_start_exports_both_roots_into_the_env_file(self):
         target = tmproot.sandbox(self, "envfile_") / "sessionstart-hook-0.sh"

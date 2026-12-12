@@ -52,9 +52,9 @@ The harness and the project's own work product live in different trees.
 | `$AGENTRY_ROOT` (the plugin root) | `tools/`, `skills/`, `hooks/hooks.json`. Source: `plugin/` in the harness repository. See `docs/technical/plugin-layout.md` |
 | `$AGENTRY_ROOT/tools/pipeline/` | State machine, gates and approvals (`advance.py`, `approve.py`, `approvals.py`, `mode.py`, `swarm.py`, `stack_gate.py`, `supervisor.py`) |
 | `$AGENTRY_ROOT/tools/setup/` | Onboarding helpers (`repo_scan.py`, `substitute_tokens.py`, `rebuild_pipeline.py`) |
-| `.agentry/pipeline.json` | Stage machine, gates, `repos`, `lanes`, `workflow`, `handoff`, `memory` |
+| `.agentry/pipeline.json` | Stage machine, gates, `repos`, `lanes`, `workflow`, `memory` |
 | `.agentry/project/` | Product, architecture, stack and API overlay for this project |
-| `.agentry/tasks/` | `backlog/`, `active/`, `done/`, `epics/`, `handoffs/`, `templates/` |
+| `.agentry/tasks/` | `backlog/`, `active/`, `done/`, `epics/`, `templates/` |
 | `.agentry/specs/`, `.agentry/plans/` | Specs and per-task plans |
 | `.agentry/memory/` | Memory store (`memory.db`, gitignored) |
 | `.agentry/state/` | Run store, mode, approvals, swarm flag (gitignored) |
@@ -92,9 +92,8 @@ output if it is wrong.
 
 If `substitute_tokens.py` leaves a token behind, the row in `stack.md` is still
 empty. Fill that row and rerun; the script skips rows that hold a marker.
-`grep -rE '\{\{[A-Z_]+\}\}' .claude/` should then return only `_onboarding.md`,
-`_init-prompt.md` and `tasks/templates/handoff-template.md`, whose tokens are
-runtime values.
+`grep -rE '\{\{[A-Z_]+\}\}' .claude/` should then return only `_onboarding.md`
+and `_init-prompt.md`, whose tokens are runtime values.
 
 ## Decision 1: repositories
 
@@ -275,13 +274,12 @@ it with `approve.py`, and the `PreToolUse` hook blocks `git commit` and
 
 Skip this section on a fresh project.
 
-- Set `handoff.baseline` and `memory.baseline` in `pipeline.json` to the highest
-  existing done task id. Earlier tasks are grandfathered, so nobody writes
-  retroactive handoff docs. On a fresh project both stay `""`.
-- Before the next task registers, the previous completed task needs a handoff doc
-  in `.agentry/tasks/handoffs/` and a memory stamp. Check with
-  `python "$AGENTRY_ROOT/tools/pipeline/handoff.py" --check`, and after distilling the
-  task into memory rows, stamp it with
+- Set `memory.baseline` in `pipeline.json` to the highest existing done task id.
+  Earlier tasks are grandfathered, so nobody writes retroactive memory rows. On a
+  fresh project it stays `""`.
+- Before the next task registers, the previous completed task needs a memory
+  stamp. Check with `python "$AGENTRY_ROOT/tools/memory/update.py" --check`, and
+  after distilling the task into memory rows, stamp it with
   `python "$AGENTRY_ROOT/tools/memory/update.py" --stamp --task task-XXXX` and
   `python "$AGENTRY_ROOT/tools/memory/codebase_sync.py" --stamp`.
 - Seed the module map (Phase A7.5 of the init prompt) before the first task.

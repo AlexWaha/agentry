@@ -206,7 +206,7 @@ parser accepts `true` and `"true"`.
 
 With the flag the subagent has no `instructions` attachment at all: the user
 `CLAUDE.md`, both project `CLAUDE.md` files and the whole rules walk are gone. The
-hook-injected context (`inject_rules.py`, memory, handoff) is unaffected, and a
+hook-injected context (`inject_rules.py`, memory) is unaffected, and a
 nested `CLAUDE.md` still loads when the agent reads a file beside it (a
 `nested_memory` attachment, present for flagged and unflagged agents alike).
 

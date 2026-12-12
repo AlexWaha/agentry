@@ -7,8 +7,9 @@ heads are injected under a line cap: that mechanism injects whatever sits at the
 top of a file rather than what the task needs, and a lessons file grows without
 bound into every dev dispatch.
 
-Handoff docs (`.agentry/tasks/handoffs/`) are separate: per-task narrative, and
-the distillation SOURCE for the rows below.
+The distillation SOURCE for the rows below is the finished task: its done file
+(`.agentry/tasks/done/<task>.md`), its merge diff on main and
+`events.py --task <task>`.
 
 | Kind | Content | Injected into |
 |---|---|---|
@@ -108,7 +109,7 @@ does not need the columns.
   `python "$AGENTRY_ROOT/tools/memory/update.py" --stamp --task task-XXXX`. The stamp
   COUNTS ROWS in the store: it is refused unless the store gained at least one
   row since the previous stamp, or `--none` says the review found nothing worth
-  recording. Distill from the task's handoff doc: Gotchas -> `lesson` rows,
+  recording. Distill from the done task file, its merge diff and `events.py --task`: Gotchas -> `lesson` rows,
   reusable code -> `pattern` rows, touched modules -> `module` rows.
 
 ## Guardrails

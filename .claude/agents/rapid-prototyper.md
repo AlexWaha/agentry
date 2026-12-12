@@ -41,7 +41,7 @@ on-demand when the hypothesis or feature set still needs sharpening.
 
 ## Workflow
 
-1. Absorb context per `rules/pipeline.md`: handoff docs, project-context, the
+1. Absorb context per `rules/pipeline.md`: project-context, the
    task's spec, the memory rows injected at dispatch.
 2. Define the hypothesis, the 3-5 features needed to test it, and the
    success/failure criteria before touching code.

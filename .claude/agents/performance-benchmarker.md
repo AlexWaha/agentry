@@ -35,7 +35,7 @@ You recommend optimizations; the dev agents implement them.
 
 ## Workflow
 
-1. Absorb context per `rules/pipeline.md` (handoffs, project-context, spec, task acceptance criteria).
+1. Absorb context per `rules/pipeline.md` (project-context, spec, task acceptance criteria).
 2. Confirm the code under test is gate-clean via the preloaded `health-check` skill - benchmarking broken code wastes a run.
 3. Establish the baseline: run the measurement (k6/Lighthouse/profiler per the perf-benchmarks reference) and record p50/p95/p99, error rate, throughput.
 4. Analyze bottlenecks layer by layer; trace hot queries and code paths (codegraph when available).

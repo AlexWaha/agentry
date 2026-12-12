@@ -25,7 +25,7 @@ from pathlib import Path
 
 import fleet_rollout as fr
 
-SKIP_TOKEN_FILES = ("_onboarding.md", "_init-prompt.md", "handoff-template.md")
+SKIP_TOKEN_FILES = ("_onboarding.md", "_init-prompt.md")
 # {{VERSION}} appears only as a Docker image-tag EXAMPLE in rules/quality-standard.md
 # (identical in every project); it is template documentation, not a fill slot.
 BENIGN_TOKENS = {"VERSION"}
@@ -49,7 +49,7 @@ def verify(root: Path) -> dict:
         rel = str(f.relative_to(claude)).replace("\\", "/")
         # stack.md is the canonical token MAP - its {{TOKEN}} keys stay by design.
         # create-aw-module templates are scaffold generators - {{MODULE_NAME}} etc.
-        # are runtime tokens filled when a new module is generated (like handoff).
+        # are runtime tokens filled when a new module is generated.
         if rel == "project/stack.md" or "create-aw-module" in rel:
             continue
         # plans/ are working notes that may quote {{TOKEN}} as content, not config

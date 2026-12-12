@@ -50,7 +50,8 @@ python $M --record --kind lesson \
 
 The stop gate blocks the next task until the finished task is distilled:
 
-1. Read the task's handoff doc (`.agentry/tasks/handoffs/<task>.md`).
+1. Read the done task file (`.agentry/tasks/done/<task>.md`), its merge diff on
+   main, and `python "${CLAUDE_PLUGIN_ROOT}/tools/pipeline/events.py" --task <task>`.
 2. Gotchas and lessons -> `--kind lesson`; code used more than once ->
    `--kind pattern`; touched modules -> `--kind module` (recording a known path
    updates that row).

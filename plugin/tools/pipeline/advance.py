@@ -16,13 +16,9 @@ in tasks/active/, its status is released by the User (`active`/`review`), its
 Acceptance Criteria are non-empty, and - when it names a spec - that spec is
 `approved`. Spec-driven discipline enforced in code, not prose.
 
-Handoff gate: registration is also refused while ANY completed task above the
-handoff baseline lacks a valid handoff doc (see tools/pipeline/handoff.py) -
-the incoming task's assignee must document the previous task first.
-
-Memory gate: and then refused again while any completed task above the memory
-baseline lacks its stamp (see tools/memory/update.py). Handoff first, memory
-second: the rows are distilled FROM the doc.
+Memory gate: registration is also refused while ANY completed task above the
+memory baseline lacks its stamp (see tools/memory/update.py) - the finished
+task must be distilled into the store before the next one starts.
 
 Merge evidence: the `done` stage resolves through git_state.py, and only a
 POSITIVE signal finishes a task. No branch and no tagged commit is unknown, so
@@ -86,21 +82,6 @@ def _frontmatter(text: str) -> dict:
     return fields
 
 
-def handoff_debt() -> list:
-    """Completed tasks lacking a valid handoff doc (tools/pipeline/handoff.py).
-
-    Same reason for its own handler as memory_debt below: under
-    check_task_ready's blanket `except Exception: return ""` a broken handoff.py
-    would not merely switch off the handoff gate - it would return "allow" past
-    the acceptance-criteria check and the spec-approval gate too, which are the
-    pipeline's floor. One checker's failure may only disable that checker."""
-    try:
-        import handoff
-        return handoff.uncovered_done_tasks()
-    except Exception as exc:
-        return state.checker_failed("advance.handoff_debt", exc, [])
-
-
 def memory_debt() -> list:
     """Completed tasks whose memory review was never stamped (tools/memory/
     update.py). Carries its OWN try/except instead of riding on the caller's:
@@ -131,28 +112,15 @@ def check_task_ready(task: str) -> str:
                     f"merged and closed. Reopen it deliberately if that is wrong.")
         path = state.TASK_DIRS[where] / f"{task}.md"
 
-        debt = handoff_debt()
-        if debt:
-            d = debt[0]
-            return (f"{task}: handoff debt blocks registration - completed task {d['task']} "
-                    f"lacks a valid handoff doc ({d['reason']}). Dispatch {task}'s assignee to: "
-                    f"1) scaffold it: python \"$AGENTRY_ROOT/tools/pipeline/handoff.py\" --for {d['task']}, "
-                    f"2) fill every section of .agentry/tasks/handoffs/{d['task']}.md in its own "
-                    f"words from tasks/done/{d['task']}.md, its merge diff on main, and the gate "
-                    f"log, 3) read .agentry/project/project-context.md and this task's spec first. "
-                    f"Then re-run advance.py --task {task}.")
-
-        # The second half of the same guarantee, and the half that was enforced
-        # nowhere. It sits here rather than only in the Stop hook because a
-        # registration is the moment the rule names, and the Stop hook's own
-        # memory check could not see one: it ran only while nothing was in
-        # flight. Handoff above, memory here, in the order the work happens.
+        # Registration is the moment the memory rule names, so it is checked
+        # here and not only in the Stop hook.
         mem = memory_debt()
         if mem:
             d = mem[0]
             return (f"{task}: memory debt blocks registration - completed task {d['task']} "
-                    f"has no memory stamp ({d['reason']}). Distill its handoff doc "
-                    f".agentry/tasks/handoffs/{d['task']}.md into the store: python "
+                    f"has no memory stamp ({d['reason']}). Distill the finished task "
+                    f"(tasks/done/{d['task']}.md, its merge diff on main, and events.py --task "
+                    f"{d['task']}) into the store: python "
                     f"\"$AGENTRY_ROOT/tools/memory/memory.py\" --record --kind lesson --signature <tag> "
                     f"--trigger <when> --what <mistake> --why <cause> --fix <rule> (reusable "
                     f"code shapes: --kind pattern; touched modules: --kind module). Then stamp "
@@ -528,9 +496,7 @@ def main() -> int:
                         help="which flow to start this task on; defaults to the session mode")
     parser.add_argument("--busy", metavar="STAGE",
                         help="mark this stage busy (a subagent was dispatched for it) so the "
-                             "Stop hook stops nagging while it works. Free-form, but avoid "
-                             "the literal 'handoff': handoff.py --check clears markers with "
-                             "that stage once the doc validates, and would clear this one too")
+                             "Stop hook stops nagging while it works")
     parser.add_argument("--idle", action="store_true",
                         help="clear the busy marker (the subagent returned)")
     args = parser.parse_args()

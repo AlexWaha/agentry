@@ -54,7 +54,7 @@ raw, messy source data into reliable, analytics-ready assets.
 
 ## Workflow
 
-1. Absorb context per `rules/pipeline.md`: handoff docs, project-context, the
+1. Absorb context per `rules/pipeline.md`: project-context, the
    task's spec, the memory rows injected at dispatch.
 2. Profile source systems (row counts, nullability, cardinality, update
    frequency) and define data contracts (schema, SLAs, ownership, consumers)

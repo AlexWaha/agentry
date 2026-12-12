@@ -74,7 +74,7 @@ def contract(enabled=True, n=2, used=0, live=(), lines=None, live_error=False):
 def decide(runs=(), **kw):
     """stop_gate.decide() over synthetic runs. busy.tasks() is pinned empty: the
     real state dir may hold a marker for any task id, and the parallel hook reads
-    it through doc_busy_marker_fresh()."""
+    it through runless_busy_marker_fresh()."""
     kw.setdefault("pipeline", BUILD_PIPELINE)
     with unittest.mock.patch.object(stop_gate.busy, "tasks", return_value=[]):
         return decide_output_with(list(runs), **kw)
@@ -209,7 +209,7 @@ class BusyMarkerTest(unittest.TestCase):
 
     def test_a_doc_scaffold_marker_silences_the_hook_in_parallel_mode(self):
         with contract(n=2, used=0), \
-                unittest.mock.patch.object(stop_gate, "doc_busy_marker_fresh",
+                unittest.mock.patch.object(stop_gate, "runless_busy_marker_fresh",
                                            return_value=True):
             self.assertIsNone(reason_of(decide([])))
 
@@ -224,18 +224,18 @@ class BusyMarkerTest(unittest.TestCase):
         with unittest.mock.patch.object(stop_gate.busy, "tasks", return_value=list(fresh)), \
                 unittest.mock.patch.object(stop_gate, "busy_marker_fresh",
                                            side_effect=lambda t: fresh[t]):
-            self.assertTrue(stop_gate.doc_busy_marker_fresh([run(task="task-0001")]))
+            self.assertTrue(stop_gate.runless_busy_marker_fresh([run(task="task-0001")]))
             fresh["task-0009"] = False
-            self.assertFalse(stop_gate.doc_busy_marker_fresh([run(task="task-0001")]))
+            self.assertFalse(stop_gate.runless_busy_marker_fresh([run(task="task-0001")]))
 
     def test_the_marker_of_a_finished_run_is_a_doc_marker(self):
         with unittest.mock.patch.object(stop_gate.busy, "tasks", return_value=["task-0001"]), \
                 unittest.mock.patch.object(stop_gate, "busy_marker_fresh", return_value=True):
-            self.assertTrue(stop_gate.doc_busy_marker_fresh([run(stage="done")]))
+            self.assertTrue(stop_gate.runless_busy_marker_fresh([run(stage="done")]))
 
     def test_doc_marker_reader_is_fail_open(self):
         with unittest.mock.patch.object(stop_gate.busy, "tasks", side_effect=OSError):
-            self.assertFalse(stop_gate.doc_busy_marker_fresh([]))
+            self.assertFalse(stop_gate.runless_busy_marker_fresh([]))
 
 
 class UmbrellaTest(unittest.TestCase):
@@ -751,9 +751,7 @@ class RealWorkspaceCase(WorkspaceCase):
                 (stop_gate, "BACKLOG_DIR", self.dirs["backlog"]),
                 (stop_gate.mode, "conveyor_runs", lambda: True),
                 (stop_gate.approvals, "granted", lambda checkpoint: True),
-                (stop_gate, "handoff_debt", list),
                 (stop_gate, "memory_debt", list),
-                (stop_gate, "latest_undocumented", lambda: None),
                 (stop_gate, "swarm_on", lambda: False),
                 (stop_gate.busy, "tasks", list)):
             patcher = unittest.mock.patch.object(target, name, value)
