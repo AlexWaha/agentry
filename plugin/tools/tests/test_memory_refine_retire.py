@@ -1,9 +1,8 @@
-"""A wrong lesson can be corrected in place and a disproven one withdrawn (task-0086).
+"""A wrong lesson can be corrected in place and a disproven one withdrawn.
 
-The store could add a row and refuse a near-duplicate, but a lesson recorded
-with a wrong claim kept ranking and kept being injected, and the refusal told
-the caller to "refine the existing row" with no command to do it. These tests
-pin --refine, --retire, the retrieval skip for retired rows, the migration of a
+A lesson recorded with a wrong claim must stop ranking and being injected, and
+the near-duplicate refusal tells the caller which command refines the existing
+row. These tests pin --refine, --retire, the retrieval skip for retired rows, the migration of a
 store created before the retired columns existed, and the refusal text.
 """
 
@@ -225,7 +224,7 @@ class CliTest(CaseBase):
         self.assertNotIn("--refine", out)
 
 
-class Task0015ReconciliationTest(CaseBase):
+class ContradictingRowsReconciliationTest(CaseBase):
     """The first use of the new operation: three contradicting rows become one."""
 
     def test_three_rows_reconcile_into_one_correct_row(self):

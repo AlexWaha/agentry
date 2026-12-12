@@ -1,4 +1,4 @@
-"""The 15 /api/v1 routes of the dashboard server on sandbox projects (spec-0002 FR-11 to FR-38, FR-123).
+"""The 15 /api/v1 routes of the dashboard server on sandbox projects.
 
 Each class builds a project with the real harness writers (dashboard_sandbox), starts server.py as a
 child process on it and asks it over HTTP, the way the SPA does.
@@ -554,7 +554,7 @@ class EventsAndPagingTest(ServerCase):
                          self.data("/api/v1/memory?limit=7&offset=3")["meta"])
 
     def walk(self, path: str, key, maximum: int) -> None:
-        """FR-123: every row exactly once, never more than `limit`, then empty pages with the true total."""
+        """Every row exactly once, never more than `limit`, then empty pages with the true total."""
         full = self.data(f"{path}{'&' if '?' in path else '?'}limit={maximum}")
         total = full["meta"]["total"]
         everything = [key(r) for r in full["data"]]

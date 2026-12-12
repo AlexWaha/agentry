@@ -1,6 +1,6 @@
 """AI-authorship is blocked in two layers: the platform setting and the commit gate.
 
-task-0105. Layer 1 is `attribution` in `.claude/settings.json`, which stops Claude
+Layer 1 is `attribution` in `.claude/settings.json`, which stops Claude
 Code from asking the model for a Co-Authored-By trailer or a PR byline. Layer 2 is
 `pretool_gate.check_commit_attribution`, which denies a commit that carries one
 anyway. The object form is pinned on purpose: the boolean `false` makes CLI builds

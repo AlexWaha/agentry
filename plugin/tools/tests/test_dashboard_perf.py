@@ -1,4 +1,4 @@
-"""The paged routes stay fast on a large project (spec-0002 NFR-14).
+"""The paged routes stay fast on a large project.
 
 A synthetic sandbox of 10000 events, 5000 memory rows, 1000 task files and 500 handoff documents; the
 first request to each paged route, with a mid-list offset and a filter, answers in under a second -

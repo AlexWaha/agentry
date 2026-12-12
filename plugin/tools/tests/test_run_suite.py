@@ -1,4 +1,4 @@
-"""scripts/run_suite.py (task-0157): the parallel test gate that replaces `unittest discover`.
+"""scripts/run_suite.py: the parallel test gate that replaces `unittest discover`.
 
 Every case copies the script into a throwaway repository next to a few fake test modules and runs it as a
 real child process (the script finds its repository from its own location), so the process boundary, the

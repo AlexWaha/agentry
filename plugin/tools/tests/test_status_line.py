@@ -1,4 +1,4 @@
-"""The pipeline status line (task-0026, FR-52, task-0156): `Label: value` fields read
+"""The pipeline status line: `Label: value` fields read
 from run.db without writing to it, coloured by meaning, and a defined line for every
 bad state."""
 
@@ -126,7 +126,7 @@ class FieldsTest(StatusLineCase):
 
 
 class ColoursTest(StatusLineCase):
-    """task-0156: the fin.local colour scheme."""
+    """The fin.local colour scheme."""
 
     def test_the_label_is_bold_grey_and_followed_by_the_coloured_value(self):
         self.assertIn(
@@ -179,7 +179,7 @@ class ColoursTest(StatusLineCase):
 
 
 class NeedsYouSegmentTest(StatusLineCase):
-    """task-0153: a first segment while any run in any lane waits for the User."""
+    """A first segment while any run in any lane waits for the User."""
 
     def test_the_segment_names_the_count_and_the_oldest_waiting_run(self):
         self.add_run("task-0200", "ready", awaiting="commit")
@@ -379,8 +379,8 @@ class RegistrationTest(unittest.TestCase):
     def test_template_settings_ship_no_status_line_and_hooks_json_keeps_the_matchers(self):
         settings_file = TOOLS_DIR.parents[1] / ".claude" / "settings.json"
         settings = json.loads(settings_file.read_text(encoding="utf-8"))
-        # A plugin cannot ship statusLine (probe P5) and AGENTRY_ROOT is not known to be
-        # set for a status line command (task-0137), so the template registers none; the
+        # A plugin cannot ship statusLine and AGENTRY_ROOT is not known to be
+        # set for a status line command, so the template registers none; the
         # script stays in the plugin for a project that opts in by absolute path.
         self.assertNotIn("statusLine", settings)
         self.assertTrue((TOOLS_DIR / "hooks" / "status_line.py").is_file())

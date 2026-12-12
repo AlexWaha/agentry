@@ -1,4 +1,4 @@
-"""dist_manifest: integrity check of the committed SPA build, without Node (spec-0002 FR-115, FR-116, NFR-11).
+"""dist_manifest: integrity check of the committed SPA build, without Node.
 
 Each case builds a small dist next to a small `dashboard/` source tree in a sandbox, writes the manifest
 the way `npm run build` does, then damages one thing and expects check() to name it.
@@ -245,7 +245,7 @@ class CommandLineTest(DistCase):
 
 
 class NoNodeTest(unittest.TestCase):
-    """NFR-11: an end user has no Node; the server must start and serve with it off PATH."""
+    """An end user has no Node; the server must start and serve with it off PATH."""
 
     def test_the_server_starts_and_serves_with_node_removed_from_path(self):
         root = tmproot.sandbox(self, "dash_nonode_")

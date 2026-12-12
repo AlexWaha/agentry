@@ -1,5 +1,5 @@
 """apply_optimization.py must generate hook matchers that cover every file-writing tool
-(task-0096 put MultiEdit and NotebookEdit in the matchers), or a new adopter starts with
+(MultiEdit and NotebookEdit included), or a new adopter starts with
 them outside every write gate."""
 
 # ruff: noqa: E402  (sys.path is extended before the sibling imports resolve)
@@ -37,7 +37,7 @@ class GeneratedMatcherTest(unittest.TestCase):
                 self.assertEqual([f"Bash|{WRITE_TOOLS}"], matchers)
 
     def test_every_generated_matcher_covers_all_four_write_tools(self):
-        # The shipped agents no longer carry matchers (task-0038: agent_gate is registered once,
+        # The shipped agents no longer carry matchers (agent_gate is registered once,
         # plugin-wide; test_gate_path_parity pins that registration). What this tool writes for
         # an adopter must still put every file-writing tool inside the gate.
         for profile in ("dev", "docs", "readonly"):

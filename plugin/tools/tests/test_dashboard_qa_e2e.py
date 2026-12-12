@@ -1,4 +1,4 @@
-"""QA (backend) end-to-end checks of the dashboard server, run against the real server.py (task-0149).
+"""QA (backend) end-to-end checks of the dashboard server, run against the real server.py.
 
 Every test starts server.py as a child process on a sandbox project built with the real harness
 writers and talks to it over a socket, the way a browser would. The checks are adversarial: auth,
@@ -6,7 +6,7 @@ Host, Origin and Sec-Fetch-Site variants, encoded and junction paths on static s
 every route, paging bounds, stores that are corrupt or odd, a stream of hostile WebSocket frames,
 the read-only guarantee under abuse, and the idle clock.
 
-Two tests reproduce defects found by QA and fail until the owning module is fixed:
+Two tests pin the behaviour of the module that owns it:
 
   * test_the_idle_clock_restarts_when_the_last_websocket_client_leaves   (core, server.py watch_idle)
   * test_a_deeply_nested_message_is_answered_and_leaves_no_traceback     (realtime, ws.py decode_message)
@@ -994,10 +994,10 @@ class NeedsYouReasonTest(unittest.TestCase):
     """The reason shown on a Needs-you card has to belong to the checkpoint that is waiting now."""
 
     def test_a_checkpoint_does_not_borrow_the_reason_of_an_older_block(self):
-        """DEFECT (core, views_pipeline._stop_reasons): the newest blocked-or-parked row WITH a reason
-        wins, and the harness writes a reason on 2 of the 29 such rows in this repository's own
-        journal. A task that was once blocked for "gate failed twice" and now waits for the commit
-        approval is shown with the old block reason instead of the commit text."""
+        """views_pipeline._stop_reasons takes the newest blocked-or-parked row that carries a
+        reason, and the harness writes a reason on only some of those rows. A task that was once
+        blocked for "gate failed twice" and now waits for the commit approval must show the commit
+        text, not the earlier block reason."""
         project = copy_project(self, PROJECT, "needs_reason")
         sb.seed(
             project,
@@ -1023,7 +1023,7 @@ class NeedsYouReasonTest(unittest.TestCase):
 
 
 class LockedStoreTest(unittest.TestCase):
-    """A store another process holds exclusively is 503 within the FR-14 budget, never a hang, and the
+    """A store another process holds exclusively is 503 within its time budget, never a hang, and the
     route recovers by itself. (events.db is in WAL mode, where a writer never blocks a reader, so the
     stores that can be locked against the dashboard are the rollback-journal ones.)"""
 
@@ -1455,8 +1455,8 @@ class WebSocketAbuseTest(unittest.TestCase):
         self.assertEqual(101, status)
 
     def test_a_deeply_nested_message_is_answered_and_leaves_no_traceback(self):
-        """DEFECT (realtime, ws.py decode_message): the reader thread dies on RecursionError, the
-        connection goes mute (no answer, no pong, no silence timeout) and a traceback reaches stderr."""
+        """ws.py decode_message must survive a RecursionError: the reader thread keeps running, the
+        connection still answers (reply, pong, silence timeout) and no traceback reaches stderr."""
         project = copy_project(self, self.project, "ws_deep")
         server = sb.start_server(project)
         self.addCleanup(server.stop)
@@ -1495,10 +1495,10 @@ class LifecycleTest(unittest.TestCase):
         cls.project = PROJECT
 
     def test_the_idle_clock_restarts_when_the_last_websocket_client_leaves(self):
-        """DEFECT (core, server.py watch_idle): only an HTTP request moves the idle clock, so after
-        a long WebSocket session the first moment the count reaches zero (a closed tab, a reload,
-        a reconnect after the laptop slept) satisfies 'idle for the whole timeout' and the server
-        exits within a poll interval, taking the dashboard with it."""
+        """server.py watch_idle must restart the idle clock when the last WebSocket client leaves.
+        Otherwise, after a long WebSocket session, the first moment the count reaches zero (a closed
+        tab, a reload, a reconnect after the laptop slept) satisfies 'idle for the whole timeout'
+        and the server exits within a poll interval, taking the dashboard with it."""
         server = sb.start_server(self.project, ("--idle-timeout", "3"))
         self.addCleanup(server.stop)
         exchange(server, "GET", "/api/v1/status")

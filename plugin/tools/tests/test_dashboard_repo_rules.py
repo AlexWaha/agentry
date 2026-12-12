@@ -1,4 +1,4 @@
-"""Repository rules of the dashboard SPA (FR-74, FR-75, FR-117, FR-118): attributes, ignores, pinned
+"""Repository rules of the dashboard SPA: attributes, ignores, pinned
 libraries, folder layout and the gate wiring. No Node is needed: everything here reads files and asks git.
 """
 
@@ -16,7 +16,7 @@ SRC = DASHBOARD / "src"
 STACK_MD = REPO / ".agentry" / "project" / "stack.md"
 PIPELINE_JSON = REPO / ".agentry" / "pipeline.json"
 
-# Libraries FR-74 names, as package names.
+# Required libraries, as package names.
 REQUIRED_DEPENDENCIES = {
     "react": "dependencies",
     "react-dom": "dependencies",
@@ -182,7 +182,7 @@ class LayoutTest(unittest.TestCase):
 
 
 class GateWiringTest(unittest.TestCase):
-    """The dashboard gate commands are wired for frontend tasks (FR-118): the build exit gates and the repo
+    """The dashboard gate commands are wired for frontend tasks: the build exit gates and the repo
     stage commands in pipeline.json call scripts/dashboard_gate.py."""
 
     @classmethod

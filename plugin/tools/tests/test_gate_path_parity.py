@@ -1,10 +1,9 @@
-"""pretool_gate and agent_gate answer the same path question the same way (task-0096).
+"""pretool_gate and agent_gate answer the same path question the same way.
 
-task-0075 normalised `..` and added the root CLAUDE.md in agent_gate only, so the
-two gates disagreed: a docs agent's own files were frozen out during `review`,
-`docs/../src/app/main.py` passed the review freeze through is_bookkeeping, the
-orchestrator README pattern was a prefix match, and the edit hooks never matched
-MultiEdit / NotebookEdit at all.
+Both gates normalise `..` and know the root CLAUDE.md: a docs agent's own files
+are not frozen out during `review`, `docs/../src/app/main.py` does not pass the
+review freeze through is_bookkeeping, the orchestrator README pattern is not a
+prefix match, and the edit hooks match MultiEdit / NotebookEdit.
 
 Each test names the one check it pins. `normalize`, `README_RE` and
 `is_root_claude_md` have ONE definition (pretool_gate); agent_gate re-exports it.
@@ -256,7 +255,7 @@ class EditToolTargetTest(unittest.TestCase):
 
 class ProtectedStateAcrossEditToolsTest(unittest.TestCase):
     """The .agentry/state/ and pipeline.json protection must hold for every tool
-    that writes a file, not only the two the matcher used to name."""
+    that writes a file, not only a fixed pair of them."""
 
     PROTECTED = (".agentry/state/approvals", "docs/../.agentry/state/mode",
                  ".agentry/pipeline.json", "src/.agentry/pipeline.json")
@@ -339,14 +338,14 @@ class HookMatchersCoverEveryWriteToolTest(unittest.TestCase):
     Write, Edit, MultiEdit, NotebookEdit)."""
 
     def test_the_agent_gate_matcher_covers_the_write_tools(self):
-        # The per-agent `hooks:` blocks are gone (task-0038): agent_gate is registered once,
+        # There are no per-agent `hooks:` blocks: agent_gate is registered once,
         # plugin-wide, and a matcher that misses a write tool leaves every agent unchecked.
         hooks = json.loads(HOOKS_JSON.read_text(encoding="utf-8"))["hooks"]
         groups = [g for g in hooks["PreToolUse"]
                   if any("agent_gate.py" in h.get("command", "") for h in g["hooks"])]
         self.assertEqual(1, len(groups))
         # WebSearch and WebFetch: the readonly and docs profiles audit-log them and the dev
-        # profile refuses them; the per-agent blocks of the four web agents carried them.
+        # profile refuses them.
         for tool in ("Bash", *EDIT_TOOL_NAMES, "WebSearch", "WebFetch"):
             with self.subTest(tool=tool):
                 self.assertRegex(tool, f"^(?:{groups[0]['matcher']})$")

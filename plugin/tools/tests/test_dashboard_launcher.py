@@ -1,5 +1,4 @@
-"""server.py as a launched process: environment errors, the port, the browser, idle exit and stop
-(spec-0002 FR-65 to FR-71, FR-54).
+"""server.py as a launched process: environment errors, the port, the browser, idle exit and stop.
 
 Real child processes for what only a process can show (exit codes, signals, a held port); the
 browser test runs main() on a thread of this process so webbrowser.open can be replaced.

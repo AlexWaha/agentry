@@ -1,4 +1,4 @@
-"""task-0124 part B: every gate is bounded in time and in what it will resolve.
+"""Every gate is bounded in time and in what it will resolve.
 
 "A hook that times out is an allow", so each of these closes a way to make a gate
 run long, or to make it open a network connection, instead of answering:

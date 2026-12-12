@@ -7,7 +7,7 @@ so the tests are weighted towards what it must NOT do:
    from the fact it is supposed to be derived from, and the precedence that keeps
    a loop LOOPING;
 2. LOOPING is the one label acted on, and the action is a park (blocked), never
-   a process start: no code path in the file can launch `claude` (task-0162);
+   a process start: no code path in the file can launch `claude`;
 3. the daemon is bound to the session that started it: it leaves, releasing its
    lock, on the first poll after that session exits, and a new session's launcher
    takes over a lock whose session is gone;
@@ -99,9 +99,9 @@ def looping_row(task="task-0001", **extra) -> dict:
     (30 in cfg()).
 
     Several tests below need A looping run rather than a particular route to one,
-    and they used to build it from `loop_ticks`, which task-0067 retired after
-    measuring it park ordinary work. Routing them through one helper means the
-    next change of reading touches one line instead of eight."""
+    and `loop_ticks` is not a route to one: it parks ordinary work. Routing them
+    through one helper means the next change of reading touches one line instead
+    of eight."""
     return row(task=task, continuations=30, **extra)
 
 
@@ -131,11 +131,10 @@ class Sandbox(unittest.TestCase):
     rather than silenced, because several tests assert on what was surfaced."""
 
     def setUp(self):
-        # Project-local, and that is the whole of task-0069 in one line: the lock
-        # path is state.STATE_DIR / supervisor*.lock, so patching STATE_DIR at a
-        # host-temp path is how twelve supervisor locks and six `sup-test-*`
-        # directories ended up in the user profile. sandbox() also deletes for
-        # real - the old ignore_errors=True silently gave up when a detached
+        # Project-local: the lock path is state.STATE_DIR / supervisor*.lock, so
+        # patching STATE_DIR at a host-temp path leaves supervisor locks and
+        # `sup-test-*` directories in the user profile. sandbox() also deletes for
+        # real - ignore_errors=True would silently give up when a detached
         # grandchild still held its inherited log handle open.
         self.tmp = tmproot.sandbox(self, "sup-test-")
         for attr, value in (("STATE_DIR", self.tmp), ("DB_PATH", self.tmp / "run.db")):
@@ -153,8 +152,8 @@ class Sandbox(unittest.TestCase):
         # Hermetic by default. progress_at() reads the real working tree and
         # outstanding_debt() the real task folders, so left alone they would make
         # every test here depend on what happens to be checked out. Progress reads
-        # as "just now", which keeps the tests written before HUNG existed about
-        # their own subject; the HUNG tests patch both again.
+        # as "just now", which keeps the tests that are not about HUNG on their
+        # own subject; the HUNG tests patch both again.
         for attr, value in (("progress_at", lambda task: (1e18, "the sandbox")),
                             ("outstanding_debt", list)):
             patcher = unittest.mock.patch.object(supervisor, attr, value)
@@ -219,12 +218,12 @@ class ClassificationTest(Sandbox):
         self.assertEqual(supervisor.HEALTHY, label)
 
     def test_climbs_on_adjacent_polls_are_not_a_loop(self):
-        """FREQUENCY WAS RETIRED (task-0067), and this is the case that retired
-        it: a nag every 60s against a 60s poll, which is an ordinary orchestrator
-        turn cycle, not a loop. It used to reach the threshold and park at poll 2.
+        """WHY FREQUENCY IS NOT A SIGNAL: a nag every 60s against a 60s poll is an
+        ordinary orchestrator turn cycle, not a loop. It must not reach a
+        threshold and park at poll 2.
 
         Driven through the real observe()/classify() rather than a hand-built
-        entry, because the defect was about what a cadence PRODUCES."""
+        entry, because the point is what a cadence PRODUCES."""
         entry = {}
         base = time.time()
         labels = []
@@ -241,8 +240,8 @@ class ClassificationTest(Sandbox):
         self.assertEqual(5, entry["loop_ticks"])
 
     def test_a_ninety_second_nag_cadence_is_not_a_loop_either(self):
-        # The second row of the measured table: a climb on alternate polls used
-        # to park at poll 3. Same poll interval, a slower turn cycle.
+        # A climb on alternate polls must not park at poll 3. Same poll interval,
+        # a slower turn cycle.
         entry = {}
         base = time.time()
         labels = []
@@ -294,8 +293,8 @@ class ClassificationTest(Sandbox):
 
 
 class PidAliveProbeTest(Sandbox):
-    """The task-0058 criterion: start a run, kill the owning process, assert the
-    classification flips WITHOUT a timeout elapsing."""
+    """Start a run, kill the owning process, assert the classification flips
+    WITHOUT a timeout elapsing."""
 
     def test_pid_alive_is_true_for_this_process_and_false_for_a_reaped_child(self):
         self.assertTrue(supervisor.pid_alive(os.getpid()))
@@ -304,7 +303,7 @@ class PidAliveProbeTest(Sandbox):
         self.assertTrue(supervisor.pid_alive(proc.pid))
         # The probe must not be lethal. It is not, on either platform, and not
         # for the reason usually given either: os.kill(pid, 0) on Windows does
-        # NOT kill (measured - see pid_alive's docstring), only signal 9 does.
+        # NOT kill (see pid_alive's docstring), only signal 9 does.
         # The assertion stays because it is cheap and it is the thing that
         # would catch a future probe that does terminate the target.
         self.assertIsNone(proc.poll())
@@ -320,7 +319,7 @@ class PidAliveProbeTest(Sandbox):
     @unittest.skipUnless(os.name == "nt", "Windows access-right behaviour")
     def test_a_live_process_we_do_not_own_reads_alive_not_dead(self):
         # THE reason the Windows branch uses kernel32: a process the caller does
-        # not own cannot be opened for inspection (measured GetLastError 5,
+        # not own cannot be opened for inspection (GetLastError 5,
         # ERROR_ACCESS_DENIED, for pid 4 and for services.exe), and reading that
         # refusal as "no such process" would report a live session gone - which
         # for the supervisor's owner means ending the daemon early. pid 4 is the System
@@ -332,8 +331,8 @@ class PidAliveProbeTest(Sandbox):
 
     @unittest.skipUnless(os.name == "nt", "Windows error-code branch")
     def test_a_pid_that_never_existed_reads_dead(self):
-        # The other side of the same branch: ERROR_INVALID_PARAMETER (measured
-        # 87) is the only OpenProcess failure that means dead. Without the
+        # The other side of the same branch: ERROR_INVALID_PARAMETER (87)
+        # is the only OpenProcess failure that means dead. Without the
         # distinction this returns True and no dead session is ever detected.
         self.assertFalse(supervisor.pid_alive(999999))
 
@@ -349,9 +348,9 @@ class PidAliveProbeTest(Sandbox):
 
 class ObserveTest(Sandbox):
     """What a poll folds into the entry. `loop_ticks` keeps its tests even though
-    task-0067 retired the verdict that read it: the observation is still recorded
-    and still has to be correct, and a recorded number nobody tests is how the
-    next reader ends up trusting a stale one."""
+    no verdict reads it: the observation is still recorded and still has to be
+    correct, and a recorded number nobody tests is how the next reader ends up
+    trusting a stale one."""
 
     def test_tick_increments_when_continuations_climb_on_the_same_stage(self):
         entry = {}
@@ -379,14 +378,14 @@ class ObserveTest(Sandbox):
     def test_a_poll_with_no_climb_resets_the_tick(self):
         """The count is CONSECUTIVE, and classify()'s reason string says so.
 
-        MEASURED DEFECT (task-0058, third round): there was no branch resetting
-        the counter on a quiet poll, so it accumulated across the whole stage.
-        Climbs at poll 1 and poll 9, with eight quiet polls between them, gave
-        loop_ticks=2 and the line "continuations climbed on 2 consecutive polls"
-        - an assertion of adjacency the code never measured, and at the default
-        threshold of 2 it parked a healthy task BLOCKED for two Stop-hook nags
-        anywhere inside one stage. The test above starts from a fresh entry, so
-        it only ever proved that 0 stays 0; this one goes climb -> quiet.
+        A quiet poll must reset the counter, or it accumulates across the whole
+        stage: climbs at poll 1 and poll 9, with eight quiet polls between them,
+        would give loop_ticks=2 and the line "continuations climbed on 2
+        consecutive polls" - an assertion of adjacency the code never checked,
+        and at the default threshold of 2 it would park a healthy task BLOCKED
+        for two Stop-hook nags anywhere inside one stage. The test above starts
+        from a fresh entry, so it only proves that 0 stays 0; this one goes
+        climb -> quiet.
         """
         entry = {}
         supervisor.observe(entry, row(continuations=1), time.time())
@@ -400,8 +399,8 @@ class ObserveTest(Sandbox):
         self.assertEqual(1, entry["loop_ticks"])
 
     def test_eight_quiet_polls_between_two_climbs_are_not_a_loop(self):
-        # The exact series the defect was measured with, end to end through
-        # classify(): the label must be HEALTHY, not LOOPING.
+        # A series of two climbs far apart, end to end through classify(): the
+        # label must be HEALTHY, not LOOPING.
         entry = {}
         base = time.time()
         series = [1, 2, 2, 2, 2, 2, 2, 2, 2, 3]
@@ -411,9 +410,9 @@ class ObserveTest(Sandbox):
             r = row(continuations=cont, updated=stamp(now_ts))
             supervisor.observe(entry, r, now_ts)
             label, why = supervisor.classify(r, entry, cfg(), now_ts)
-        # The label is no longer the load-bearing half: with the adjacency
-        # verdict retired this series would read HEALTHY however the counter
-        # behaved, so the counter is what is asserted.
+        # The label is not the load-bearing half: no adjacency verdict exists, so
+        # this series reads HEALTHY however the counter behaves, and the counter
+        # is what is asserted.
         self.assertEqual(supervisor.HEALTHY, label, why)
         self.assertEqual(1, entry["loop_ticks"])
 
@@ -443,7 +442,7 @@ class PassStopTest(Sandbox):
     def test_main_exits_three_when_a_pass_reports_a_stop(self):
         # conveyor_runs is patched rather than read: a test that reads the
         # ambient mode file passes or fails by what the session happens to be
-        # set to, which has bitten this suite before.
+        # set to.
         with unittest.mock.patch.object(supervisor.mode, "conveyor_runs", return_value=True), \
                 unittest.mock.patch.object(supervisor, "poll_once",
                                            return_value={"events": [], "stop": "store gone"}), \
@@ -476,8 +475,8 @@ class NeverPushMergeOrApproveTest(Sandbox):
         self.assertIn("stage_status=state.ST_BLOCKED", writes[0])
 
     def test_no_code_path_can_start_a_claude_process(self):
-        # task-0162: the headless relaunch is deleted. The one process this file
-        # starts is its own daemon (spawn_detached), whose argv is this script.
+        # There is no headless relaunch. The one process this file starts is its
+        # own daemon (spawn_detached), whose argv is this script.
         src = (PIPELINE_DIR / "supervisor.py").read_text(encoding="utf-8")
         code = "\n".join(line for line in src.splitlines()
                          if not line.lstrip().startswith("#"))
@@ -491,7 +490,7 @@ class NeverPushMergeOrApproveTest(Sandbox):
                          supervisor.daemon_argv())
 
     def test_no_plugin_tool_names_a_claude_executable_or_a_permission_mode_argument(self):
-        # task-0162, whole tree: the ban is not only about supervisor.py. A tool that
+        # Whole tree: the ban is not only about supervisor.py. A tool that
         # builds an argv for `claude` (a quoted executable name) or passes
         # --permission-mode could start an unattended session from anywhere.
         tools = PIPELINE_DIR.parent
@@ -632,7 +631,7 @@ class ConfigAndLaneTest(Sandbox):
         self.assertEqual(supervisor.DEFAULTS["hung_seconds"], conf["hung_seconds"])
 
     def test_the_keys_of_the_deleted_relaunch_are_ignored_not_fatal(self):
-        # An old project's pipeline.json still carries them (task-0162).
+        # An old project's pipeline.json may still carry them.
         fake = {"supervisor": {"spawn_cmd": ["claude", "-p", "{prompt}"],
                                "max_actions_per_task": 3, "max_actions_per_hour": 6,
                                "poll_seconds": 5}}
@@ -675,23 +674,18 @@ class ConfigAndLaneTest(Sandbox):
 class StallClockSemanticsTest(Sandbox):
     """What the stall clock actually measures.
 
-    MEASURED DEFECT, task-0058, recorded here rather than smoothed over. The
-    detector read the run row's `updated` column, and `state.set_fields` stamps
-    that column on EVERY write, so it is a row-touch time and not a
-    stage-change time. `stop_gate.py` bumps `continuations` on Stop events and
-    `advance.py` writes `stage_status` / `retries` / `awaiting_human`, all
-    without the stage moving - each of those reset the only clock the detector
-    had, and the HEALTHY reason string then claimed the stage changed when it did
-    not. Observed live on task-0010: `continuations` 6, `updated` refreshed to
-    the last Stop event, `why` reading "stage 'implement' changed 44s ago" after
-    roughly forty minutes at one stage. So the Stop hook nagging about a task was
-    what hid that task from the supervisor.
+    The run row's `updated` column is stamped by `state.set_fields` on EVERY
+    write, so it is a row-touch time and not a stage-change time. `stop_gate.py`
+    bumps `continuations` on Stop events and `advance.py` writes `stage_status` /
+    `retries` / `awaiting_human`, all without the stage moving - a detector that
+    read `updated` would have each of those reset its only clock, and the
+    HEALTHY reason string would claim the stage changed when it did not. The
+    Stop hook nagging about a task would then hide that task from the
+    supervisor.
 
-    FIXED by measuring time since the STAGE changed, kept in the supervisor's own
+    So the clock is the time since the STAGE changed, kept in the supervisor's own
     registry (`stage_since`, written by observe() and only on an observed stage
-    change). Nothing that writes run.db can reach it. These tests hold the new
-    semantics; the decorator that marked the first one as an expected failure was
-    removed with the fix, deliberately, so that a regression fails the run."""
+    change). Nothing that writes run.db can reach it."""
 
     def poll_series(self, conf, touches, continuations=0, interval=300.0):
         """Simulate consecutive polls of one run whose stage never changes.
@@ -720,9 +714,8 @@ class StallClockSemanticsTest(Sandbox):
         label, why, _ = self.poll_series(conf, [60] * 12)
         self.assertEqual(supervisor.STALLED, label,
                          f"an hour at one stage read as {label}: {why}")
-        # The row-touch age the old detector used is still a minute, four orders
-        # of magnitude below the threshold, which is exactly why it could not be
-        # the clock.
+        # The row-touch age is a minute, orders of magnitude below the
+        # threshold, which is exactly why it cannot be the clock.
         self.assertIn("unchanged for", why)
 
     def test_a_stage_change_is_the_only_thing_that_resets_the_clock(self):
@@ -747,10 +740,9 @@ class StallClockSemanticsTest(Sandbox):
         self.assertEqual(moved_at, entry["stage_since"])
 
     def test_the_healthy_reason_does_not_claim_a_stage_change_it_did_not_observe(self):
-        # The log line is part of the defect: "stage 'implement' changed 44s ago"
-        # was printed while measuring a row touch, and a line that lies during an
-        # incident is worse than no line. First sight can only give a lower
-        # bound, and it has to say so.
+        # "stage 'implement' changed 44s ago" printed while reading a row touch
+        # would be a line that lies during an incident, which is worse than no
+        # line. First sight can only give a lower bound, and it has to say so.
         entry = {}
         now_ts = time.time()
         r = row(updated=stamp(now_ts - 60))
@@ -761,8 +753,8 @@ class StallClockSemanticsTest(Sandbox):
         self.assertIn("seeded", why)
         self.assertNotIn("changed 60s ago", why)
 
-    def test_a_real_bookkeeping_write_no_longer_hides_a_stalled_run(self):
-        # The defect end to end, through handle_run and a REAL run row: a write
+    def test_a_real_bookkeeping_write_does_not_hide_a_stalled_run(self):
+        # End to end, through handle_run and a REAL run row: a write
         # of `retries` is what advance.py does on a failed gate, and `updated`
         # is stamped by it every time. Nothing here fakes the reset.
         self.make_row("task-0001")
@@ -791,25 +783,21 @@ class StallClockSemanticsTest(Sandbox):
 
         poll_series() pins `continuations` on purpose, to keep the LOOPING
         branch from answering a question about the stall branch - so the field
-        that CAUSED the original defect (stop_gate.py bumping `continuations` on
-        every Stop nag, task-0010) was never pinned against the clock.
-        Measured gap: adding `entry["stage_since"] = now_ts` to observe()'s
-        continuations branch left this whole suite green.
+        that would move the stall clock (stop_gate.py bumping `continuations` on
+        every Stop nag) must be pinned against it: adding
+        `entry["stage_since"] = now_ts` to observe()'s continuations branch must
+        turn this test red.
 
         The question here is only whether a continuations bump moves
         stage_since, so the label is incidental.
 
-        The LABEL assertion has moved twice, and neither move weakened the test:
-        its own guard is the stage_since pair below, which fails if observe()
-        ever moves the clock from the continuations branch, whatever the label
-        says. STALLED to LOOPING in the fourth round, when the stall branch
-        started consulting `stage_climbs`, because calling this STALLED got such
-        a run relaunched. LOOPING to HEALTHY in task-0067, because this exact
-        series is also what ORDINARY work looks like: `continuations` is
-        stop_gate.py's nag counter, so an hour at one stage with a nag every five
-        minutes is a live session being driven, and parking it `blocked` is the
-        false positive that nearly took task-0067 itself out mid-implement. What
-        must still never happen here is a park or a stalled report, and that is asserted.
+        The label is HEALTHY because this series is what ORDINARY work looks
+        like: `continuations` is stop_gate.py's nag counter, so an hour at one
+        stage with a nag every five minutes is a live session being driven, and
+        parking it `blocked` would be a false positive. The guard is the
+        stage_since pair below, which fails if observe() ever moves the clock
+        from the continuations branch, whatever the label says. What must never
+        happen here is a park or a stalled report, and that is asserted.
         """
         conf = cfg(stall_seconds=1200)
         entry = {}
@@ -867,15 +855,14 @@ class StallClockSemanticsTest(Sandbox):
         self.assertTrue(back["stage_since_observed"])
 
     def test_the_clock_holds_through_poll_once_and_a_registry_file_on_disk(self):
-        """The defect's real shape: separate polls, a real run row, a real
+        """The daemon's real shape: separate polls, a real run row, a real
         registry FILE, and a bookkeeping write before every poll.
 
         The other tests here keep one `entry` dict alive across polls, which is
         not how the daemon runs - each poll loads the registry from disk and
         saves it again. If persistence ever stops carrying `stage_since` (a
         rename, a save that silently fails), those tests still pass while the
-        daemon degrades to the row-touch clock the fix removed. This is the one
-        that notices."""
+        daemon degrades to the row-touch clock. This is the one that notices."""
         self.make_row("task-0001")
         conf = cfg(stall_seconds=1200)
         base = time.time()
@@ -900,23 +887,20 @@ class StallClockSemanticsTest(Sandbox):
         self.assertFalse(saved["tasks"]["task-0001"]["stage_since_observed"])
 
     def test_every_in_flight_run_keeps_a_usable_clock_in_the_registry(self):
-        """The invariant any future registry PRUNE has to preserve.
+        """The invariant any registry PRUNE has to preserve.
 
-        MEASURED on the live registry: 16 task entries, 3607 bytes, 225 bytes
-        each, and 13 of the 16 are runs at stage 'done' that can never change
-        again - yet they are read, walked and rewritten every poll, and nothing
-        ever reclaims them. Pruning them is the obvious fix and it is safe,
-        because a done run's entry is not load-bearing (classify() answers
+        Runs at stage 'done' can never change again, so pruning their entries is
+        safe: a done run's entry is not load-bearing (classify() answers
         HEALTHY for a done row from an EMPTY entry - see
         ClassificationTest.test_healthy_when_already_blocked_or_done).
 
         What is NOT safe is pruning by age or by size. Dropping the entry of a
         run that is still in flight loses its `stage_since`, and the next poll
-        re-seeds it from the row's last write - which is the under-reporting
-        that hid task-0010 for forty minutes. A prune that resets the clock is
-        the same defect in a different coat. So this test asserts the only thing
-        that must survive any such change: after a poll, every run that is still
-        in flight has a numeric clock in the registry."""
+        re-seeds it from the row's last write, which under-reports how long the
+        run has been stuck. A prune that resets the clock is that defect in a
+        different coat. So this test asserts the only thing that must survive
+        any such change: after a poll, every run that is still in flight has a
+        numeric clock in the registry."""
         self.make_row("task-0001", stage="implement")
         self.make_row("task-0002", stage="test")
         self.make_row("task-0003", stage="done")
@@ -939,9 +923,9 @@ class StallClockSemanticsTest(Sandbox):
         there - a laptop resuming with a clock correction, or an NTP step
         backwards, writes exactly this.
 
-        MEASURED with the clamp removed (stage_since_of returning the raw value):
-        ('HEALTHY', "stage 'implement' unchanged for 0s (since the stage change
-        this supervisor observed)") on a row aged 99999s. With the clamp, the same
+        Without the clamp (stage_since_of returning the raw value) a row aged
+        99999s reads ('HEALTHY', "stage 'implement' unchanged for 0s (since the
+        stage change this supervisor observed)"). With the clamp, the same
         entry gives STALLED and a reason that admits the value was discarded."""
         entry = {"stage": "implement", "continuations": 0,
                  "stage_since": time.time() + 86400, "stage_since_observed": True}
@@ -983,10 +967,10 @@ class StallClockSemanticsTest(Sandbox):
         self.assertFalse(saved["stage_since_observed"])
 
     def test_the_row_touch_that_resets_the_clock_is_a_real_write_path(self):
-        # Not a hypothetical: this is the write that was measured resetting the
-        # clock on task-0010. It is here so the defect above cannot be dismissed
-        # as a test-only construction - a continuations bump is a set_fields
-        # call, and set_fields stamps `updated`.
+        # This is the write that resets a row-touch clock. It is here so the
+        # tests above cannot be dismissed as a test-only construction - a
+        # continuations bump is a set_fields call, and set_fields stamps
+        # `updated`.
         before = self.make_row("task-0001")
         time.sleep(1.1)
         conn = state.connect()
@@ -1015,8 +999,8 @@ class RegistryPersistenceTest(Sandbox):
         self.assertEqual(3, len(loud), "a persistence failure must be reported every poll, "
                                        "not once and then swallowed")
         # It has to name the consequence, not just the error: without the
-        # registry the clock silently reverts to the row-touch time this round
-        # replaced, which is the failure a reader needs to recognise.
+        # registry the clock silently reverts to the row-touch time, which is the
+        # failure a reader needs to recognise.
         self.assertIn("re-seeds it from the run row", loud[0])
         self.assertIn(str(supervisor.registry_path()), loud[0])
 
@@ -1026,8 +1010,8 @@ class RegistryPersistenceTest(Sandbox):
         self.assertEqual([], [n for n in self.notices if "COULD NOT WRITE" in n])
 
     def test_done_runs_are_skipped_entirely(self):
-        # The measured cost was three things at once: log volume, an ever-growing
-        # registry, and the walk itself. One skip fixes all three.
+        # A done run costs three things at once: log volume, an ever-growing
+        # registry, and the walk itself. One skip avoids all three.
         self.make_row("task-0001", stage="implement")
         self.make_row("task-0002", stage="done")
         self.make_row("task-0003", stage="done")
@@ -1049,7 +1033,7 @@ class RegistryPersistenceTest(Sandbox):
 
     def test_the_prune_keeps_every_in_flight_clock(self):
         # The invariant the prune must not break: pruning an in-flight entry
-        # re-seeds its clock from the run row, which is this task's own defect.
+        # re-seeds its clock from the run row, which under-reports how long it has been stuck.
         reg = supervisor.empty_registry()
         for task in ("task-0001", "task-0002", "task-0003"):
             supervisor.entry_for(reg, task)["stage_since"] = 1.0
@@ -1093,7 +1077,7 @@ class PidAliveBranchTest(Sandbox):
 
     @unittest.skipUnless(os.name == "nt", "Windows error-code mapping")
     def test_every_other_openprocess_failure_means_alive(self):
-        # 5 is the measured access-denied case for a live process we do not own.
+        # 5 is the access-denied case for a live process we do not own.
         # 1234 and 0 stand for any reason nobody has met yet: unknown is still
         # cannot-tell, and cannot-tell is alive. Simplifying this branch back to
         # `return False` fails all three.
@@ -1147,15 +1131,13 @@ class LaneIsolationTest(Sandbox):
 class OutsideTheSessionTest(unittest.TestCase):
     """The first acceptance criterion: a process independent of any session.
 
-    This test used to assert the supervisor was NOT wired as a hook, on the
-    reasoning that a hook would put it back inside the session lifecycle it
-    exists to observe from outside. The User then required it to start itself
-    ("он должен быть встроенным инструментом и раниться при старте сессии"), and
-    the reasoning survives the requirement with one change: it is the LAUNCH that
-    happens on the session event, and what the launcher starts is detached. So
-    the assertion is now about which of the two the hook runs - a `--ensure-running`
-    launcher is correct, a hook that runs the poll loop in the session's own
-    process is the mistake this test still exists to catch."""
+    The supervisor starts itself on the session event, and what the launcher
+    starts is detached: it is the LAUNCH that happens on the session event, not
+    the poll loop. A hook that ran the poll loop in the session's own process
+    would put the supervisor back inside the session lifecycle it exists to
+    observe from outside. So the assertion is about which of the two the hook
+    runs - a `--ensure-running` launcher is correct, a hook that runs the poll
+    loop in the session's own process is the mistake this test catches."""
 
     def hooks_json(self) -> str:
         return json.dumps(json.loads(HOOKS_JSON.read_text(encoding="utf-8")).get("hooks", {}))
@@ -1175,7 +1157,7 @@ class OutsideTheSessionTest(unittest.TestCase):
 
     def test_no_other_hook_event_runs_the_supervisor(self):
         # A PreToolUse or Stop hook running the supervisor would be back inside
-        # the session's lifecycle, which is the whole failure this task is about.
+        # the session's lifecycle, which is the failure the supervisor exists to avoid.
         hooks = json.loads(HOOKS_JSON.read_text(encoding="utf-8")).get("hooks", {})
         for event, groups in hooks.items():
             if event == "SessionStart":
@@ -1289,9 +1271,8 @@ class LoopDetectionEndToEndTest(Sandbox):
     file, because that is the wiring the other LOOPING tests hand-assemble: the
     evidence has to survive being written to disk and read back next poll.
 
-    The route is the continuation budget, since task-0067 retired the adjacency
-    reading. The climb count is still asserted on the way, because it is still
-    recorded - it just no longer decides anything."""
+    The route is the continuation budget; the adjacency reading decides nothing.
+    The climb count is still asserted on the way, because it is still recorded."""
 
     def poll(self, continuations):
         conn = state.connect()
@@ -1305,8 +1286,7 @@ class LoopDetectionEndToEndTest(Sandbox):
 
     def test_the_run_parks_when_the_continuation_budget_is_spent(self):
         self.make_row("task-0001")
-        # Three adjacent climbs, nowhere near the budget: nothing happens. Under
-        # the retired reading this parked on the third poll.
+        # Three adjacent climbs, nowhere near the budget: nothing happens.
         for cont in (1, 2, 3):
             event = self.poll(cont)
             self.assertEqual(supervisor.HEALTHY, event["classification"], event["why"])
@@ -1333,13 +1313,10 @@ class SlowLoopBoundaryTest(Sandbox):
     moving at all. Both look identical to the stall clock, and only the second is
     STALLED; neither is acted on.
 
-    MEASURED REGRESSION (task-0058, fourth round). Making loop_ticks consecutive
-    - which is correct, and stays - routed the slow loop onto the stalled label.
     With the shipped defaults, a frozen stage and continuations climbing every
-    other poll (a nag cycle of about 90s against a 60s poll) read STALLED at poll
-    20, and at the time STALLED was relaunched: three sessions were spawned onto a
-    loop. Relaunching is gone (task-0162); the boundary stays, because a live
-    session is on a run that is climbing and it must not be reported stalled."""
+    other poll (a nag cycle of about 90s against a 60s poll) must not read
+    STALLED: a live session is on a run that is climbing, and it must not be
+    reported stalled."""
 
     def drive(self, climb_every: int, polls: int = 25):
         """Poll one run whose stage never changes, bumping `continuations` every
@@ -1362,28 +1339,21 @@ class SlowLoopBoundaryTest(Sandbox):
         return events, reg
 
     def test_a_run_climbing_on_alternate_polls_is_never_stalled_or_parked(self):
-        """Never STALLED and never acted on, which is the regression this class exists for.
+        """Never STALLED and never acted on.
 
-        The ACTION assertion at poll 20 changed in task-0067, and the reason is
-        the whole of that task's first half: this series is indistinguishable
-        from an ordinary long stage. `continuations` is written by stop_gate.py
-        to count its own NAGS, so "climbing every other poll on a frozen stage"
-        describes a nagged healthy session exactly as well as a slow loop -
-        measured on task-0067 itself, which reached stage_climbs=1 ninety seconds
-        after its busy marker was dropped and was ~18 minutes from being parked
-        `blocked` by the code it was fixing.
+        This series is indistinguishable from an ordinary long stage.
+        `continuations` is written by stop_gate.py to count its own NAGS, so
+        "climbing every other poll on a frozen stage" describes a nagged healthy
+        session exactly as well as a slow loop. So the outcome is no action at
+        all; the assertions that carry this class - no action, never STALLED -
+        fail if the boundary is removed.
 
-        So the park became no action at all. Nothing was weakened: the
-        assertions that carry this class - no action, never STALLED - still fail
-        if the boundary is removed.
-
-        What this series is NOT evidence of: that loop detection is sound
-        afterwards. It is not. The reading that fires on two ADJACENT nags is
-        still nag-contaminated, measurably - a 60s turn cycle against a 60s poll
-        parks live work in three minutes. The measurement and the decision not to
-        change it in this task are recorded in supervisor.py under NOTHING HERE
-        DISTINGUISHES A LOOP FROM A NAGGED LIVE STAGE. This test covers one
-        cadence (alternate polls), and one cadence is not the property."""
+        What this series is NOT evidence of: that loop detection is sound. The
+        reading that fires on two ADJACENT nags is nag-contaminated - a 60s turn
+        cycle against a 60s poll parks live work in three minutes. The reasoning
+        is recorded in supervisor.py under WHY FREQUENCY IS NOT A SIGNAL. This
+        test covers one cadence (alternate polls), and one cadence is not the
+        property."""
         events, reg = self.drive(climb_every=2)
         labels = [e["classification"] for e in events]
         actions = [e["action"] for e in events]
@@ -1393,14 +1363,13 @@ class SlowLoopBoundaryTest(Sandbox):
                          f"a run with growth behind a frozen stage read as STALLED: {labels}")
 
         # Poll 16, before the stall threshold: still HEALTHY. The consecutive
-        # semantics are intact - this fix must not re-park a run two nags into a
-        # stage, which is what the third round removed.
+        # semantics hold - a run two nags into a stage must not be parked.
         self.assertEqual(supervisor.HEALTHY, labels[16], events[16]["why"])
         self.assertEqual(1, reg["tasks"]["task-0001"]["loop_ticks"],
                          "the consecutive count must still be oscillating, not accumulating")
 
-        # Poll 20, where the trace was stalled and the fourth round parked: no
-        # action either way, and the reason says which number is which.
+        # Poll 20, past the stall threshold: no action either way, and the
+        # reason says which number is which.
         self.assertEqual(supervisor.HEALTHY, labels[20], events[20]["why"])
         self.assertEqual("", events[20]["action"])
         self.assertIn("still driving this run", events[20]["why"])
@@ -1422,13 +1391,13 @@ class SlowLoopBoundaryTest(Sandbox):
 
 
 class HungDispatchTest(Sandbox):
-    """task-0073: a dispatch (or a nagged, frozen stage) with nothing to show.
+    """A dispatch (or a nagged, frozen stage) with nothing to show.
 
     The property under test is the DISTINCTION, so the pairs matter more than any
     single case: the same dispatch, the same age, the same stage - and the only
     thing that differs between HUNG and HEALTHY is whether progress evidence
     from outside `continuations` exists. A clock alone cannot separate them
-    (see SLOW VERSUS HUNG, MEASURED in supervisor.py)."""
+    (see SLOW VERSUS HUNG in supervisor.py)."""
 
     LONG = 7200  # a timeout long enough for the record to still be FRESH at any age here
 
@@ -1516,8 +1485,8 @@ class HungDispatchTest(Sandbox):
         self.assertEqual(supervisor.HUNG, label, why)
 
     def test_a_fresh_dispatch_on_a_long_frozen_stage_is_not_stalled(self):
-        # The defect this task fixed: a record five minutes old on a stage twenty
-        # minutes old read as STALLED although an agent was working on it.
+        # A record five minutes old on a stage twenty minutes old must not read
+        # as STALLED when an agent is working on it.
         self.dispatch(age=300)
         self.seen(None)
         stale = row(updated=aged(5000))
@@ -1597,8 +1566,7 @@ class HungDispatchTest(Sandbox):
         self.assertEqual(supervisor.HEALTHY, label, why)
 
     def test_an_expired_record_naming_no_owner_and_no_progress_is_still_stalled(self):
-        # The regression: an EXPIRED record with no owner on record used to read HUNG
-        # forever, where before this task it was STALLED.
+        # An EXPIRED record with no owner on record must not read HUNG forever.
         # Nobody is known to be on the run, so it stays STALLED - but only after the
         # progress evidence has been asked for and found nothing.
         self.dispatch(age=3000)  # the default 900s timeout: expired, no owner recorded
@@ -1619,7 +1587,7 @@ class HungDispatchTest(Sandbox):
         self.assertEqual(supervisor.HEALTHY, label, why)
         self.assertIn("progress seen 120s ago in the working tree", why)
 
-    # --- a dispatch longer than its marker timeout (task-0073 review, C1) -------
+    # --- a dispatch longer than its marker timeout -------
     # Every marker the harness writes expires at state.BUSY_TIMEOUT (900s), so these
     # run through the real timeout: age 3000, timeout 900, the record EXPIRED.
 
@@ -1682,12 +1650,13 @@ class HungDispatchTest(Sandbox):
                                          cfg(), time.time())
         self.assertEqual(supervisor.STALLED, label, why)
 
-    # --- reason wording (task-0101, M-A) ---------------------------------------
+    # --- reason wording ---------------------------------------
 
     def test_the_nag_branch_reason_names_the_stage_age_source_not_the_progress_source(self):
         # A frozen stage with a recent nag enters the HUNG block, which asks for
         # progress; when something moved it falls through to the nag branch. That
-        # branch used to print the PROGRESS source in the stage-age slot.
+        # branch must print the stage-age source, not the PROGRESS source, in the
+        # stage-age slot.
         entry = self.frozen(age=3600, continuations=8, stage_climbs=4,
                             last_climb=time.time() - 30)
         self.seen(60, "the working tree")
@@ -1722,7 +1691,7 @@ class HungDispatchTest(Sandbox):
         self.assertIn("(since the stage change this supervisor observed; stall_seconds=", why)
         self.assertNotIn("the gate log", why)
 
-    # --- the abandoned record needs "not driven" (task-0101, L-2) ----------------
+    # --- the abandoned record needs "not driven" ----------------
 
     def test_an_expired_ownerless_record_on_a_nagged_stage_is_hung_not_abandoned(self):
         # abandoned = expired and not owner_pid and not driven. Without the last
@@ -1940,44 +1909,38 @@ class DebtInputTest(Sandbox):
 class DocstringIntegrityTest(unittest.TestCase):
     """The module docstring is load-bearing documentation, so it gets tests.
 
-    This is not style policing. supervisor.py's comments carry the measurements
-    that justify each classification, and the code points at them by section
-    name ("see FREQUENCY WAS RETIRED"). Two ways that rots, both of which
-    happened in task-0067 and both of which review caught by reading rather than
-    by running:
+    This is not style policing. supervisor.py's comments carry the reasoning
+    that justifies each classification, and the code points at it by section
+    name ("see WHY FREQUENCY IS NOT A SIGNAL"). Two ways that rots:
 
-    1. a section was renamed and a `see` reference kept the old name, so the
-       comment pointed at nothing;
-    2. a reading was retired and prose elsewhere kept describing it as live -
-       four places said `loop_ticks` produced a verdict after it had stopped
-       producing one.
+    1. a section is renamed and a `see` reference keeps the old name, so the
+       comment points at nothing;
+    2. a reading is retired and prose elsewhere keeps describing it as live -
+       for example `loop_ticks` producing a verdict after it stopped producing
+       one.
 
-    A reader who trusts a stale comment during an incident is exactly the defect
-    this task existed to fix, so the checks are mechanical from here on."""
+    A reader who trusts a stale comment during an incident is misled, so the
+    checks are mechanical."""
 
     SOURCE = (PIPELINE_DIR / "supervisor.py").read_text(encoding="utf-8")
 
-    # Claims that were true once and are not any more, each paired with the
-    # VERBATIM pre-fix text it was deleted from. Both halves are load-bearing:
+    # Claims that are not true any more, each paired with the VERBATIM text it
+    # was deleted from. Both halves are load-bearing:
     #
     # 1. the claim must stay absent from the current source (the guard), and
     # 2. the claim must be FINDABLE in its excerpt (the guard on the guard).
     #
-    # Part 2 exists because two of the first four entries could not fail, which
-    # is the exact defect this class was written to prevent. `"a slow loop, not a
-    # stall"` was never a contiguous substring of the pre-fix file - it sat
-    # across an f-string seam (`...: a " f"slow loop...`), so a plain `in` test
-    # reported absent whatever the file said. And a fourth entry,
-    # `"loop_ticks and continuation_ceiling own that"`, was decoration: it never
-    # existed in the pre-fix file at all, because it was a string this same diff
-    # introduced and then removed. It is gone from the list.
+    # Part 2 exists because an entry that cannot fail is decoration. `"a slow
+    # loop, not a stall"` is not a contiguous substring of the original file - it
+    # sits across an f-string seam (`...: a " f"slow loop...`), so a plain `in`
+    # test would report absent whatever the file said. And an entry that never
+    # existed in the original file at all can never fail either.
     #
-    # The excerpts are pasted from `git show HEAD:plugin/tools/pipeline/
-    # supervisor.py` while HEAD was still the pre-fix commit, and baked in
-    # DELIBERATELY rather than fetched at run time: a test that resolves the
-    # pre-fix text through `HEAD` starts failing for every entry the moment this
-    # work merges, because HEAD then holds the fixed file. A frozen excerpt has
-    # no such clock in it.
+    # The excerpts are pasted from the supervisor.py text that carried the claims,
+    # and baked in DELIBERATELY rather than fetched at run time: a test that
+    # resolves the text through `HEAD` fails for every entry once the removal is
+    # merged, because HEAD then holds the corrected file. A frozen excerpt has no
+    # such clock in it.
     RETIRED_CLAIMS = (
         ("which is a live loop",
          ('#     turning over without the stage moving, which is a live loop. Two\n'
@@ -2033,14 +1996,14 @@ class DocstringIntegrityTest(unittest.TestCase):
         for claim, _excerpt in self.RETIRED_CLAIMS:
             with self.subTest(claim=claim):
                 self.assertNotIn(claim, current,
-                                 f"a claim retired in task-0067 is back in supervisor.py: "
+                                 f"a retired claim is back in supervisor.py: "
                                  f"{claim!r}")
 
     def test_every_retired_claim_was_really_there_to_retire(self):
         """The guard on the guard: an entry that never existed, or that the
         scanner cannot see, is decoration - it can never fail, and a test that
         cannot fail is worse than no test. Each claim is matched against the
-        pre-fix text it came from, through the same normalisation the scan uses,
+        original text it came from, through the same normalisation the scan uses,
         so both the entry and the matcher are proven at once."""
         for claim, excerpt in self.RETIRED_CLAIMS:
             with self.subTest(claim=claim):
@@ -2050,17 +2013,16 @@ class DocstringIntegrityTest(unittest.TestCase):
 
 
 class StaleClimbEvidenceTest(Sandbox):
-    """task-0067: a climb count that outlives the counter it was derived from.
+    """A climb count that outlives the counter it was derived from.
 
-    `stage_climbs` used to be reset by one event, a stage change. A User rejection
-    sends a task back to the FIRST stage - which for a task already sitting at
-    `implement` is no stage change at all - and zeroes `continuations` on the way.
-    So the count survived a reset of the very thing it counted, and nothing could
-    ever clear it: the only reset needed a stage change the task could not make
-    while parked on it.
+    A User rejection sends a task back to the FIRST stage - which for a task
+    already sitting at `implement` is no stage change at all - and zeroes
+    `continuations` on the way. A count reset only by a stage change would
+    survive a reset of the very thing it counted, and nothing could ever clear
+    it: the only reset needs a stage change the task cannot make while parked on
+    it.
 
-    MEASURED live on task-0010, and the log line it produced contradicted itself
-    on its face, which is the only reason any of this was findable:
+    The log line such an entry produces contradicts itself on its face:
 
         run.db   : stage=implement, stage_status=blocked, continuations=0
         registry : stage=implement, continuations=0, loop_ticks=0, stage_climbs=2
@@ -2068,7 +2030,7 @@ class StaleClimbEvidenceTest(Sandbox):
     """
 
     def stranded_entry(self, now_ts: float, climbs: int = 2) -> dict:
-        """The registry entry as measured: climbs recorded, `continuations`
+        """A stranded registry entry: climbs recorded, `continuations`
         already zero IN THE ENTRY TOO. That last part is what makes it stranded
         rather than merely wrong - a later poll sees no decrease, so an
         edge-triggered reset never fires."""
@@ -2119,9 +2081,9 @@ class StaleClimbEvidenceTest(Sandbox):
         """The case ONLY the edge catches, and the reason the two rules are both
         here rather than one of them being redundant.
 
-        Measured while breaking them: with the coherence test in place, deleting
-        the decrease branch left the test above green, because a drop to zero is
-        incoherent anyway. A drop to a NON-zero value is not: a User rejection
+        With the coherence test in place, deleting the decrease branch leaves the
+        test above green, because a drop to zero is incoherent anyway. A drop to
+        a NON-zero value is not: a User rejection
         zeroes `continuations`, and if the Stop hook then nags five times before
         the next poll, the poll sees 9 -> 5 while `stage_climbs` is 3 - coherent
         on its face (3 <= 5), and entirely about a previous incarnation of the
@@ -2136,11 +2098,11 @@ class StaleClimbEvidenceTest(Sandbox):
         self.assertIsNone(entry.get("last_climb"))
 
     def test_a_genuine_slow_loop_survives_both_resets(self):
-        """The other direction, and the constraint on the fix: a real loop climbs
+        """The other direction: a real loop climbs
         and never decreases, so neither the edge nor the coherence test may clear
-        its evidence. Driven to the reading that now carries the verdict - the
-        continuation budget - because that is what a loop must still reach with
-        the counts intact.
+        its evidence. Driven to the reading that carries the verdict - the
+        continuation budget - because that is what a loop must reach with the
+        counts intact.
 
         The climbs accumulate all the way, which is the assertion that would fail
         if either reset overshot into a blanket clear."""
@@ -2157,18 +2119,17 @@ class StaleClimbEvidenceTest(Sandbox):
         self.assertEqual(supervisor.LOOPING, label, why)
 
     def test_no_verdict_or_reason_string_rests_on_an_impossible_climb_count(self):
-        """The second half of the criterion, and not cosmetic: the contradiction
-        ("climbed on 2 polls ... now 0") is what made this defect findable, and
-        the next one will not be so obliging.
+        """Not cosmetic: a contradiction ("climbed on 2 polls ... now 0") is what
+        makes a stranded count findable, and the next defect will not be so
+        obliging.
 
         It is asserted two ways over a grid of INCOHERENT entries - counts the
-        `continuations` value cannot support - because after H1 no reason string
-        states a climb count at all, so a string scan alone would now pass
-        vacuously:
+        `continuations` value cannot support - because no reason string states a
+        climb count at all, so a string scan alone would pass vacuously:
 
         1. the LABEL: an impossible count must not produce LOOPING, so the clamp
            matters to the verdict even when no number is printed.
-        2. the STRING, kept as a guard rather than as today's evidence: if any
+        2. the STRING, kept as a guard rather than as current evidence: if any
            future reason line does print a climb count, it must not exceed the
            `continuations` printed beside it."""
         now_ts = time.time()
@@ -2215,8 +2176,8 @@ class StaleClimbEvidenceTest(Sandbox):
     def test_the_liveness_reading_expires(self):
         """`continuations` growth is the Stop hook's nag, so it witnesses that a
         session is ALIVE and not that it loops. A heartbeat has to be recent to
-        mean anything - otherwise it is the same defect in a new coat: state that
-        said something about a moment, still saying it afterwards."""
+        mean anything - otherwise it is state that said something about a moment,
+        still saying it afterwards."""
         now_ts = time.time()
         base = {"stage": "implement", "continuations": 9, "loop_ticks": 0,
                 "stage_climbs": 4, "stage_since": now_ts - 3600,
@@ -2334,8 +2295,8 @@ class SingletonLockTest(Sandbox):
         #
         # The probe is faked rather than using a real reaped child, deliberately:
         # a just-exited pid is recycled quickly on a busy machine, and the full
-        # suite spawns enough processes to hit it (measured - this test failed
-        # once under the planning lane when pid 580 came back as somebody else).
+        # suite spawns enough processes to hit it (the pid comes back as
+        # somebody else).
         # DeadSessionTest already proves pid_alive against real processes; what
         # is under test here is the LOCK's use of its answer.
         supervisor.write_lock(4242, time.time())
@@ -2385,7 +2346,7 @@ class SingletonLockTest(Sandbox):
         this file, so a refresh two minutes old is strong evidence that the pid
         is still that daemon. --stop therefore uses a much shorter window than
         the start decision does, because signalling the wrong pid kills somebody
-        else's process (proven in review with an innocent sleep(60)) while
+        else's process (an innocent sleep(60) is enough) while
         declining to signal only costs a manual kill.
 
         Residual, stated rather than hidden: inside the signal window a recycled
@@ -2462,12 +2423,12 @@ class SingletonLockTest(Sandbox):
         """The claim must be ATOMIC, not a check followed by a create.
 
         The sequential test above cannot tell the two apart: a plain
-        `if lock_path().exists()` passes it. Measured - with the exclusive
-        create replaced by that check, four launchers released together from a
-        barrier produced more than one winner in 53, 58 and 59 of 60 attempts;
-        with os.O_EXCL it was 0 of 180. So this loop detects the non-atomic
-        version with near-certainty and can never fail on the real one, because
-        two successful exclusive creates of one path are impossible rather than
+        `if lock_path().exists()` passes it. With the exclusive create replaced
+        by that check, four launchers released together from a barrier produce
+        more than one winner in nearly every one of 60 attempts; with os.O_EXCL
+        they never do. So this loop detects the non-atomic version with
+        near-certainty and can never fail on the real one, because two
+        successful exclusive creates of one path are impossible rather than
         unlikely."""
         for attempt in range(60):
             with self.subTest(attempt=attempt):
@@ -2493,21 +2454,20 @@ class SingletonLockTest(Sandbox):
                                  "than one supervisor would have been started")
 
     def test_a_launcher_inside_anothers_steal_window_does_not_also_win(self):
-        """The audit's third finding, pinned deterministically.
+        """A steal race, pinned deterministically.
 
-        With a stale lock present - the NORMAL state after a crash - the steal
-        used to be `owner() says FREE` then `unlink`, and a launcher running
-        inside that window also won: its unlink removed the winner's brand new
-        lock, so both created one and both spawned. Threads do not reliably land
-        in a window that narrow (measured: 60 races of 4 launchers each hit it
-        zero times on this host, which is why the thread test below cannot be
-        trusted to catch it), so launcher B is placed inside launcher A's window
-        by hand.
+        With a stale lock present - the NORMAL state after a crash - a steal
+        written as `owner() says FREE` then `unlink` lets a launcher running
+        inside that window also win: its unlink removes the winner's brand new
+        lock, so both create one and both spawn. Threads do not reliably land
+        in a window that narrow (60 races of 4 launchers each hit it zero times
+        on this host, which is why the thread test below cannot be trusted to
+        catch it), so launcher B is placed inside launcher A's window by hand.
 
         Two assertions, and the first is what makes this load-bearing: the steal
-        MUST go through the rename, and exactly one launcher may win. MEASURED
-        with the rename put back to unlink: 'the steal must go through an
-        atomic rename' fails, because the interleave point is never reached."""
+        MUST go through the rename, and exactly one launcher may win. With the
+        rename put back to unlink, 'the steal must go through an atomic rename'
+        fails, because the interleave point is never reached."""
         supervisor.write_lock(4242, time.time())  # a dead owner's leftover
         real_rename = os.rename
         seen = {"reentered": False, "b": None}
@@ -2534,7 +2494,7 @@ class SingletonLockTest(Sandbox):
         # Liveness for the case that actually happens: the machine crashed, the
         # lock names a dead pid, and ONE session starts. It must get the lock,
         # every time - a watchdog that declines to start after a crash is the
-        # failure this task exists to prevent.
+        # failure this lock exists to prevent.
         with unittest.mock.patch.object(supervisor, "pid_alive", return_value=False):
             for attempt in range(20):
                 with self.subTest(attempt=attempt):
@@ -2546,8 +2506,8 @@ class SingletonLockTest(Sandbox):
         """Real threads over the same path. The invariant asserted here is
         SAFETY - at most one winner - and not liveness, deliberately.
 
-        MEASURED with four launchers released from a barrier onto one stale
-        lock: sometimes zero of them win a round. The dance is real - one takes
+        With four launchers released from a barrier onto one stale lock,
+        sometimes zero of them win a round. The dance is real - one takes
         the stale file, another creates a lock in the gap, a third takes THAT
         one and hands it back - and the outcome is that everybody declines. That
         is the correct direction to fail: two supervisors watching the same
@@ -2561,7 +2521,7 @@ class SingletonLockTest(Sandbox):
         is more machinery than a delayed watchdog start is worth.
 
         This test is NOT the one that catches a non-atomic steal - 60 races never
-        landed inside the old unlink window on this host. The deterministic
+        land inside the unlink window on this host. The deterministic
         interleave above is."""
         with unittest.mock.patch.object(supervisor, "pid_alive", return_value=False):
             for attempt in range(20):
@@ -2704,7 +2664,7 @@ class DetachedStartTest(Sandbox):
     def test_the_daemon_survives_the_signal_that_takes_its_spawner_down(self):
         """The survival test above, made load-bearing.
 
-        MEASURED: with the detachment removed from spawn_detached entirely (no
+        With the detachment removed from spawn_detached entirely (no
         creationflags on Windows, no start_new_session on POSIX), the test above
         still PASSES, because killing a process on Windows does not take its
         children with it - so it demonstrates the platform's default orphan
@@ -2714,9 +2674,9 @@ class DetachedStartTest(Sandbox):
         whole process GROUP, which is what closing the session's terminal or
         pressing Ctrl+C in it does. So this sends exactly that: the middle
         process is created in its own group, the group is signalled, and the
-        grandchild must not be in it. Measured both ways - detached: survived
-        3 of 3; detachment removed: died 1 of 1, deterministically, because
-        group membership is inherited at creation and not a race."""
+        grandchild must not be in it. Detached, it survives; with the detachment
+        removed, it dies deterministically, because group membership is
+        inherited at creation and not a race."""
         sleeper = "import time; time.sleep(120)"
         script = "\n".join([
             "import sys, time",
@@ -2814,13 +2774,12 @@ class DetachedStartTest(Sandbox):
         self.assertIn("no python on PATH", supervisor.log_path().read_text(encoding="utf-8"))
 
     def test_an_error_anywhere_in_the_launcher_still_exits_zero_and_says_so(self):
-        # MEASURED DEFECT IN THIS TEST, fixed here: the five subtests shared one
-        # state directory, and the `write_lock` subtest leaves the pid-less
-        # claim its launcher made. The `daemon_argv` subtest then returned early
-        # at owner() == CLAIMING and never reached daemon_argv at all - the mock
-        # was never called, and the subtest passed on a completely different
-        # code path. So the lock is cleared between points and the injected
-        # failure now has to be REACHED. And a fail-open watchdog that says
+        # The five subtests share one state directory, and the `write_lock`
+        # subtest leaves the pid-less claim its launcher made. The `daemon_argv`
+        # subtest would then return early at owner() == CLAIMING and never reach
+        # daemon_argv at all - the mock would never be called, and the subtest
+        # would pass on a completely different code path. So the lock is cleared
+        # between points and the injected failure has to be REACHED. And a fail-open watchdog that says
         # nothing is indistinguishable from a working one, so each path must
         # leave its reason in the log and exactly one line in the session.
         for point in ("config", "owner", "claim_lock", "write_lock", "daemon_argv"):
@@ -2895,7 +2854,7 @@ class DetachedStartTest(Sandbox):
 
 
 class SuiteHoldsNoChildOverAPipeTest(unittest.TestCase):
-    """task-0082. The deadlock this guards against: a test spawns a real child
+    """The deadlock this guards against: a test spawns a real child
     that inherits the pipe's write end, so a reader piped onto the suite
     (`| tail`, `advance.py`'s gate subprocess) never sees EOF and blocks past
     any timeout even though the suite itself finished.
@@ -2906,20 +2865,18 @@ class SuiteHoldsNoChildOverAPipeTest(unittest.TestCase):
     stops this test running itself inside the child it spawns: the child
     re-discovers this whole suite, this test is part of it, and without the
     marker the first run recurses into a second full suite run that spawns a
-    third, and none of them was ever going to converge - measured directly,
-    every attempt hit the bound with no leaked test process in sight, because
-    the process tree itself was still legitimately working (a self-inflicted
-    fork bomb, not the deadlock this test exists to catch).
+    third, and none of them would ever converge - every attempt would hit the
+    bound with no leaked test process in sight, because the process tree itself
+    is still legitimately working (a self-inflicted fork bomb, not the deadlock
+    this test exists to catch).
 
-    Opt-in: it re-runs the whole suite as a child, which doubled the gate's run
-    (3382 tests, 920s with it) and pushed the test gate past its timeout. To run
-    it by hand, from src/plugin/tools:
+    Opt-in: it re-runs the whole suite as a child, which doubles the gate's run
+    and pushes the test gate past its timeout. To run it by hand, from src/plugin/tools:
         AGENTRY_SLOW_TESTS=1 python -m unittest tests.test_supervisor.SuiteHoldsNoChildOverAPipeTest
     Run it after touching anything that spawns children."""
 
     ROOT = Path(__file__).resolve().parents[3]
-    # The child suite needed ~206s on 2026-10-09 (1771 tests) and is several
-    # times that now; keep headroom over a full run.
+    # The child suite takes minutes; keep headroom over a full run.
     BOUND_SECONDS = 1200
     NESTED_MARKER = "AGENTRY_SUITE_PIPE_PROBE_NESTED"
     SLOW_FLAG = "AGENTRY_SLOW_TESTS"
@@ -2991,7 +2948,7 @@ class StopTest(Sandbox):
 
 
 class NewSessionTakeoverTest(Sandbox):
-    """task-0162: a daemon whose session is gone leaves at its next poll, and a new
+    """A daemon whose session is gone leaves at its next poll, and a new
     session that starts inside that window must not be left without a daemon."""
 
     def setUp(self):
@@ -3341,15 +3298,15 @@ class DaemonLifecycleTest(Sandbox):
                          "a supervisor with work to watch must not exit on the idle timer")
 
     def test_a_lane_holding_only_parked_runs_idles_out_and_releases_its_lock(self):
-        # task-0064: a parked run still yields an event every poll, and counting
-        # events kept the counter at zero for ever. The event is there; the run is
-        # not in flight.
+        # A parked run still yields an event every poll, and counting events would
+        # keep the counter at zero for ever. The event is there; the run is not in
+        # flight.
         parked = {"task": "task-0010", "stage": "implement", "classification": "HEALTHY",
                   "why": "already parked blocked for the User", "action": "", "stop": ""}
         slept = []
 
         def sleeper(_seconds):
-            # A cap, so that a regression fails this test instead of looping.
+            # A cap, so that a failure ends this test instead of looping.
             slept.append(1)
             if len(slept) == 10:
                 raise KeyboardInterrupt
@@ -3362,7 +3319,7 @@ class DaemonLifecycleTest(Sandbox):
         self.assertTrue(any("nothing in flight for 3" in n for n in self.notices))
 
     def test_an_in_flight_run_never_idles_out_however_quiet_the_poll_is(self):
-        # The direction that breaks the feature if the fix overshoots: no events
+        # The direction that breaks the feature if the rule overshoots: no events
         # and no action, but a run is still moving, so the counter must stay at 0.
         slept = []
 
@@ -3409,8 +3366,7 @@ class DaemonLifecycleTest(Sandbox):
 
 class PollOnceInFlightTest(Sandbox):
     """poll_once reports whether any run is still moving. state.is_parked is
-    patched: task-0059 owns its definition, this file owns only what the
-    supervisor does with the answer."""
+    patched: this file owns only what the supervisor does with the answer."""
 
     def poll(self, runs, parked_tasks):
         def is_parked(run):
@@ -3439,16 +3395,14 @@ class PollOnceInFlightTest(Sandbox):
 
 
 class DashTest(unittest.TestCase):
-    """NFR-5: no em dash and no en dash in anything this task wrote.
+    """No em dash and no en dash in the supervisor's files.
 
-    The python half is DERIVED from the directory rather than listed, because
-    the hardcoded list this replaces named the four files task-0067 happened to
-    touch and therefore covered neither file task-0069 added. A list that has to
-    be remembered is a list that will be wrong; a glob covers the next new file
-    without anyone thinking about it.
+    The python half is DERIVED from the directory rather than listed. A list that
+    has to be remembered is a list that will be wrong; a glob covers the next new
+    file without anyone thinking about it.
     """
 
-    def test_no_forbidden_dash_in_the_files_this_task_added(self):
+    def test_no_forbidden_dash_in_the_supervisor_files(self):
         files = [PIPELINE_DIR / "supervisor.py",
                  state.ROOT / ".agentry" / "pipeline.json",
                  state.ROOT / ".claude" / "settings.json", HOOKS_JSON]

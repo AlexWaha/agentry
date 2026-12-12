@@ -1,11 +1,10 @@
-"""task-0038 (FR-65): the plugin root and the project root never cross.
+"""The plugin root and the project root never cross.
 
 The harness is split in two. The plugin (`plugin/`, `${CLAUDE_PLUGIN_ROOT}`) holds
 scripts, skills and the hook registration; the project (`.claude/` and `.agentry/`,
-`${CLAUDE_PROJECT_DIR}`) holds rules, agents, settings and every work product. The
-acceptance criteria read "grep confirms no crossed reference in either direction"
-and "every hook registered in the plugin" resolves, so both are pinned here as
-tests instead of one-off greps that nobody re-runs:
+`${CLAUDE_PROJECT_DIR}`) holds rules, agents, settings and every work product.
+No crossed reference in either direction and every hook registered in the plugin
+resolving are pinned here as tests instead of one-off greps that nobody re-runs:
 
   direction A  plugin code, skills and hooks.json never name a project path by
                going through the plugin root (`PLUGIN_ROOT / ".agentry"`,
@@ -13,7 +12,7 @@ tests instead of one-off greps that nobody re-runs:
   direction B  the project side never hardcodes a plugin path (the old
                `.claude/tools|hooks|skills/` locations, `plugin/tools`,
                `${CLAUDE_PLUGIN_ROOT}` in settings or agent files).
-  AC5          every command in hooks.json points at a script that exists.
+  hooks        every command in hooks.json points at a script that exists.
 
 Each grep is also run against a planted offender, so an empty result means the
 pattern works and not that it matches nothing.
@@ -53,8 +52,8 @@ NEW_PLUGIN_LOCATIONS = re.compile(r"plugin/(?:tools|skills|hooks)\b|CLAUDE_PLUGI
 
 # tools/setup/ turns a SOURCE checkout of the harness into a project (fleet rollout,
 # onboarding). It is given that checkout and reads its `.claude/` on purpose; whether
-# it stays in the plugin is decided later (plan C10, task-0038), and it is moved
-# verbatim here. Everything else is runtime code and is held to the rule.
+# it stays in the plugin is open, and it is exempt here. Everything else is
+# runtime code and is held to the rule.
 RUNTIME_EXEMPT = ("tools/setup/", "tools/tests/")
 
 # `rules/orchestration.md` carries the release runbook and the history of the move to
@@ -108,7 +107,7 @@ class GrepSanityTest(unittest.TestCase):
                                 or NEW_PLUGIN_LOCATIONS.search(text))
 
     def test_the_verify_skill_stays_project_side(self):
-        # The one skill that is not in the plugin (plan D4).
+        # The one skill that is not in the plugin.
         self.assertIsNone(OLD_PLUGIN_LOCATIONS.search(".claude/skills/verify/SKILL.md"))
         self.assertTrue((CLAUDE / "skills" / "verify" / "SKILL.md").is_file())
 
@@ -155,7 +154,7 @@ class PluginToProjectTest(unittest.TestCase):
                 self.assertNotIn(".agentry", hook["command"])
 
     def test_the_plugin_ships_no_project_data(self):
-        # Leak guard, task-0041: nothing under .agentry/ may travel with the plugin.
+        # Leak guard: nothing under .agentry/ may travel with the plugin.
         crossed = [rel(p) for p in PLUGIN.rglob("*")
                    if ".agentry" in p.relative_to(PLUGIN).parts]
         self.assertEqual([], crossed)
@@ -165,8 +164,8 @@ class ProjectToPluginTest(unittest.TestCase):
     """Direction B: the project never hardcodes a plugin path."""
 
     def test_settings_json_names_no_plugin_path(self):
-        # A plugin cannot ship `statusLine` (probe P5, plugin-probes-2.1.299.md) and the
-        # template registers none (task-0137), so no key may name a plugin location.
+        # A plugin cannot ship `statusLine` and the
+        # template registers none, so no key may name a plugin location.
         settings = json.loads((CLAUDE / "settings.json").read_text(encoding="utf-8"))
         self.assertNotIn("hooks", settings, "hook registration lives in plugin/hooks/hooks.json")
         self.assertNotIn("statusLine", settings)
@@ -186,7 +185,7 @@ class ProjectToPluginTest(unittest.TestCase):
     def test_rules_and_orchestrator_docs_name_no_old_plugin_location(self):
         # `${CLAUDE_PLUGIN_ROOT}` and `plugin/` are allowed here: .claude/CLAUDE.md
         # explains the layout and names them; what must be gone is the old
-        # `.claude/tools` family these files used to point at.
+        # `.claude/tools` family.
         files = [p for p in sorted((CLAUDE / "rules").glob("*.md"))
                  if p.name not in PROJECT_PROSE_EXEMPT]
         files += [CLAUDE / "CLAUDE.md", REPO / "CLAUDE.md"]
@@ -199,8 +198,8 @@ class ProjectToPluginTest(unittest.TestCase):
 
 
 class HooksJsonTest(unittest.TestCase):
-    """AC5, the part that can be checked without running anything: every command
-    names a script that exists. The run of every hook is the S7 evidence."""
+    """The part that can be checked without running anything: every command
+    names a script that exists."""
 
     def test_the_manifest_names_the_plugin(self):
         manifest = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
@@ -237,8 +236,7 @@ class HooksJsonTest(unittest.TestCase):
                 self.assertIsInstance(hook.get("timeout"), int)
 
     def test_every_gate_is_registered_on_its_event(self):
-        # Hook parity with the registrations that used to sit in settings.json and in
-        # the agent files: losing one silently disables a gate.
+        # Hook parity: losing a registration silently disables a gate.
         by_event: dict[str, list[str]] = {}
         for event, _matcher, hook in registered():
             by_event.setdefault(event, []).append(hook["command"])
@@ -261,7 +259,7 @@ class HooksJsonTest(unittest.TestCase):
                     self.assertTrue(any(needle in c for c in by_event[event]), by_event[event])
 
     def test_the_plugin_level_gate_entries_carry_no_profile_argument(self):
-        # The profile is read from the agent's own definition (task-0038 S4).
+        # The profile is read from the agent's own definition.
         for event, matcher, hook in registered():
             if "agent_gate.py" in hook["command"]:
                 self.assertEqual("PreToolUse", event)

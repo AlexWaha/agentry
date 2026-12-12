@@ -1,5 +1,5 @@
-"""task-0004, FR-7 lanes: PIPELINE_LANE gives a session its own run.db, mode and
-approvals file; unset is the old behaviour. An unusable lane name warns and
+"""Lanes: PIPELINE_LANE gives a session its own run.db, mode and
+approvals file; unset is the default behaviour. An unusable lane name warns and
 falls back to the default lane.
 """
 
@@ -28,11 +28,11 @@ import tmproot
 
 
 class LaneValidationTest(unittest.TestCase):
-    """FR-7, hardened. A lane name becomes part of a filename, so an unvalidated
-    value silently turned the checkpoints off: `a/b` raised a sqlite error the
-    hooks' fail-open swallowed into exit 0, and `../../evil` created a database
-    outside the state directory. An unusable name now warns and falls back to
-    the default lane, and the checkpoint is held one layer down: a lane MISMATCH
+    """A lane name becomes part of a filename, so it is validated: `a/b` must not
+    raise a sqlite error that the hooks' fail-open swallows into exit 0, and
+    `../../evil` must not create a database outside the state directory. An
+    unusable name warns and falls back to the default lane, and the checkpoint
+    is held one layer down: a lane MISMATCH
     (valid name, wrong lane) is an ordinary event and must refuse the commit,
     not allow it."""
 
@@ -49,11 +49,11 @@ class LaneValidationTest(unittest.TestCase):
     def _task_branch_repo(self):
         """A throwaway repo with a commit on main and HEAD on a task branch.
 
-        task-0049: the commit refusals below are only reachable once the gate
-        resolves a task FROM THE BRANCH NAME, so a test that read the ambient
-        HEAD passed on a task branch and failed on the trunk - where the
-        branch-name check answers first with a different reason and the same
-        exit 2. A test states its own preconditions. Same shape as TempRepo in
+        The commit refusals below are only reachable once the gate resolves a
+        task FROM THE BRANCH NAME, so a test that read the ambient HEAD would
+        pass on a task branch and fail on the trunk - where the branch-name
+        check answers first with a different reason and the same exit 2. A test
+        states its own preconditions. Same shape as TempRepo in
         test_pretool_gate_git.py and LocalMergeDetectionTest in
         test_conveyor_gaps.py, including the project-local location and the
         read-only cleanup: git leaves its object files read-only, which makes a
@@ -84,9 +84,9 @@ class LaneValidationTest(unittest.TestCase):
             tmproot.rmtree(tmp)
 
     def _run_gate(self, lane, command, cwd):
-        # task-0049: `cwd` is required, not defaulted to state.ROOT. A default
-        # reintroduces the ambient-repo dependency this task removed the moment
-        # a caller's command reaches the branch logic.
+        # `cwd` is required, not defaulted to state.ROOT. A default would
+        # reintroduce the ambient-repo dependency the moment a caller's command
+        # reaches the branch logic.
         env = dict(os.environ)
         env.pop("PIPELINE_LANE", None)
         if lane is not None:
@@ -114,7 +114,7 @@ class LaneValidationTest(unittest.TestCase):
         # hook, SystemExit escapes their `except Exception`, and a PreToolUse
         # exit 2 denies the tool call - so a typo denied Read and ls too, and a
         # Stop exit 2 forbade stopping. The lane still must not open a store of
-        # its own anywhere (NFR-4, and stop_gate's "never trap the user").
+        # its own anywhere (stop_gate's "never trap the user").
         for name in ("a/b", "../../evil"):
             with self.subTest(name=name):
                 # The real workspace on purpose: the assertions below are about
@@ -129,7 +129,7 @@ class LaneValidationTest(unittest.TestCase):
                     "an invalid lane must not create a store of its own")
 
     def test_an_invalid_lane_does_not_brick_the_session(self):
-        # The three entry points the reviewer measured: a read-only tool call, a
+        # The three entry points: a read-only tool call, a
         # stop decision, and the session bootstrap. None may exit 2.
         payload = {"tool_name": "Read", "tool_input": {"file_path": "README.md"},
                    "agent_type": "test"}
@@ -185,10 +185,9 @@ class LaneValidationTest(unittest.TestCase):
 
     def test_the_default_lane_is_unchanged(self):
         # Same repo, same commit, no lane: the gate reaches the same run-row
-        # refusal and names the UNSUFFIXED store. The previous version asserted
-        # only that one substring was absent, which held on every branch by
-        # construction - a check with no failing state proves nothing (recorded
-        # lesson: proof-that-cannot-fail).
+        # refusal and names the UNSUFFIXED store. Asserting only that one
+        # substring is absent would hold on every branch by construction, and a
+        # check with no failing state proves nothing.
         with self._task_branch_repo() as repo:
             code, err = self._run_gate(None, self.COMMIT, cwd=repo)
         self.assertEqual(2, code)
@@ -199,7 +198,7 @@ class LaneValidationTest(unittest.TestCase):
 
 
 class LaneTest(unittest.TestCase):
-    """FR-7. One conveyor per lane: PIPELINE_LANE suffixes the run store, the
+    """One conveyor per lane: PIPELINE_LANE suffixes the run store, the
     mode file and the approvals file. The lane is read in state.py and nowhere
     else, so the three cannot disagree about which lane the session is in."""
 

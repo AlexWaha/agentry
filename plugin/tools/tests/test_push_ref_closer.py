@@ -1,12 +1,11 @@
-"""A push ref that holds a shell closer fails closed (task-0120 FX-4).
+"""A push ref that holds a shell closer fails closed.
 
-task-0112 item 6 cut every push token at its first `)` or backtick, so that the
-unquoted closer of `echo $(echo x; git push origin main)/foo` stopped reading as the
+The unquoted closer of `echo $(echo x; git push origin main)/foo` must not read as the
 ref `main)/foo`. Git ref names may hold `)`, though: with a branch named `x)y`,
-`git push origin 'x)y:main'` was cut to `x`, allowed without a trunk marker, and git
-published `main`. The leak guard read the cut ref as well.
+`git push origin 'x)y:main'` must not be cut to `x`, allowed without a trunk marker, while git
+publishes `main`. The leak guard must not read a cut ref either.
 
-pad_separators now marks the closer of a substitution (GLUED_CLOSE); only a marked
+pad_separators marks the closer of a substitution (GLUED_CLOSE); only a marked
 closer is cut. Any other `)`, backtick or `$(` in a remote or refspec is refused.
 """
 
@@ -68,7 +67,7 @@ class QuotedCloserFailsClosedTest(unittest.TestCase):
                 self.assertIsNone(pretool_gate.push_target_branches(command, "main", []))
 
     def test_the_cut_ref_is_never_read(self):
-        # Before the fix this resolved to [('origin', 'x', 'x')] - source AND
+        # A cut ref would resolve to [('origin', 'x', 'x')] - source AND
         # destination lost.
         command = "git push origin 'a)b:feature/task-9120'"
         self.assertIsNone(pretool_gate.push_remote_pairs(command, "main", []))
@@ -105,7 +104,7 @@ class QuotedCloserFailsClosedTest(unittest.TestCase):
 
 
 class SubstitutionCloserIsStillCutTest(unittest.TestCase):
-    """The case 0112 fixed must keep resolving to the real ref."""
+    """A closer glued to a path must keep resolving to the real ref."""
 
     def test_an_unquoted_closer_glued_to_a_path_is_cut_to_the_real_ref(self):
         for command in GLUED_CLOSER_PUSHES:
@@ -147,9 +146,9 @@ class SubstitutionCloserIsStillCutTest(unittest.TestCase):
 
 
 class SubstitutionWithoutASeparatorTest(unittest.TestCase):
-    """task-0120 SEC-B M1b: every unquoted substitution closer is marked, not only the
+    """Every unquoted substitution closer is marked, not only the
     ones behind a separator, so a work-branch push in `$( git push origin <branch>)` is
-    no longer refused as a branch name that holds a closer."""
+    not refused as a branch name that holds a closer."""
 
     WORK_PUSHES = (
         f"echo $( git push origin {WORK_BRANCH})",

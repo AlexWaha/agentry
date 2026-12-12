@@ -1,4 +1,4 @@
-"""task-0117: the Stop hook honours the swarm dial, and an umbrella task takes its
+"""The Stop hook honours the swarm dial, and an umbrella task takes its
 subtasks to done/ with it."""
 
 # ruff: noqa: E402  (sys.path is extended before the sibling imports resolve)

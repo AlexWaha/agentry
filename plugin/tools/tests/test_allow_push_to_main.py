@@ -3,7 +3,7 @@
 The flag lets a plain push reach the trunk without the one-shot marker. It must
 default to closed, open only on a literal true, never cover a force or delete
 push, never cover another protected branch, and leave the solo-mode
-`approve.py --trunk-push` marker working exactly as before.
+`approve.py --trunk-push` marker unaffected.
 """
 
 # ruff: noqa: E402  (sys.path is extended before the sibling imports resolve)

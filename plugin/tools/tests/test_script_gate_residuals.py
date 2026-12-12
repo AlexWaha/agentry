@@ -1,7 +1,6 @@
-"""Residuals of the task-0100 and task-0109 reviews, pinned once per spelling (task-0110).
+"""Script-gate spellings, pinned once per spelling.
 
-Each class below is one item of the task and every denied spelling in it was ALLOWED
-on the code before the fix:
+Each class below is one item and every spelling in it must be DENIED:
 
   1. a group's closer followed by a redirect (`{ cat x; } 2>&1 | python -`)
   2. a multi-command group as the source of a pipe (`{ cat x; echo; } | python -`)
@@ -569,7 +568,7 @@ class ControlCharacterTest(unittest.TestCase):
 
     def test_a_carriage_return_behind_a_heredoc_opener_leaves_no_stray_argument(self):
         # The strip removes `<<EOF` and leaves `cat <CR>`: the CR followed a blank, so it
-        # read as a word of its own (task-0112, cosmetic but it showed up as `?`).
+        # read as a word of its own (cosmetic, but it shows up as `?`).
         for command, want in (("cat <<EOF\r\nbody\r\nEOF\r\n", ["cat", ";"]),
                               ("cat <<EOF \r\nbody\r\nEOF\r\necho hi", ["cat", ";", "echo", "hi"]),
                               ("git commit -F - <<EOF\r\nmsg\r\nEOF\r\n", ["git", "commit", "-F", "-", ";"]),

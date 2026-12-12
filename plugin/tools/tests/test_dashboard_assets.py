@@ -1,4 +1,4 @@
-"""The shipped dashboard build under plugin/tools/dashboard/dist (FR-86, FR-114 to FR-116, NFR-1).
+"""The shipped dashboard build under plugin/tools/dashboard/dist.
 
 No Node is needed: this reads the committed files. It is the check that a stale or hand-edited dist is a
 red test, not a surprise at release time, and it serves the real dist to prove the favicon types.
@@ -134,7 +134,7 @@ class ShippedDistTest(unittest.TestCase):
 
 
 class ServedDistTest(unittest.TestCase):
-    """The server serves the real dist with the explicit FR-61 types."""
+    """The server serves the real dist with the explicit content types."""
 
     @classmethod
     def setUpClass(cls):

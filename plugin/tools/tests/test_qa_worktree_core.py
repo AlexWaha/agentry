@@ -1,4 +1,4 @@
-"""epic-0004 / task-0129 QA: adversarial probes of the core zone.
+"""Adversarial probes of the worktree core zone.
 
 The dev modules (test_worktree_core, _registration, _gate_cwd, _merge) pin the contract.
 This one attacks it, with real git repositories and real worktrees under the project's
@@ -228,7 +228,7 @@ class RemoveSafetyTest(WorkspaceCase):
 
     @unittest.skipUnless(WINDOWS, "a directory junction is a Windows feature")
     def test_a_junction_inside_an_ignored_directory_never_costs_its_target_its_files(self):
-        """Measured, git 2.51 for Windows: `git worktree remove` of a CLEAN tree follows a
+        """Git for Windows: `git worktree remove` of a CLEAN tree follows a
         junction that sits in an ignored directory (a pnpm node_modules, a mklink /J
         shortcut) and deletes the files of the directory it points at."""
         self.make_tree()

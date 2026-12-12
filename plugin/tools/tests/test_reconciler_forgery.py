@@ -1,8 +1,8 @@
 """Security: the Stop hook's drift reconciler cannot be talked into closing a task.
 
 `reconcile_status_drift()` moves a task file to done/, sweeps an umbrella's
-subtasks and sets the run to stage 'done'. It used to decide "merged" from the
-task file's own `branch:` and from any local branch whose name held the id, and
+subtasks and sets the run to stage 'done'. It must not decide "merged" from the
+task file's own `branch:` or from any local branch whose name holds the id, since
 both are writable by the agent being judged. These tests build a REAL repo and
 forge each signal, then show only a run at 'done' or a run-less file with a
 tagged commit on main is ever closed. Also: `repo: .` and `repo: ..` name no repo.
@@ -35,7 +35,7 @@ EPIC = "epic-0001"
 
 
 def build_template_repo(path: Path) -> None:
-    """`main` with one commit, built once per process and copied into every test (task-0157)."""
+    """`main` with one commit, built once per process and copied into every test."""
     tmproot.git_template(path, {"log.txt": "first\n"}, ("test@example.com", "Test"), commit="first")
 
 
@@ -290,7 +290,7 @@ class ReconcilerForgeryTest(unittest.TestCase):
 
 
 class RepoDotFailsClosedTest(unittest.TestCase):
-    """`repo: .` and `repo: ..` used to widen to every repo through the ancestor
+    """`repo: .` and `repo: ..` must not widen to every repo through the ancestor
     test in repos_named: the workspace root, or its parent, contains them all."""
 
     def setUp(self):

@@ -1,17 +1,17 @@
 """A rule reaches an agent because the agent declared it, or not at all.
 
-FR-28 of spec-0001, contract C-7. The hook under test is the reader half: it
+The hook under test is the reader half: it
 resolves the `rules:` key of the dispatched agent's frontmatter and delivers
-those files. The writer half is task-0014 (FR-29, FR-30), and RealTreeTest at
+those files. The writer half is the rules split, and RealTreeTest at
 the bottom is its N-of-N pin: three files have to agree about every rule file -
 the core list in .claude/CLAUDE.md, the complement in claudeMdExcludes, and the
 `rules:` keys across the 31 agents - and every number below is recomputed from
 those files rather than written down, so a move that updates two of the three
 goes red instead of silently dropping a rule for everybody.
 
-Two disciplines carried from task-0011. The fail-open handler is tested on the
+Two disciplines. The fail-open handler is tested on the
 paths nothing else reaches - a handler no test can reach is a handler that can
-be deleted unnoticed, which is the mutation that survived last time. And the
+be deleted unnoticed. And the
 happy path is compared against the REAL .claude/rules/testing.md rather than a
 fixture, because a fixture proves the hook copies bytes, not that it reaches
 the rule an agent will actually name.
@@ -59,11 +59,10 @@ SETTINGS = CLAUDE_DIR / "settings.json"
 HOOKS_JSON = TOOLS_DIR.parent / "hooks" / "hooks.json"
 
 # A core entry: `@rules/x.md` on its own line. The optional `import ` accepts the
-# spelling this repo shipped before task-0014, which looked like an include and
-# was not one - the captured path ran to the first whitespace, so it resolved
-# .claude/import and read the rest as prose.
+# spelling, which looks like an include and is not one - the captured path would
+# run to the first whitespace, resolve .claude/import and read the rest as prose.
 CORE_RE = re.compile(r"^@(?:import[ \t]+)?rules/([A-Za-z0-9._/-]+\.md)[ \t]*$", re.MULTILINE)
-# One row of the FR-30 table: | `x.md` | reason |
+# One row of the reasons table: | `x.md` | reason |
 REASON_RE = re.compile(r"^\| *`([A-Za-z0-9._/-]+\.md)` *\| *(.+?) *\|$", re.MULTILINE)
 EXCLUDE_RE = re.compile(r"^\*\*/\.claude/rules/([A-Za-z0-9._/-]+\.md)$")
 
@@ -77,7 +76,7 @@ MAIN_THREAD_HEADING = "\n### Delivered to the main thread only\n"
 def rules_section() -> str:
     """The core half of the `## Rules` section of .claude/CLAUDE.md.
 
-    Scoped so a table elsewhere in the document cannot donate a row to the FR-30
+    Scoped so a table elsewhere in the document cannot donate a row to the reasons
     record, and so the core list is read where it is declared. Stops at the
     main-thread subsection: a rule delivered by the hook is not a core entry and
     must not read as one.
@@ -95,7 +94,7 @@ def main_thread_section() -> str:
 
 def main_thread_reasons() -> dict[str, str]:
     """The main-thread table: rule -> recorded reason. Same row shape as the
-    FR-30 table, read from the other half of the section."""
+    reasons table, read from the other half of the section."""
     return dict(REASON_RE.findall(main_thread_section()))
 
 
@@ -122,7 +121,7 @@ def shipped_rules() -> set[str]:
 
 
 def omit_claude_md_agents() -> set[str]:
-    """Agents whose frontmatter carries `omitClaudeMd: true` (task-0106).
+    """Agents whose frontmatter carries `omitClaudeMd: true`.
 
     Such an agent runs without any CLAUDE.md, so the core @rules/ set does not
     reach it through the file walk and it has to declare the set itself.
@@ -194,7 +193,7 @@ class InjectRulesTestCase(unittest.TestCase):
 
 
 class AcceptanceCriteriaTest(InjectRulesTestCase):
-    """The five criteria of task-0013, each against real stdout."""
+    """Five criteria, each against real stdout."""
 
     def test_a_declared_rule_arrives_with_the_real_file_contents(self):
         # Criterion 1, against the shipped .claude/rules/testing.md.
@@ -217,7 +216,7 @@ class AcceptanceCriteriaTest(InjectRulesTestCase):
         self.assertEqual(err, "")
 
     def test_a_rule_that_does_not_exist_is_a_diagnostic_not_a_crash(self):
-        # Criterion 3. NFR-4: the dispatch continues, the gap is visible.
+        # Criterion 3. The dispatch continues, the gap is visible.
         self.write_agent("misdeclarer", "rules: [nope.md]")
         code, out, _ = self.run_hook({"agent_type": "misdeclarer"})
         self.assertEqual(code, 0)
@@ -259,7 +258,7 @@ class AcceptanceCriteriaTest(InjectRulesTestCase):
 
 
 class ValueFormTest(InjectRulesTestCase):
-    """YAML allows three shapes for a list value and task-0014 may write any of
+    """YAML allows three shapes for a list value and an agent file may use any of
     them; the block form is what `skills:` already uses in every agent file."""
 
     def test_the_block_form_yields_the_same_list_as_the_flow_form(self):
@@ -408,7 +407,7 @@ class ContainmentTest(InjectRulesTestCase):
         self.refuse("dir.md")
 
     def test_a_subdirectory_rule_is_allowed(self):
-        # C-7 says paths, so a nested rule file resolves.
+        # Rule entries are paths, so a nested rule file resolves.
         self.write_rule("stack/php.md", "# php rules\n\nuse strict types\n")
         self.write_agent("nested", "rules: [stack/php.md]")
         code, out, _ = self.run_hook({"agent_type": "nested"})
@@ -476,7 +475,7 @@ class EnvelopeTest(InjectRulesTestCase):
 class FailOpenHandlerTest(InjectRulesTestCase):
     """Reads that raise, and the one path left that reaches main()'s handler.
 
-    These exist because of the mutation that survived task-0011: a handler
+    These exist so a handler cannot be deleted unnoticed: a handler
     whose only reachable path is one no test writes can be deleted with the
     suite still green. Replace the `pass` in main() with `raise` and
     test_a_stdout_that_raises_is_swallowed must go red - it is now the only
@@ -555,7 +554,7 @@ class FailOpenHandlerTest(InjectRulesTestCase):
 class RealTreeTest(unittest.TestCase):
     """Against the shipped .claude/, in a real interpreter with real stdout.
 
-    FR-29 and FR-30 live here. The counts are recomputed from the three files on
+    Every rule file is counted here. The counts are recomputed from the three files on
     every run, so the only way to satisfy them is to change all three together.
     """
 
@@ -573,7 +572,7 @@ class RealTreeTest(unittest.TestCase):
 
     def test_a_real_dispatch_payload_injects_nothing_for_an_agent_without_the_key(self):
         # Criterion 2 on real data. evidence-collector declares only core rules,
-        # so C-7's silent path is the one it takes - no key at all, never
+        # so the silent path is the one it takes - no key at all, never
         # `rules: []`, which reads as a declaration of nothing.
         out = self.dispatch("evidence-collector")
         self.assertEqual(out, "", out[:500])
@@ -585,7 +584,7 @@ class RealTreeTest(unittest.TestCase):
         entries = inject_rules.declared_rules(
             (AGENTS_DIR / f"{name}.md").read_text(encoding="utf-8"))
         if not entries:
-            self.skipTest(f"{name} declares nothing yet (scaffold commit of task-0014)")
+            self.skipTest(f"{name} declares nothing yet (scaffold commit)")
         block = json.loads(self.dispatch(name))["hookSpecificOutput"]["additionalContext"]
         self.assertTrue(block.startswith(
             f"## Agent rules: {len(entries)} of {len(entries)} declared file(s), "
@@ -600,7 +599,7 @@ class RealTreeTest(unittest.TestCase):
 
     @unittest.skipUnless(AGENTS_DIR.is_dir(), "shipped agents directory not present")
     def test_every_shipped_declaration_resolves_once(self):
-        # Replaces test_no_shipped_agent_declares_a_rule_yet. Run through the
+        # Run through the
         # hook's parser over the real corpus, so a mistyped key is red here.
         declared = declarations()
         self.assertEqual(len(declared), AGENT_COUNT, sorted(declared))
@@ -633,7 +632,7 @@ class RealTreeTest(unittest.TestCase):
 
     @unittest.skipUnless(AGENTS_DIR.is_dir(), "shipped agents directory not present")
     def test_an_agent_that_omits_claude_md_still_receives_every_core_rule(self):
-        # task-0106. Not a check on the frontmatter alone: the hook is run for
+        # Not a check on the frontmatter alone: the hook is run for
         # each omitting agent and the real text of every core rule is looked for
         # in what it delivers, chunk by chunk, so a core rule added to
         # .claude/CLAUDE.md without being added here goes red.
@@ -679,7 +678,7 @@ class RealTreeTest(unittest.TestCase):
 
     @unittest.skipUnless(RULES_DIR.is_dir(), "shipped rules directory not present")
     def test_rules_dir_is_covered_n_of_n(self):
-        # FR-29, counted rather than sampled.
+        # Counted rather than sampled.
         core = set(core_rules())
         declared = set().union(*declarations().values()) if AGENTS_DIR.is_dir() else set()
         main_thread = set(main_thread_rules.RULES)
@@ -701,12 +700,12 @@ class RealTreeTest(unittest.TestCase):
                          "claudeMdExcludes names it")
 
     def test_every_core_rule_has_a_recorded_reason(self):
-        # FR-30: one recorded reason per retained entry, and the two the task
-        # names by hand because they bind the orchestrator directly.
+        # One recorded reason per retained entry, and the two named
+        # by hand because they bind the orchestrator directly.
         reasons = recorded_reasons()
         core = set(core_rules())
         self.assertEqual(set(reasons), core,
-                         f"the FR-30 table and the core list disagree: "
+                         f"the reasons table and the core list disagree: "
                          f"{sorted(set(reasons) ^ core)}")
         for rule, reason in reasons.items():
             with self.subTest(rule=rule):
@@ -714,7 +713,7 @@ class RealTreeTest(unittest.TestCase):
         self.assertLessEqual({"self-learning.md", "task-creation.md"}, core)
 
     def test_main_thread_channel_delivers_what_the_table_names(self):
-        # FR-30 for the third channel. The hook's RULES tuple is the delivery
+        # The third channel. The hook's RULES tuple is the delivery
         # and the table is the reason; a move that edits one and not the other
         # either drops a rule for the orchestrator or keeps charging every
         # dispatch for it, and neither is visible from the other file.
@@ -799,16 +798,15 @@ if __name__ == "__main__":
 
 
 class ChunkBudgetTest(unittest.TestCase):
-    """FR-29 - no injected chunk may cross the build's persistence threshold.
+    """No injected chunk may cross the build's persistence threshold.
 
     Build 2.1.269 runs a hook's additionalContext through the same persist path
     as its stdout (`Zhe(text, id, "additionalContext", {threshold: NEr})`,
     `NEr = 1e4`; `gce` and `PCs` in 2.1.296, where a live SubagentStart hook
     confirmed it: 9900 characters arrived, 10100 did not), so anything over
     PERSIST_THRESHOLD chars reaches the agent as a 2000-char preview and a file
-    path. Measured on the real tree: reviewer's
-    block is 97187 chars and was never delivered between task-0014 and
-    task-0091.
+    path. A block of 97187 chars (the reviewer's, on an unchunked tree) would
+    never be delivered.
     """
 
     PERSIST_THRESHOLD = 10000

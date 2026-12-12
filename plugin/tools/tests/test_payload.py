@@ -1,16 +1,15 @@
 """The payload measurement has to be wrong-proof about what counts as loaded.
 
-FR-35 of spec-0001, contract C-11. The script produces the number Phase 1 is
-judged on, so the failure that matters is not a crash - it is a plausible number
-that is quietly too small. Two such near-misses are pinned here because both
-were live during development:
+The script produces the number the payload reduction is judged on, so the failure
+that matters is not a crash - it is a plausible number that is quietly too small.
+Two such near-misses are pinned here:
 
 1. Reading the always-loaded rules off the `@rules/` import list instead of the
-   .claude/rules/ walk. Measured on the pre-Phase-1 tree at 623d4e1: 20 rule
-   files, an empty claudeMdExcludes, and ZERO `@rules/` lines, so the import
-   reading scored the baseline's 213462 characters as nothing.
+   .claude/rules/ walk. A tree with 20 rule files, an empty claudeMdExcludes
+   and ZERO `@rules/` lines would score its whole baseline as nothing under the
+   import reading.
 2. Counting a hook's raw stdout instead of the additionalContext inside its
-   envelope. Plain stdout is discarded on SubagentStart (task-0081), so text
+   envelope. Plain stdout is discarded on SubagentStart, so text
    outside the envelope reaches no agent and is worth zero tokens, however many
    bytes the hook printed.
 """
@@ -99,7 +98,7 @@ class CoreRulesTest(unittest.TestCase):
         self.assertEqual(rows["core rules (always loaded, 2 files)"], 120)
 
     def test_an_agent_that_omits_claude_md_is_not_charged_for_it(self):
-        # task-0106. The three CLAUDE.md-borne rows are in the context of an agent
+        # The three CLAUDE.md-borne rows are in the context of an agent
         # that loads CLAUDE.md and of no other; counting them for an omitting agent
         # would report the saving as nothing.
         build_tree(self.root, rules={"a.md": "a" * 80}, excludes=[], imports=["a.md"],

@@ -1,4 +1,4 @@
-"""scripts/dashboard_gate.py (FR-118): runs the dashboard npm checks only when dashboard/ changed.
+"""scripts/dashboard_gate.py: runs the dashboard npm checks only when dashboard/ changed.
 
 Every case builds a throwaway git repository with a copy of the script in it (the script finds the repo
 from its own location) and a fake `npm` first on PATH that records its arguments, so nothing here needs

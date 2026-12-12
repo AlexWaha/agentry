@@ -1,17 +1,17 @@
-"""task-0124 security fix round, part F1: the subagent gate (agent_gate.py).
+"""Hardening of the subagent gate (agent_gate.py).
 
-  * HIGH 1  a glob walk is bounded by time, not only by hit count. A pattern with many
-            wildcard levels over a big tree yields nothing for minutes, and a hook that
-            times out is an ALLOW. glob_hits() now raises GlobDeadline and every profile
-            refuses the call.
-  * HIGH 2  main() arms a watchdog timer shorter than the hook timeout: it writes the deny
-            and ends the process from its own thread, so a main thread stuck in a syscall
-            cannot turn into an allow.
-  * MED 5   a word with THREE or more leading separators is a network path too (Git Bash
-            collapses `///host/share`), and the readonly and docs profiles refuse a network
-            path as an argument of any allowed program that opens paths.
-  * MED 6   the dev profile cannot write a ref by hand: `git update-ref`, and a `git fetch`
-            whose refspec lands under refs/remotes/.
+  * a glob walk is bounded by time, not only by hit count. A pattern with many
+    wildcard levels over a big tree yields nothing for minutes, and a hook that
+    times out is an ALLOW. glob_hits() raises GlobDeadline and every profile
+    refuses the call.
+  * main() arms a watchdog timer shorter than the hook timeout: it writes the deny
+    and ends the process from its own thread, so a main thread stuck in a syscall
+    cannot turn into an allow.
+  * a word with THREE or more leading separators is a network path too (Git Bash
+    collapses `///host/share`), and the readonly and docs profiles refuse a network
+    path as an argument of any allowed program that opens paths.
+  * the dev profile cannot write a ref by hand: `git update-ref`, and a `git fetch`
+    whose refspec lands under refs/remotes/.
 
 The real-process tests run the gate in a child interpreter with the deadline or the timer
 shrunk, so the whole path (stdin payload, exit status, stdout, stderr) is the one Claude Code

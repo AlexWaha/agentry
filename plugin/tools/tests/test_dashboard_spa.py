@@ -1,7 +1,7 @@
-"""SPA fallback (FR-60, FR-78): every route of the app, loaded directly (a browser refresh), gets index.html.
+"""SPA fallback: every route of the app, loaded directly (a browser refresh), gets index.html.
 
 The routes are read from dashboard/src/config/routes.ts, so a route added there without server support
-fails here. Static files need no token (FR-56), so the requests below send none.
+fails here. Static files need no token, so the requests below send none.
 """
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-"""task-0060 S2: zone declaration, disjointness proof, freeze and lookup."""
+"""Zone declaration, disjointness proof, freeze and lookup."""
 
 # ruff: noqa: E402  (sys.path is extended before the sibling imports resolve)
 

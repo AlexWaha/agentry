@@ -1,11 +1,11 @@
-"""task-0131 (epic-0004 S3): the conveyor drives several tasks, one per worktree.
+"""The conveyor drives several tasks, one per worktree.
 
-Covers the zone `conveyor` files against the S1 contract frozen on the board:
+Covers the conveyor's use of the contract
 `worktree.enabled/max_parallel/slots_used/live/status/dispatch_line/remove` and
-`git_state.work_trees_for_task`. Everything the core zone owns is patched, so the
-tests state what the conveyor does GIVEN the contract and stay valid when the
-real module lands. Serial behaviour (flag off, or max_parallel 1) is pinned by
-comparing against the existing stop-hook texts, which these tests do not edit.
+`git_state.work_trees_for_task`. Everything the core worktree module owns is
+patched, so the tests state what the conveyor does GIVEN the contract. Serial
+behaviour (flag off, or max_parallel 1) is pinned by comparing against the
+existing stop-hook texts, which these tests do not edit.
 """
 
 # ruff: noqa: E402  (sys.path is extended before the sibling imports resolve)
@@ -92,7 +92,7 @@ PAIR = [{"id": "task-0028", "deps": [], "epic": "epic-0007"},
 
 
 class SlotCountTest(unittest.TestCase):
-    """F5, F11: a free slot starts the next task, a parked run no longer blocks."""
+    """A free slot starts the next task, a parked run does not block."""
 
     def test_a_parked_tree_run_does_not_block_the_queue_while_a_slot_is_free(self):
         parked = tree_run(stage="ready", awaiting_human="commit")
@@ -205,7 +205,7 @@ class SerialIsUnchangedTest(unittest.TestCase):
 
 
 class BusyMarkerTest(unittest.TestCase):
-    """F6: doc-scaffold markers still silence; a run's marker counts as a slot."""
+    """Doc-scaffold markers still silence; a run's marker counts as a slot."""
 
     def test_a_doc_scaffold_marker_silences_the_hook_in_parallel_mode(self):
         with contract(n=2, used=0), \
@@ -271,7 +271,7 @@ class UmbrellaTest(unittest.TestCase):
 
 
 class StartInstructionTest(unittest.TestCase):
-    """F10: advance.py creates the branch and the tree."""
+    """advance.py creates the branch and the tree."""
 
     LEGACY = ("Start the next ready task task-0002: create its branch per git-workflow.md, "
               "then run: python \"$AGENTRY_ROOT/tools/pipeline/advance.py\" --task task-0002. "
@@ -497,7 +497,7 @@ def paused(task, **kw) -> dict:
 
 
 class ResumeSlotsTest(unittest.TestCase):
-    """F7: resume checks the slot count, not 'another task holds an editing stage'."""
+    """Resume checks the slot count, not 'another task holds an editing stage'."""
 
     def resume(self, row, others=(), **ct):
         with contract(**ct), \
@@ -601,7 +601,7 @@ class ResumeSlotsTest(unittest.TestCase):
 
 
 class AssessPauseTest(unittest.TestCase):
-    """F8: a pause reads the task's tree, and fails closed when it cannot."""
+    """A pause reads the task's tree, and fails closed when it cannot."""
 
     def assess(self, status, trees, git_out=(0, "")):
         git = unittest.mock.Mock(return_value=git_out)
@@ -633,7 +633,7 @@ class AssessPauseTest(unittest.TestCase):
                 self.assertIn("worktree.py\" --repair --task task-0001", problem)
                 git.assert_not_called()
 
-    def test_a_legacy_task_is_inspected_where_it_always_was(self):
+    def test_a_legacy_task_is_inspected_in_the_checkout(self):
         repo = Path("E:/Personal/Agenty/src")
         (kind, problem), git = self.assess(worktree.STATUS_LEGACY, [repo])
         self.assertEqual((approve.PAUSE_CLEAN, ""), (kind, problem))
@@ -641,7 +641,7 @@ class AssessPauseTest(unittest.TestCase):
 
 
 class DiffCheckpointTest(unittest.TestCase):
-    """F8: the commit-checkpoint diff comes from the task's tree."""
+    """The commit-checkpoint diff comes from the task's tree."""
 
     def changes(self, status, trees):
         git = unittest.mock.Mock(return_value=(0, " M a.py"))
@@ -695,7 +695,7 @@ class DiffCheckpointTest(unittest.TestCase):
 
 
 class SupervisorTest(unittest.TestCase):
-    """F8 progress evidence."""
+    """Progress evidence."""
 
     def setUp(self):
         self.tree = tmproot.sandbox(self, "conveyor_progress_").resolve()

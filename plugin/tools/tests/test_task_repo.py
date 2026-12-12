@@ -1,9 +1,9 @@
-"""task-0004: the `repo:` field reader and the scan scoped by it.
+"""The `repo:` field reader and the scan scoped by it.
 
   state.task_repo()          the single reader of the `repo:` field.
   repos_for_task()           a colliding task id in an unrelated repo is not this
                              task's unmerged branch; a declared `repo:` that names
-                             no known repo is UNKNOWN (task-0031, FR-46), never
+                             no known repo is UNKNOWN, never
                              "every repo".
 """
 
@@ -105,7 +105,7 @@ class ReposForTaskTest(unittest.TestCase):
                              git_state.repos_for_task("task-1236"))
 
     def test_a_value_matching_nothing_is_unknown_not_every_repo(self):
-        # Fail closed (FR-46): merge detection moves the task file to done/, so a
+        # Fail closed: merge detection moves the task file to done/, so a
         # stale or misspelled value that widened to every repo let a stranger's
         # merge close the task.
         with self._declares("no-such-repo"):

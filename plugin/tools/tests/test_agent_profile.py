@@ -1,11 +1,11 @@
-"""The gate profile of a subagent comes from its own definition (task-0038, S4).
+"""The gate profile of a subagent comes from its own definition.
 
 agent_gate and dangerous_patterns are registered once, plugin-wide, so they fire for
 the main thread, for every roster agent and for built-in or foreign agents. The
 profile is therefore looked up from `<project>/.claude/agents/<agent_type>.md`
 (`profile:` and `allow_scripts:` keys): no identity is the main thread, an identity
-that does not resolve is readonly (decision D3), and an explicit `--profile` still
-wins so a hook line from before the plugin layout keeps working.
+that does not resolve is readonly, and an explicit `--profile` still
+wins so a hook line that names it keeps working.
 """
 
 # ruff: noqa: E402  (sys.path is extended before the sibling imports resolve)
@@ -168,7 +168,7 @@ class AgentGateLookupTest(unittest.TestCase):
         self.assertIn("dev agents", stderr_of(proc))
 
     def test_an_agent_with_no_definition_is_readonly(self):
-        # D3: built-ins and foreign plugin agents lose write access.
+        # Built-ins and foreign plugin agents lose write access.
         for agent_type in ("general-purpose", "Explore", "probe:pagent", "no-such-agent"):
             with self.subTest(agent_type=agent_type):
                 proc = run_gate({"tool_name": "Write", "agent_type": agent_type, "agent_id": "a1",
@@ -194,7 +194,7 @@ class AgentGateLookupTest(unittest.TestCase):
 
     def test_an_explicit_profile_wins_over_the_lookup(self):
         # Back-compat: a hook line that still names --profile governs every caller,
-        # the main thread included, exactly as before the plugin layout.
+        # the main thread included.
         main = run_gate({"tool_name": "Write", "tool_input": {"file_path": "docs/x.md"}},
                         "--profile", "readonly")
         self.assertEqual(2, main.returncode)

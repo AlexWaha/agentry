@@ -1,4 +1,4 @@
-"""The plugin's SessionStart hook gives a project its own status line (task-0158).
+"""The plugin's SessionStart hook gives a project its own status line.
 
 A plugin cannot set `statusLine`, so session_start.status_line_setup() copies the
 status line into <project>/.claude/statusline/ and points the project's

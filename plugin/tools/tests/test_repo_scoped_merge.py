@@ -1,4 +1,4 @@
-"""task-0031, FR-46: merge detection is scoped to the repo a task declares, and it
+"""Merge detection is scoped to the repo a task declares, and it
 fails closed when the declared repo cannot be resolved.
 
 Task ids are allocated per workspace and consumed per repo, so two repos can

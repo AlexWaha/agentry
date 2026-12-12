@@ -1,4 +1,4 @@
-"""task-0143 (FR-64, FR-71, FR-72): the `/agentry:dashboard` skill and its catalog entry.
+"""The `/agentry:dashboard` skill and its catalog entry.
 
 Reads the real tree: the skill file, the catalog, and the script the skill runs.
 """

@@ -1,4 +1,4 @@
-"""epic-0004 / task-0129: worktree.py, the single owner of task-worktree facts.
+"""worktree.py, the single owner of task-worktree facts.
 
 Everything here runs against a REAL throwaway git repository and real worktrees under
 the project's tmp/ (a stand-in for git would share the assumptions under test). The
@@ -44,7 +44,7 @@ SLEEP = "import time; time.sleep(60)"
 def build_template_repo(path: Path) -> None:
     """The `src` repository every WorkspaceCase starts from: `main`, one commit, a user, a
     .gitignore and a README. Built by real git ONCE per process and copied into each test's
-    sandbox, so the git spawns it costs are paid once rather than in every setUp (task-0157)."""
+    sandbox, so the git spawns it costs are paid once rather than in every setUp."""
     tmproot.git_template(path, {".gitignore": "/tmp/\n__pycache__/\n", "README.md": "hello\n"},
                          ("test@example.com", "Test"), commit="first")
 
@@ -699,7 +699,7 @@ class ResumeTextTest(WorkspaceCase):
         line = f"  - {TASK}: stage=test status=in_progress {worktree.dispatch_line(TASK)}"
         self.assertIn(line, self.resume().splitlines())
 
-    def test_a_run_without_a_tree_reads_exactly_as_before(self):
+    def test_a_run_without_a_tree_reads_without_a_path(self):
         self.run_row(OTHER, stage="review", awaiting_human="commit")
         line = f"  - {OTHER}: stage=review status=in_progress awaiting_human=commit"
         self.assertIn(line, self.resume().splitlines())

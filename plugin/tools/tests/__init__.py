@@ -3,7 +3,7 @@
 The suite must measure the code, not the environment of whoever ran it. The
 variables a session exports are cleared or pinned here, at the single import root
 every test module under `unittest discover` passes through, rather than in one
-module's fixture: the next module to read one would have inherited the same bug.
+module's fixture: the next module to read one would inherit the same leak.
 
 CLAUDE_PROJECT_DIR is one of them. The tools read the project root from that
 variable and from nothing else (tools/paths.py: no walk up from the cwd, which would
@@ -11,8 +11,8 @@ find the tracked `.agentry/` template of src/ and of every src-wt/<task>/ tree).
 session Bash tool has it exported by session_start.py, pointing at the LIVE
 workspace, so a suite that inherited it would read and write the live run state. It is
 therefore SET here, unconditionally, to the checkout that holds these tests
-(plugin/tools/tests -> the repository root, the directory the old `__file__`-derived
-root named), before any tool module is imported. A test that needs another root
+(plugin/tools/tests -> the repository root, the directory a `__file__`-derived
+root names), before any tool module is imported. A test that needs another root
 patches state.ROOT or hands a child process its own CLAUDE_PROJECT_DIR.
 
 CLAUDE_ENV_FILE is cleared at the same root. A live session exports the path of

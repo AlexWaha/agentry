@@ -1,4 +1,4 @@
-"""Static proof that the dashboard server only reads (spec-0002 FR-8, FR-71, NFR-2, NFR-4).
+"""Static proof that the dashboard server only reads.
 
 An AST scan of every module in plugin/tools/dashboard/ (dist_manifest.py is exempt from the
 write rules because its --write half is the build step) fails on: a call to a harness function
@@ -23,7 +23,7 @@ HARNESS_MODULES = frozenset(
     p.stem for folder in ("pipeline", "memory", "hooks") for p in (TOOLS_DIR / folder).glob("*.py"))
 SIBLINGS = frozenset(p.stem for p in DASHBOARD_DIR.glob("*.py")) | HARNESS_MODULES | {"paths"}
 
-# FR-8 (a): the only harness functions a dashboard module may call. Attribute reads such as
+# The only harness functions a dashboard module may call. Attribute reads such as
 # approvals.LEVELS, main_thread_rules.RULES, events.KINDS or state.ST_PAUSED are not calls.
 ALLOWED_CALLS = {
     "state": {"load_pipeline", "stages", "stage_names", "checkpoint_stages", "lanes",
@@ -145,7 +145,7 @@ class ShippedModulesTest(unittest.TestCase):
         self.assertEqual([], problems)
 
     def test_exactly_one_sqlite_connect_and_it_is_ro_connect(self):
-        # FR-1: this holds for dist_manifest.py too (it has none) and for the realtime modules.
+        # This holds for dist_manifest.py too (it has none) and for the realtime modules.
         found = []
         for name, source in dashboard_sources().items():
             found += [(name, scope, line) for scope, line in connect_calls(ast.parse(source))]

@@ -1,4 +1,4 @@
-"""task-0153: the UserPromptSubmit reminder that runs wait for the User.
+"""The UserPromptSubmit reminder that runs wait for the User.
 
 In-process tests cover the text; the subprocess tests run the real script against a sandbox
 project, because the hook's contract is stdout bytes, exit status and elapsed time."""

@@ -1,10 +1,9 @@
-"""task-0141: WebSocket sessions of the dashboard over a real loopback socket.
+"""WebSocket sessions of the dashboard over a real loopback socket.
 
 The server half here is a bare ThreadingHTTPServer whose handler does nothing
 but call ws.handle_upgrade, so these tests pin what ws.py owns: the upgrade
-checks after the token (FR-39 from the 400 on), the 101 (FR-40), framing and
-close codes (FR-41 to FR-43), the bounded queue (FR-44), the timers (FR-45), the
-message envelope and refusals (FR-46, FR-47) and the client cap (FR-48). The
+checks after the token (from the 400 on), the 101, framing and close codes, the
+bounded queue, the timers, the message envelope and refusals and the client cap. The
 refusals that server.py owns (404 to 401) are in the second half of this module,
 against the real server through the sandbox helper.
 
@@ -317,7 +316,7 @@ class WsTestCase(unittest.TestCase):
 
 # ---------------------------------------------------------------- tests
 class UpgradeRefusalTest(WsTestCase):
-    """FR-39 from the upgrade-header check on, and FR-48's ninth client."""
+    """The upgrade-header check on, and the ninth client."""
 
     def assertRefused(self, client: RawClient, status: int, code: str):
         self.assertEqual(client.status, status)
@@ -396,7 +395,7 @@ class HandshakeTest(WsTestCase):
 
 
 class FrameBehaviourTest(WsTestCase):
-    """FR-41 to FR-43 end to end."""
+    """Framing and close codes end to end."""
 
     def test_large_server_messages_arrive_intact_in_the_16_and_64_bit_forms(self):
         client = self.connect_ready()
@@ -495,7 +494,7 @@ class FrameBehaviourTest(WsTestCase):
 
 
 class MessageContractTest(WsTestCase):
-    """FR-46 and FR-47."""
+    """Message envelope and refusals."""
 
     def test_command_message_is_refused_read_only_and_the_connection_stays_open(self):
         client = self.connect_ready()
@@ -546,7 +545,7 @@ class BroadcastTest(WsTestCase):
 
 
 class SlowClientTest(WsTestCase):
-    """FR-44: a queue of 256, one resync on overflow, the connection stays."""
+    """A queue of 256, one resync on overflow, the connection stays."""
 
     def test_client_that_never_reads_gets_one_resync_and_stays_connected(self):
         gate, entered = threading.Event(), threading.Event()
@@ -604,7 +603,7 @@ class SlowClientTest(WsTestCase):
 
 
 class TimerTest(WsTestCase):
-    """FR-45 through the scaled-down module timers."""
+    """The timers, through the scaled-down module timers."""
 
     def test_ping_arrives_at_the_ping_interval(self):
         with unittest.mock.patch.object(ws, "PING_INTERVAL", 0.3), \
@@ -643,10 +642,10 @@ class TimerTest(WsTestCase):
 
 
 class ServerRefusalOrderTest(unittest.TestCase):
-    """FR-39 against the real server: the first failing check decides, no 101 on a refusal.
+    """Against the real server: the first failing check decides, no 101 on a refusal.
 
     server.py answers the first six checks (path, method, Host, Origin, Sec-Fetch-Site,
-    token) and hands the rest to ws.handle_upgrade; the order below is the spec's.
+    token) and hands the rest to ws.handle_upgrade; the order below is the order of the checks.
     """
 
     @classmethod

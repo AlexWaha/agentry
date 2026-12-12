@@ -1,12 +1,10 @@
-"""Duplicating redirect spellings and a bare NUL for dev agents (task-0095).
+"""Duplicating redirect spellings and a bare NUL for dev agents.
 
-Found by the reviewer of task-0074 (finding M2) and probed, not inferred.
-`REDIR_RE` knew only `>` and `>>`, so `>&word`, `1>&word`, `>|word` and `<>word`
-returned no target at all. In bash `>&word` with a non-numeric word is the
-both-streams FILE redirect, not a descriptor duplication, so `echo x >&src/app.py`
-let a read-only agent overwrite source, and `ls >&NUL` slipped past the
-task-0074 fix. `handle_dev` never consulted the classifier, so a dev or qa agent
-could still create the NUL entry Windows cannot delete.
+`REDIR_RE` must know `>&word`, `1>&word`, `>|word` and `<>word`, not only `>` and
+`>>`. In bash `>&word` with a non-numeric word is the both-streams FILE redirect,
+not a descriptor duplication, so `echo x >&src/app.py` is a write by a read-only
+agent, and `ls >&NUL` creates a NUL entry. `handle_dev` consults the classifier, so
+a dev or qa agent cannot create the NUL entry Windows cannot delete.
 
 The same shared function serves agent_gate (aliased) and the orchestrator gate,
 so these tests drive every handler, not one.
@@ -97,7 +95,7 @@ class DescriptorLookingTargetOnAPlainRedirectIsAWriteTest(unittest.TestCase):
     """Only an `&` operator can duplicate a descriptor. After a plain `>`, `>>`,
     `2>` or `>|` the words `2`, `1`, `-` and `3` are file NAMES. The
     `op.endswith("&")` guard in redirect_write_fragments is the only thing that
-    keeps them from being read as dups (task-0095 rework 2)."""
+    keeps them from being read as dups."""
 
     PLAIN = ("echo x > 2", "echo x >> 1", "echo x 2> 1", "echo x > -", "echo x >| 3")
 
@@ -193,10 +191,10 @@ def main_thread(command: str) -> tuple[int, str]:
 
 
 class GluedNulRedirectIsDeniedInEveryProfileTest(unittest.TestCase):
-    """REDIR_RE refused a word glued to the operator, so `ls>NUL` was never a
-    fragment and slipped past every NUL deny. The User rule is NUL in no profile.
+    """REDIR_RE must accept a word glued to the operator, so `ls>NUL` is a
+    fragment and does not slip past a NUL deny. The User rule is NUL in no profile.
     The general glued-redirect classifier (`echo hi>src/app.py`) and the glued
-    path-qualified NUL are exercised in test_glued_redirects (task-0102)."""
+    path-qualified NUL are exercised in test_glued_redirects."""
 
     GLUED = ("ls>NUL", "x>nul", "cmd>NUL 2>&1", "ls>&NUL", "ls>|NUL", "ls 2>&1>NUL",
              "ls&>NUL", "ls>>NUL", "ls>\"NUL\"", "bash -c 'ls>NUL'", "echo $(ls>NUL)",

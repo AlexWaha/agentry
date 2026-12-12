@@ -1,4 +1,4 @@
-"""task-0153: which runs wait for the User, across every lane (waiting.py).
+"""Which runs wait for the User, across every lane (waiting.py).
 
 One definition shared by the Stop hook, the status line and the per-prompt reminder.
 The parity test pins it to stop_gate.owed_to_ceo, the rule it was extracted from."""
@@ -73,7 +73,7 @@ class PredicateTest(unittest.TestCase):
 
 
 def frozen_owed(r: dict, solo: bool) -> bool:
-    """The predicate stop_gate.owed_to_ceo had before task-0153 moved it to waiting.py,
+    """The predicate stop_gate.owed_to_ceo used before it moved to waiting.py,
     copied verbatim in meaning. It is the oracle: both the shared module and the Stop
     hook must still answer exactly as this does."""
     aw = r["awaiting_human"]

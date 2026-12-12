@@ -1,4 +1,4 @@
-"""task-0028, FR-42: the `repos{}` object of pipeline.json (contract C-3) and the
+"""The `repos{}` object of pipeline.json and the
 git_state reader for it.
 
 Every test builds its own workspace and config in a temp directory, so none of

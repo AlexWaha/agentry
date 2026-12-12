@@ -1,4 +1,4 @@
-"""epic-0004 / task-0132: two real tasks in two real worktrees, side by side.
+"""Two real tasks in two real worktrees, side by side.
 
 The proof the unit modules cannot give. A sandbox workspace holds a copy of the harness
 tools, a real git repo under `src/` and a pipeline.json with worktrees enabled and two

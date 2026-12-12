@@ -1,6 +1,6 @@
 """Sandbox projects and a running dashboard server for the dashboard test modules.
 
-Contract C2 of the task-0149 board:
+Contract of the dashboard sandbox helpers:
 
     build_project(root, size="small") -> Path
     fixture_dist(dest) -> Path
@@ -294,7 +294,7 @@ def _small_events() -> list[dict]:
 
 def build_project(root: Path, size: str = "small") -> Path:
     """Populate `root` as an Agentry project. size "small" is the hand-countable dataset
-    above; "synthetic" is the NFR-14 volume: 10000 events, 5000 memory rows, 1000 task
+    above; "synthetic" is the large-project volume: 10000 events, 5000 memory rows, 1000 task
     files and 500 handoff files."""
     if size not in ("small", "synthetic"):
         raise ValueError(f"unknown size {size!r}")
@@ -442,7 +442,7 @@ def fixture_dist(dest: Path) -> Path:
 def hash_tree(project: Path) -> dict[str, str]:
     """Relative path -> sha256 for every file under `project`, directories as "<dir>".
     SQLite `-wal` and `-shm` sidecars are excluded: a read-only reader of a WAL store
-    may create them (spec-0002 FR-9)."""
+    may create them."""
     project = Path(project)
     out: dict[str, str] = {}
     for current, dirs, names in os.walk(project):

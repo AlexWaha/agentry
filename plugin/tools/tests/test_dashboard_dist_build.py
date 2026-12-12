@@ -1,11 +1,11 @@
-"""`npm run build` in dashboard/ (FR-114, FR-115, NFR-1). Needs Node and installed dashboard packages.
+"""`npm run build` in dashboard/. Needs Node and installed dashboard packages.
 
 The real build writes the committed plugin/tools/dashboard/dist, so these tests never run it there. They copy
 the sources into a sandbox that has the same relative layout (dashboard/ next to plugin/tools/dashboard/),
 link the installed node_modules into the copy, and build there. The copy's TypeScript build-info files are
 redirected into the sandbox so the real project's incremental state is not touched.
 
-On a machine without Node the whole module is skipped: end users never build (NFR-11). The dev gate
+On a machine without Node the whole module is skipped: end users never build. The dev gate
 (`scripts/dashboard_gate.py`) is what makes a dev machine run it.
 """
 

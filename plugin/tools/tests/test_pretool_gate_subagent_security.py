@@ -1,12 +1,12 @@
-"""pretool_gate security fixes of task-0120 (SEC-B): H2, M1 (trunk marker), M3, and the
-glued-closer marking.
+"""pretool_gate security: fail-closed subagents, the trunk marker, the live harness paths
+and the glued-closer marking.
 
-  * H2: an exception while a SUBAGENT call is checked denies it; the main thread stays
+  * Fail-closed: an exception while a SUBAGENT call is checked denies it; the main thread stays
     fail-open on purpose, so a bug in the gate cannot brick the orchestrator.
-  * M1: a subagent never pushes the trunk (the marker is the orchestrator's and is left
+  * Trunk marker: a subagent never pushes the trunk (the marker is the orchestrator's and is left
     unspent), and the orchestrator's spend is an atomic rename that must succeed before
     the push is allowed.
-  * M3: the live `.claude/rules`, `skills`, `commands` and anything inside a `.git`
+  * Live harness: the live `.claude/rules`, `skills`, `commands` and anything inside a `.git`
     directory are out of reach of every subagent writer; `src/.claude/**` is not.
   * The closer of an unquoted substitution is marked whether or not it held a separator,
     so `$(git push origin feature/task-1)` reads as the feature branch it pushes.
@@ -53,7 +53,7 @@ def boom(*_args, **_kwargs):
 
 
 class SubagentFailsClosedTest(unittest.TestCase):
-    """H2: the outer handler used to answer allow() for every exception."""
+    """The outer handler answers deny, not allow(), for every exception."""
 
     def bash(self, extra: dict) -> dict:
         return {"tool_name": "Bash", "tool_input": {"command": "ls"}, "cwd": "", **extra}
@@ -101,7 +101,7 @@ class SubagentFailsClosedTest(unittest.TestCase):
 
 
 class SubagentNeverPushesTheTrunkTest(unittest.TestCase):
-    """M1: the marker is not bound to a caller."""
+    """The marker is not bound to a caller."""
 
     def test_a_subagent_trunk_push_is_denied_and_the_marker_stays_unspent(self):
         with task_branch_checked_out({}) as repo:
@@ -152,7 +152,7 @@ class SubagentNeverPushesTheTrunkTest(unittest.TestCase):
 
 
 class MarkerSpendIsAtomicTest(unittest.TestCase):
-    """M1: unlink swallowed OSError, so a failed spend left the approval standing."""
+    """A failed spend must not leave the approval standing."""
 
     def test_the_spend_renames_the_marker_to_a_unique_spent_name(self):
         with gate_state(mode="solo"):
@@ -232,7 +232,7 @@ def boom_os(*_args, **_kwargs):
 
 
 class LiveHarnessWiderSetTest(unittest.TestCase):
-    """M3: rules, skills, commands and .git, for every subagent writer."""
+    """Rules, skills, commands and .git, for every subagent writer."""
 
     def setUp(self):
         self.proj = make_project(self)

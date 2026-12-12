@@ -1,9 +1,8 @@
-"""A narrowed unittest or pytest run piped into a filter is denied too (task-0123).
+"""A narrowed unittest or pytest run piped into a filter is denied too.
 
-task-0082 denied the unfiltered suite piped into head/tail/grep/wc/more/less. The hazard
+The unfiltered suite piped into head/tail/grep/wc/more/less is denied. The hazard
 (a test child inherits the pipe's write end, the reader never sees EOF) applies to any run
-that spawns children, narrowed or not; in the task-0120 swarm four agents piped narrowed
-runs into `tail`, one of them five times after being told not to.
+that spawns children, narrowed or not.
 
 Every denied shape is driven through the orchestrator's Bash gate and through the dev,
 readonly and docs profile handlers, so the one function both gates call is exercised from
@@ -168,7 +167,7 @@ class NarrowedRunsPipedIntoAFilterAreDeniedTest(unittest.TestCase):
                 self.assertEqual(sink, pretool_gate.piped_test_suite_sink(command))
 
     def test_a_script_argument_spelled_dash_m_unittest_is_denied_too(self):
-        # Accepted corner, fail-closed: any -m counts, as the old pytest rule did.
+        # Accepted corner, fail-closed: any -m counts, as the pytest rule does.
         with with_flag():
             code, _ = orchestrator("python script.py -m unittest | tail")
         self.assertEqual(2, code)

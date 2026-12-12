@@ -1,4 +1,4 @@
-"""task-0124 fix round F3: the closure and merge checks read the frozen run row, the
+"""The closure and merge checks read the frozen run row, the
 column backfill is atomic and touches only the columns it adds, and an umbrella covers
 debt only once it is done AND approved.
 

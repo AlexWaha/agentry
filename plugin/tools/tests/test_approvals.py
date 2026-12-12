@@ -75,9 +75,9 @@ class PushIsNeverGrantedTest(unittest.TestCase):
         original = approvals.read
         approvals.read = lambda: approvals.AUTO
         try:
-            # Derived from the data, never re-typed: a hardcoded list kept
-            # asserting a checkpoint that had already been removed from GRANTS,
-            # which is the same defect as one config key protecting one name.
+            # Derived from the data, never re-typed: a hardcoded list would
+            # keep asserting a checkpoint that was removed from GRANTS, the same
+            # failure as one config key protecting one name.
             below_the_push = approvals.GRANTS[approvals.AUTO] - approvals.never_granted()
             self.assertTrue(below_the_push)  # control
             self.assertNotIn(approvals.PUSH, below_the_push)
@@ -94,7 +94,7 @@ class PushIsNeverGrantedTest(unittest.TestCase):
 
 
 class PublishingCheckpointsAreNeverGrantedTest(unittest.TestCase):
-    """PUSH and TRUNK_PUSH (task-0092) are refused at every level, by the level
+    """PUSH and TRUNK_PUSH are refused at every level, by the level
     and by a stage `auto_approve` list alike."""
 
     def setUp(self):
@@ -120,8 +120,8 @@ class PublishingCheckpointsAreNeverGrantedTest(unittest.TestCase):
 
 
 class AssistedAndAutoDifferTest(unittest.TestCase):
-    """task-0050: the two levels shared one grant set, so choosing `auto` for a
-    night run changed nothing. Only `auto` takes the next ready task."""
+    """The two levels have different grant sets, so choosing `auto` for a
+    night run changes something. Only `auto` takes the next ready task."""
 
     def test_the_grant_sets_differ(self):
         self.assertNotEqual(approvals.GRANTS[approvals.ASSISTED],
@@ -164,7 +164,7 @@ class GrantsPerLevelTest(unittest.TestCase):
                 self.assertFalse(self.granted_at(approvals.MANUAL, checkpoint))
 
     def test_assisted_grants_the_commit_but_not_taking_a_task_or_the_push(self):
-        # assisted grants the commit only; `take` is granted at auto only (task-0050).
+        # assisted grants the commit only; `take` is granted at auto only.
         self.assertTrue(self.granted_at(approvals.ASSISTED, approvals.COMMIT))
         self.assertFalse(self.granted_at(approvals.ASSISTED, approvals.TAKE))
         self.assertFalse(self.granted_at(approvals.ASSISTED, approvals.PUSH))

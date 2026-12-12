@@ -1,7 +1,7 @@
-"""epic-0004 / task-0129: the exit gates run in the task's own worktree.
+"""The exit gates run in the task's own worktree.
 
 gate.run_gate and stack_gate.main judge the code a task wrote, so with a worktree
-recorded they run there; a run with none behaves exactly as before; a recorded tree
+recorded they run there; a run with none runs in the stage's own directory; a recorded tree
 that is missing or malformed blocks the gate and never falls back to the trunk
 checkout. `{root}` points a gate command at the live harness. Also covered here:
 git_state's view of linked worktrees (repos(), work_trees_for_task(), behind_trunk()).
@@ -60,7 +60,7 @@ class GateCase(WorkspaceCase):
 
 class GateCwdTest(GateCase):
 
-    def test_a_run_with_no_tree_runs_in_the_stage_cwd_as_before(self):
+    def test_a_run_with_no_tree_runs_in_the_stage_cwd(self):
         self.run_row()
         self.assertEqual(self.src, self.cwd_of(self.run_gate()))
 
@@ -393,7 +393,7 @@ class GitStateTest(WorkspaceCase):
         added = self.make_tree()
         self.assertEqual([Path(added["abs"])], git_state.work_trees_for_task(TASK))
 
-    def test_a_run_with_no_tree_reads_its_repos_as_before(self):
+    def test_a_run_with_no_tree_reads_its_repos(self):
         self.run_row()
         self.assertEqual(git_state.repos_for_task(TASK), git_state.work_trees_for_task(TASK))
         self.assertEqual([self.root / "src"], git_state.work_trees_for_task(TASK))

@@ -1,4 +1,4 @@
-"""task-0059: the pipeline can represent a preempted task.
+"""The pipeline can represent a preempted task.
 
 A run can be PAUSED: registered, set aside by the User's force-majeure call, not
 driven, not holding the working tree. These tests pin the state, the supported
@@ -48,7 +48,7 @@ def git(args: list, cwd) -> None:
 
 
 def build_template_repo(path: Path) -> None:
-    """`main` with one seed commit, built once per process and copied into every test (task-0157)."""
+    """`main` with one seed commit, built once per process and copied into every test."""
     tmproot.git_template(path, {"seed.txt": "x"}, ("qa@example.com", "QA"), commit="seed")
 
 

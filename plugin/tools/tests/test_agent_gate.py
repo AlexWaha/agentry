@@ -1,13 +1,13 @@
-"""Agent profiles cannot SET the approvals level or the workflow mode (task-0097).
+"""Agent profiles cannot SET the approvals level or the workflow mode.
 
 `approvals.py <level>` and `mode.py <mode>` write `.agentry/state/approvals` and
 `.agentry/state/mode`. The approvals level decides which checkpoints clear
 without the User, so it is the same privilege boundary as a recorded approval.
-Only the approval script was gated: a `docs`, `readonly` or `dev` agent that ran
-either setter through Bash got exit 0, even though task-0075 already denies the
-docs profile a Write to the same files.
+The setters are gated like the approval script: a `docs`, `readonly` or `dev` agent that runs
+either setter through Bash must not get exit 0, as the docs profile is already
+denied a Write to the same files.
 
-These tests pin the repair: every agent profile is denied SETTING either value,
+These tests pin it: every agent profile is denied SETTING either value,
 in the spellings a real command takes, reading stays open, and the orchestrator
 main thread (which runs pretool_gate, never agent_gate) may still set both.
 """
@@ -129,8 +129,8 @@ READS = (
     f"mode=$(python {PIPE}/mode.py)",
 )
 
-# Reads the dev profile may make that the readonly and docs profiles may not
-# (task-0116): they are default-deny on Bash, so a nested shell and an interpreter
+# Reads the dev profile may make that the readonly and docs profiles may not:
+# they are default-deny on Bash, so a nested shell and an interpreter
 # running its OWN code (`-c`, a module that is not a harness script) are refused
 # there whatever the producing command was. Never refused as a setter, though.
 DEV_ONLY_READS = (
@@ -155,8 +155,8 @@ REDIRECTED_READS = (
     f"python {PIPE}/approvals.py >& tmp/level.txt",
 )
 
-# The state files a dev agent must not write with Write or Edit (task-0075 keeps
-# the docs profile out of them already).
+# The state files a dev agent must not write with Write or Edit (the docs
+# profile is kept out of them too).
 STATE_FILES = (
     ".agentry/state/approvals",
     ".agentry/state/mode",
@@ -167,7 +167,7 @@ STATE_FILES = (
 )
 
 # Naming the script without running it stays allowed, as it does for the
-# approval script (task-0078).
+# approval script.
 NAMED_NOT_RUN = (
     f"git show HEAD -- {PIPE}/approvals.py",
     f"cat {PIPE}/mode.py",
@@ -302,10 +302,10 @@ class DevProfileCannotWriteStateFilesTest(unittest.TestCase):
 class DocsProfileWritePathsTest(unittest.TestCase):
     """The docs profile writes the work product AND the harness config.
 
-    FR-13 moved tasks, handoffs, specs and plans to .agentry/ while rules/,
-    skills/ and agents/ stayed in .claude/. is_docs_path() kept only the old
-    tree, so every docs agent was denied its own handoff doc - which then raised
-    handoff debt and froze edits tree-wide."""
+    Tasks, handoffs, specs and plans live in .agentry/ while rules/,
+    skills/ and agents/ live in .claude/. is_docs_path() must accept both
+    trees, or every docs agent is denied its own handoff doc - which raises
+    handoff debt and freezes edits tree-wide."""
 
     def test_the_work_product_tree_is_writable(self):
         for path in (".agentry/tasks/handoffs/task-0008.md",
@@ -316,9 +316,9 @@ class DocsProfileWritePathsTest(unittest.TestCase):
                 self.assertEqual(0, agent_gate.handle_docs("Write", {"file_path": path}))
 
     def test_the_harness_tree_is_still_writable(self):
-        # The regression the fix could introduce: .agentry/ ADDED, not substituted.
-        # SEC-A M3: the live workspace's own rules/skills/commands are the orchestrator's
-        # (see LiveInstructionsTest in test_sec_a_fixes.py); the checkout under src/ is not.
+        # .agentry/ is ADDED to the harness tree, not substituted for it.
+        # The live workspace's own rules/skills/commands are the orchestrator's
+        # (see LiveInstructionsTest in test_agent_gate_allowlist.py); the checkout under src/ is not.
         for path in ("src/.claude/rules/git-workflow.md",
                      "src/.claude/skills/new-task/SKILL.md",
                      "src/.claude/agents/reviewer.md",
@@ -412,9 +412,9 @@ class PipelineJsonIsOrchestratorOnlyTest(unittest.TestCase):
 
 
 class DocsProfileRootClaudeMdTest(unittest.TestCase):
-    """task-0075: the technical-writer owns the root CLAUDE.md and was denied it,
-    while the orchestrator gate allowed it. The fix must ADD that one file, not
-    substitute it for an existing allowance and not widen the profile."""
+    """The technical-writer owns the root CLAUDE.md and must be allowed it, as the
+    orchestrator gate allows it. That one file is ADDED, not substituted for an
+    existing allowance, and the profile is not widened."""
 
     def setUp(self):
         self.root_claude = str(state.ROOT / "CLAUDE.md")
@@ -459,7 +459,7 @@ class DocsProfileRootClaudeMdTest(unittest.TestCase):
 
 
 class DocsProfileProtectedStateTest(unittest.TestCase):
-    """task-0075 (absorbed 0050 / FR-8): is_docs_path() accepts all of .agentry/,
+    """is_docs_path() accepts all of .agentry/,
     and the approvals level, workflow mode, run.db approval flags, solo trunk_push
     approval and memory stamps live in .agentry/state/, so a docs agent could set
     what clears without the User. The whole state tree is denied."""
@@ -492,7 +492,7 @@ class DocsProfileProtectedStateTest(unittest.TestCase):
                      ".agentry/state/memory/task-0001.json",
                      str(state.ROOT / ".agentry" / "state" / "trunk_push"),
                      # Windows resolves a trailing dot or space on the directory
-                     # segment to the same directory (measured).
+                     # segment to the same directory.
                      ".agentry/state./trunk_push", ".agentry/state /run.db",
                      ".agentry/state"):
             with self.subTest(path=path):

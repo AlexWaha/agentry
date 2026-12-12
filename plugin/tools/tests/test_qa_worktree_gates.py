@@ -1,4 +1,4 @@
-"""epic-0004 / task-0130 (QA): bypass probes for the worktree hook gates.
+"""Bypass probes for the worktree hook gates.
 
 The developer's own file (test_worktree_gates) pins what the gates are meant to do. This
 one attacks them. Every test builds a real workspace (a `src` repo on main, real `git
@@ -20,9 +20,6 @@ Sections:
 - the dev layout denies in every spelling of git and of worktree.py;
 - flag off: a corpus that must stay allowed, and a static guard that the new read-only
   checks hold no subprocess call;
-- KNOWN GAPS: `expectedFailure` tests that state the behaviour the gate should have and
-  does not yet. Each names its finding in qa-gates.md. When a gap is fixed its test turns
-  into an "unexpected success": delete the decorator then.
 """
 
 # ruff: noqa: E402  (sys.path is extended before the sibling imports resolve)
@@ -73,7 +70,7 @@ class QaCase(WorkspaceCase):
 
     def identified(self, task: str, agent_id: str = "a1") -> dict:
         """Payload fields of a subagent whose dispatch prompt opens with `Task worktree:
-        <task>`, written to a real transcript the way agent_gate reads it (task-0134)."""
+        <task>`, written to a real transcript the way agent_gate reads it."""
         session = "932b93d4-360c-4529-87ee-75d3a6d89557"
         parent = self.root / "claude-projects" / "proj" / f"{session}.jsonl"
         sub = parent.parent / session / "subagents"
@@ -252,9 +249,9 @@ class ReviewFreezeSpellingTest(QaCase):
         self.assertEqual(0, self.subagent_edit(self.target)[0])
 
     def test_a_review_run_whose_recorded_tree_is_unreadable_freezes_globally(self):
-        # Fail closed (plan 2.1 rule 3): when the recorded tree of the run in review cannot
-        # be located (a damaged row), the freeze must not vanish. Today owner_of answers
-        # None for every path, so active_review_run skips the run and NOTHING is frozen.
+        # Fail closed: when the recorded tree of the run in review cannot be located (a
+        # damaged row), the freeze must not vanish. owner_of must not answer None for every
+        # path, or active_review_run skips the run and NOTHING is frozen.
         self.set_recorded_tree(TASK_A, "../escaped")
 
         code, _ = self.subagent_edit(self.target)
@@ -302,9 +299,9 @@ class TrunkFreezeSpellingTest(QaCase):
                 self.assertEqual(2, self.subagent_edit(spelling)[0])
 
     def test_the_main_thread_is_frozen_out_of_the_trunk_in_extended_length_spelling(self):
-        # in_trunk_checkout once answered False for any UNC-shaped path, and the main thread
+        # in_trunk_checkout must not answer False for a UNC-shaped path: the main thread
         # has no live-harness UNC deny (subagents do), so the extended-length spelling of a
-        # local trunk path was editable. It is placed like the plain one now (task-0134).
+        # local trunk path would be editable. It is placed like the plain one.
         plain = str(self.src / "plugin" / "tools" / "x.py")
         for spelling in (BACKSLASH * 2 + "?" + BACKSLASH + plain,
                          "//?/" + plain.replace(BACKSLASH, "/")):
@@ -814,9 +811,9 @@ class WorktreeAddNamingTest(QaCase):
         self.assertEqual(0, self.bash(command)[0])
 
     def test_bundled_short_options_do_not_hide_the_branch_name(self):
-        # git bundles short options: `-fb NAME` and `-qb NAME` create NAME (measured).
-        # new_branch_name looks for the exact tokens -b and -B only, so the naming and base
-        # rules never see the name. The same gap exists for `git checkout -fb`.
+        # git bundles short options: `-fb NAME` and `-qb NAME` create NAME. new_branch_name
+        # must read the bundled forms too, or the naming and base rules never see the name.
+        # The same holds for `git checkout -fb`.
         undenied = [c for c in (self.add_command("-fb", "badname"),
                                 self.add_command("-qb", "badname"),
                                 self.add_command("-fB", "badname"))
@@ -940,8 +937,8 @@ class LayoutDenySpellingTest(QaCase):
 
 class FlagOffCorpusTest(QaCase):
     """Nothing registered, flag off (false, absent, not a boolean): none of the new checks
-    may change a single verdict. The corpus holds only calls the gates allowed before
-    epic-0004 (checked against the pre-change gates by a differential run, see qa-gates.md)."""
+    may change a single verdict. The corpus holds only calls the gates allow without
+    the worktree checks."""
 
     ENABLED = False
 
@@ -994,7 +991,7 @@ class FlagOffCorpusTest(QaCase):
         self.assertFalse(pretool_gate.worktrees_on())
         self.assertEqual(0, self.subagent_edit(self.src / "app" / "main.py")[0])
 
-    def test_with_the_module_missing_and_the_flag_off_the_gates_behave_as_before(self):
+    def test_with_the_module_missing_and_the_flag_off_the_gates_allow(self):
         with unittest.mock.patch.object(pretool_gate, "worktree_mod", return_value=None):
             self.assertEqual(0, self.subagent_edit(self.src / "app" / "main.py")[0])
             self.assertEqual(0, self.subagent_bash(f"echo x > {self.src.as_posix()}/app/n.py")[0])
@@ -1013,7 +1010,7 @@ class FlagOffCorpusTest(QaCase):
             self.assertEqual(0, self.bash(f"echo x > {self.src.as_posix()}/app/n.py")[0])
 
     def test_a_recorded_tree_with_the_flag_off_keeps_the_per_task_freeze_only(self):
-        # Rollback semantics (board, C1): the recorded tree drives the review freeze, the
+        # Rollback semantics: the recorded tree drives the review freeze, the
         # freshness condition and the layout denies (while its run is not done); the trunk
         # freeze follows the flag.
         tree = self.add_tree(TASK_A)
@@ -1027,7 +1024,7 @@ class FlagOffCorpusTest(QaCase):
         self.assertEqual(2, self.subagent_bash("git worktree remove x")[0])
 
 
-# --- R4: the read-only checks hold no subprocess ---------------------------------------------------
+# --- the read-only checks hold no subprocess ---------------------------------------------------
 
 class NoSubprocessTest(QaCase):
     NEW_PRETOOL = ("worktree_mod", "worktrees_on", "owns_path", "in_trunk_checkout",

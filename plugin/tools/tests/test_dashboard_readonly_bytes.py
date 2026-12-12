@@ -1,4 +1,4 @@
-"""task-0141: the byte-identity proof that the dashboard writes nothing (FR-9, FR-47).
+"""The byte-identity proof that the dashboard writes nothing.
 
 A real server runs on a sandbox project built with the real harness writers. The
 sandbox is hashed (SQLite -wal and -shm sidecars excluded: a read-only reader of
@@ -64,7 +64,7 @@ def changes(before: dict[str, str], after: dict[str, str]) -> dict[str, list[str
 
 
 class RealServerTest(unittest.TestCase):
-    """FR-9: 15 routes, one WebSocket session and three ticks leave every byte alone."""
+    """15 routes, one WebSocket session and three ticks leave every byte alone."""
 
     @classmethod
     def setUpClass(cls):

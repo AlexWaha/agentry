@@ -1,9 +1,9 @@
-"""FR-50 and FR-51: what the Stop hook says to the HUMAN, and to the terminal.
+"""What the Stop hook says to the HUMAN, and to the terminal.
 
-Contract C-8 gives each audience its own field: `reason` for the model,
+Each audience has its own field: `reason` for the model,
 `systemMessage` for the person reading the terminal, `terminalSequence` for the
-terminal itself. Until task-0024 the Stop hook only filled the first, so nothing
-the pipeline said reached the User.
+terminal itself. A hook that fills only the first leaves the User with nothing the
+pipeline said.
 
 What is pinned here:
 
@@ -13,8 +13,8 @@ What is pinned here:
 2. a stop released while a run is parked on the User says what the User owes it, with no
    `decision`, so the stop is still allowed;
 3. four distinct `terminalSequence` values, one per event, each inside the
-   allowlist Claude Code applies (measured in the 2.1.295 binary), and an event
-   nobody defined degrades to a plain block (NFR-4).
+   allowlist Claude Code applies (read from the 2.1.295 binary), and an event
+   nobody defined degrades to a plain block.
 """
 
 from __future__ import annotations
@@ -213,8 +213,8 @@ class BlockPathsSpeakToTheHumanTest(unittest.TestCase):
 
 
 class ParkedRunsAreAnnouncedTest(unittest.TestCase):
-    """The release at the end of decide() used to print nothing, so a run parked
-    on the User was silent. advance.py's own output only reaches the model."""
+    """The release at the end of decide() prints something, so a run parked
+    on the User is not silent. advance.py's own output only reaches the model."""
 
     def parked(self, awaiting: str, **extra) -> dict | None:
         return decide_output_with(
@@ -308,8 +308,8 @@ class ParkedRunsAreAnnouncedTest(unittest.TestCase):
 
 class ChargeParkIsAnnouncedTest(unittest.TestCase):
     """charge() parks a run BLOCKED when its continuation ceiling is spent and
-    decide() falls through to other work. That stop used to release with no
-    output at all, so the human heard nothing until the next stop."""
+    decide() falls through to other work. That stop must not release with no
+    output at all, or the human hears nothing until the next stop."""
 
     CEILING = 30
     VARIANTS = (
@@ -393,7 +393,7 @@ class TerminalSequenceTest(unittest.TestCase):
                 self.assertFalse(accepted_by_claude_code(bad))
 
     def test_an_event_nobody_defined_degrades_to_a_plain_block(self):
-        # NFR-4. The hook still blocks, still tells the human, exits 0, and
+        # The hook still blocks, still tells the human, exits 0, and
         # simply has no terminal sequence to send.
         self.assertIsNone(stop_gate.terminal_sequence("no-such-event"))
         self.assertIsNone(stop_gate.terminal_sequence(None))
@@ -417,10 +417,9 @@ class TerminalSequenceTest(unittest.TestCase):
 
 
 class SessionStartBlockedRunTest(unittest.TestCase):
-    """The state.py blocked-run line is an asking site (row 11 of the task-0024
-    enumeration). SessionStart stdout is plain context unless it starts with `{`,
-    in which case it is ONE JSON document, so the blocked case switches shape and
-    must lose none of what the plain shape printed."""
+    """The state.py blocked-run line is an asking site. SessionStart stdout is plain
+    context unless it starts with `{`, in which case it is ONE JSON document, so the
+    blocked case switches shape and must lose none of what the plain shape printed."""
 
     def start(self, runs: list[dict], mode_line: str = "") -> str:
         """session_start.main() with the three steps that touch the host replaced
@@ -471,7 +470,7 @@ class SessionStartBlockedRunTest(unittest.TestCase):
         self.assertIn("BLOCKED, needs the User", context)  # the model still gets its line
         self.assertIn("codegraph: synced", context)
 
-    def test_without_a_blocked_run_the_output_is_the_same_plain_text_as_before(self):
+    def test_without_a_blocked_run_the_output_is_plain_text(self):
         raw = self.start([run(stage="implement")])
         self.assertFalse(raw.startswith("{"))
         self.assertIn("Pipeline state (resume in-flight work", raw)

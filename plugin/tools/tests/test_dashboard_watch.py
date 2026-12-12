@@ -1,10 +1,9 @@
-"""task-0141: the dashboard change watcher (watch.py).
+"""The dashboard change watcher (watch.py).
 
 Two kinds of test. The tick logic is driven by calling watch.tick directly with
 the client count and the broadcast replaced, which is deterministic and fast.
 The pieces that need a real client (idle cost, the event latency, the baseline
 taken before hello) run the watcher thread beside an in-process WebSocket server.
-Spec-0002 FR-3, FR-49 to FR-53 and NFR-7, NFR-8.
 """
 
 # ruff: noqa: E402  (sys.path is extended before the sibling imports resolve)
@@ -88,7 +87,7 @@ class TickCase(unittest.TestCase):
 
 
 class EventsTest(TickCase):
-    """FR-51."""
+    """Events appended to the journal are delivered once, in order."""
 
     def test_rows_present_before_the_baseline_are_not_delivered(self):
         kit.add_events(self.project, 5)
@@ -159,7 +158,7 @@ class EventsTest(TickCase):
 
 
 class LockedStoreTest(TickCase):
-    """FR-50 and FR-3: a locked store is skipped, never raised, never held open."""
+    """A locked store is skipped, never raised, never held open."""
 
     def hold_lock(self, path: Path) -> sqlite3.Connection:
         conn = sqlite3.connect(path, isolation_level=None)
@@ -208,7 +207,7 @@ class LockedStoreTest(TickCase):
 
 
 class InvalidateTest(TickCase):
-    """FR-52, one test per change source."""
+    """One test per change source."""
 
     def test_idle_ticks_with_no_change_send_nothing(self):
         self.baseline()

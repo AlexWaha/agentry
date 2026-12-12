@@ -1,4 +1,4 @@
-"""task-0134 part A: the commit approval is bound to the change set the User read.
+"""The commit approval is bound to the change set the User read.
 
 Real git, real worktrees under the project's tmp/, the real advance.py, approve.py and the
 real pretool_gate hook entry point; only the stage gate command and the approvals level are

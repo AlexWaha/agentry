@@ -1,14 +1,14 @@
-"""Spelling evasions of the three pipeline-script gates (task-0100).
+"""Spelling evasions of the three pipeline-script gates.
 
-`approve.py` (pretool_gate) and `approvals.py` / `mode.py` (agent_gate, task-0097)
+`approve.py` (pretool_gate) and `approvals.py` / `mode.py` (agent_gate)
 are found by the same helpers - exec_names_of, argv0_index, executed_names,
-segments_with_separators, pad_separators - and the same script regexes. The
-task-0097 reviewer found spellings of the plain command that none of them saw:
+segments_with_separators, pad_separators - and the same script regexes. These
+spellings of the plain command must all be seen:
 an interpreter flag with a value, a glued `-m`, a wrapper's own arguments, a
 trailing dot, a redirect before the script, shell grouping, a multi-hop pipe and
-`|&`. Each was ALLOWED for a readonly agent on the unchanged code.
+`|&`. Each must be refused for a readonly agent.
 
-These tests pin the repair once per spelling for all three scripts, in every
+These tests pin it once per spelling for all three scripts, in every
 profile, and pin that reading (`--show`, no argument) and merely naming a script
 stay allowed.
 """
@@ -305,7 +305,7 @@ class ReadsAndNamesStayAllowedTest(unittest.TestCase):
 
 class SharedHelpersTest(unittest.TestCase):
     """The helpers the three gates share, asserted on their own output so a
-    regression names the helper rather than a profile."""
+    failure names the helper rather than a profile."""
 
     def test_a_stderr_pipe_is_a_pipe_not_a_pipe_followed_by_a_background_marker(self):
         self.assertEqual(
@@ -405,7 +405,7 @@ class SharedHelpersTest(unittest.TestCase):
         self.assertEqual(["}", "x"], pretool_gate.ungroup(["}", "x"]))
 
     def test_only_the_group_closer_marker_is_dropped_and_a_quoted_paren_stays(self):
-        # A group's own `)` ends the group; it is no argument (task-0109). A quoted
+        # A group's own `)` ends the group; it is no argument. A quoted
         # `")"` is a plain `)` token and must survive as an operand.
         close = pretool_gate.GROUP_CLOSE
         self.assertEqual(["cat", "x"], pretool_gate.ungroup(["(", "cat", "x", close]))
@@ -443,9 +443,9 @@ class SharedHelpersTest(unittest.TestCase):
 
 
 class DevBashCannotWriteStateTest(unittest.TestCase):
-    """task-0097 closed Write and Edit on .agentry/state/ for the dev profile;
-    the same files were still writable through a Bash redirect or a mutating
-    command. Reading the state stays open."""
+    """Write and Edit are closed on .agentry/state/ for the dev profile, and so is
+    a Bash redirect or a mutating command on the same files. Reading the state
+    stays open."""
 
     WRITES = (
         "echo auto > .agentry/state/approvals",
@@ -518,7 +518,7 @@ class DevBashCannotWriteStateTest(unittest.TestCase):
 
 class PipedSuiteStaysDeniedTest(unittest.TestCase):
     """quality-standard.md forbids piping the suite into a filter. Redirects and
-    `|&` used to hide the pipe from that rule; these pin that they no longer do."""
+    `|&` must not hide the pipe from that rule; these pin that they do not."""
 
     SUITES = (
         "python -m unittest discover 2>&1 | tail",

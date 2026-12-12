@@ -1,4 +1,4 @@
-"""task-0124 (M2): the task-file decisions that gate closure and approval borrowing
+"""The task-file decisions that gate closure and approval borrowing
 are recorded in the run row at registration and read from there afterwards.
 
 `active/` is gitignored, so the User's diff never shows the file an agent can rewrite
@@ -224,7 +224,7 @@ class CommitTagBranchReadsTheRunRowTest(FrozenFrontmatterTest):
 
 
 class RowsThatPredateTheColumnsTest(FrozenFrontmatterTest):
-    """A run store written before task-0124 has no frozen columns. They are added on
+    """A run store written before the frozen columns existed has none. They are added on
     the next connect and the existing rows are frozen once, from the files as they
     read at that moment (the fallback chosen: empty would strip the debt cover from
     the subtasks of every umbrella that is already done)."""

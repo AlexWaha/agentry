@@ -1,4 +1,4 @@
-"""task-0004, FR-5 check_glob(): the artifact gate against any path pattern.
+"""check_glob(): the artifact gate against any path pattern.
 """
 
 # ruff: noqa: E402  (sys.path is extended before the sibling imports resolve)
@@ -21,7 +21,7 @@ import tmproot
 
 
 class ArtifactGlobTest(unittest.TestCase):
-    """FR-5 (artifact_gate row): the same two checks - names the task, carries
+    """The same two checks - names the task, carries
     real content - against any path pattern, for a project whose planning
     artifact is neither a plan nor a spec."""
 

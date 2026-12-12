@@ -1,4 +1,4 @@
-"""task-0004, FR-5 ui_evidence.safe(): a non-ASCII UI label in the evidence must
+"""ui_evidence.safe(): a non-ASCII UI label in the evidence must
 not fail the stage on a cp1252 console.
 """
 
@@ -21,10 +21,9 @@ import ui_evidence
 
 
 class UiEvidenceEncodingTest(unittest.TestCase):
-    """FR-5 (ui_evidence row): the gate message quotes the evidence file, so it
-    carries whatever labels the UI uses. A non-ASCII label used to raise
-    UnicodeEncodeError from print() on a cp1252 console and fail the stage for a
-    reason unrelated to the evidence."""
+    """The gate message quotes the evidence file, so it carries whatever labels the UI
+    uses. A non-ASCII label must not raise UnicodeEncodeError from print() on a
+    cp1252 console and fail the stage for a reason unrelated to the evidence."""
 
     def test_a_non_ascii_label_is_replaced_not_carried(self):
         # chr() escapes rather than literals, so this file stays plain ASCII.
@@ -36,7 +35,7 @@ class UiEvidenceEncodingTest(unittest.TestCase):
         self.assertIn("screen", out)
         # The point of the function: what cp1252 cannot carry is GONE, and a
         # replacement marker is there instead. Asserting a length here is what
-        # made the previous version of this test pass with safe() replaced by
+        # lets this test pass with safe() replaced by
         # the identity function - '????' is as long as the label it replaced.
         self.assertNotIn(label, out)
         for ch in label:
@@ -44,7 +43,7 @@ class UiEvidenceEncodingTest(unittest.TestCase):
         self.assertIn("?", out)
 
     def test_a_real_cp1252_stream_takes_the_message_print_cannot(self):
-        # The defect this function exists for, against a live stream rather than
+        # What this function exists for, against a real stream rather than
         # a mock: the raw message raises, the sanitised one writes.
         label = chr(0x041a) + chr(0x043d)
         message = f"UI verified on the {label} screen"

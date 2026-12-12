@@ -1,8 +1,8 @@
-"""task-0045: the build flow asks the User to approve a plan before any code is written.
+"""The build flow asks the User to approve a plan before any code is written.
 
 `pipelines.build` gains two stages in front of `implement`: `plan` (the owning
 agent writes what it intends to change and why, gated on its artifact) and
-`plan-approval` (the `plan` checkpoint, already a run.db column since task-0089).
+`plan-approval` (the `plan` checkpoint, a run.db column).
 Until that approval is recorded `pretool_gate.py` denies Edit, Write and the
 file-writing shell commands it can read for the task's branch, and small work
 skips the step by task type, from configuration.
@@ -67,7 +67,7 @@ BUILD_PIPELINE = {
     }},
 }
 
-# The same flow as it was before the step existed: no stage declares `plan`.
+# A flow without the plan step: no stage declares `plan`.
 OLD_BUILD_PIPELINE = {
     "retry_budget": 3,
     "pipelines": {"build": {
@@ -276,7 +276,7 @@ class PlanStepFlowTest(Harness):
         self.approve("--reject", "--reason", "needs rework")
         self.assertEqual("implement", self.row()["stage"])
 
-    def test_a_flow_without_the_step_rejects_to_its_first_stage_as_before(self):
+    def test_a_flow_without_the_step_rejects_to_its_first_stage(self):
         self.pipeline = OLD_BUILD_PIPELINE
         self.seed(stage="ready")
         self.approve("--reject", "--reason", "needs rework")
@@ -634,7 +634,7 @@ class RestartTest(Harness):
 
 
 class MergeWaitWordingTest(Harness):
-    """Relayed from task-0031: an empty merge report names the repo: value."""
+    """An empty merge report names the repo: value."""
 
     def park_message(self, repo, resolved) -> str:
         self.seed(stage="done")
