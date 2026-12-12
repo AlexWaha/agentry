@@ -61,8 +61,6 @@ ROUTE_TABLE = (
     ("/api/v1/codegraph", "views_memory", "codegraph"),
     ("/api/v1/codegraph/{key}/graph", "views_memory", "codegraph_graph"),
     ("/api/v1/harness", "views_harness", "harness"),
-    ("/api/v1/handoffs", "views_harness", "handoffs"),
-    ("/api/v1/handoffs/{id}", "views_harness", "handoff_doc"),
 )
 ROUTE_TEMPLATES = tuple(template for template, _, _ in ROUTE_TABLE)
 

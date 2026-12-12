@@ -349,7 +349,7 @@ class Params:
 
 
 def path_id(value: str, field: str = "id") -> str:
-    """A task / handoff id from a URL path segment, 422 when malformed."""
+    """A task id from a URL path segment, 422 when malformed."""
     if not TASK_ID_RE.fullmatch(value):
         raise invalid(field, "must look like task-0001")
     return value
@@ -462,7 +462,6 @@ def cap_text(text: str, cap: int = BODY_CAP_BYTES) -> tuple[str, bool]:
 # --------------------------------------------------------------------------- tasks
 
 _task_cache: dict[str, tuple[int, int, dict]] = {}
-_head_cache: dict[str, tuple[int, int, dict]] = {}
 
 
 def cached_parse(entries: list, parse, cache: dict, cap: int = HEAD_CAP_BYTES) -> list:
@@ -508,11 +507,6 @@ def cached_parse(entries: list, parse, cache: dict, cap: int = HEAD_CAP_BYTES) -
     for i, value in loaded:
         values[i] = value
     return values
-
-
-def read_heads(entries: list) -> list[dict]:
-    """The parsed frontmatter of each DirEntry (see cached_parse)."""
-    return cached_parse(entries, lambda _entry, text: parse_head(split_frontmatter(text)[0]), _head_cache)
 
 
 def _task_fields(task_id: str, text: str) -> dict:

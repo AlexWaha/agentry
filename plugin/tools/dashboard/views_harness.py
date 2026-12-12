@@ -1,14 +1,12 @@
-"""Harness inventory and handoff read model.
+"""Harness inventory read model.
 
 Agents, rules, skills and hooks are read from the project's `.claude/`, the plugin's own
-skills and hooks.json, and the roster tables of `.claude/CLAUDE.md`; handoff documents come
-from the harness's own chain_docs / validate_handoff, so `valid` is exactly what the
-Stop hook enforces. Document text is returned as data and never interpreted.
+skills and hooks.json, and the roster tables of `.claude/CLAUDE.md`. Document text is
+returned as data and never interpreted.
 """
 
 from __future__ import annotations
 
-import os
 import re
 from itertools import pairwise
 from pathlib import Path
@@ -17,10 +15,8 @@ import stores
 
 stores.ensure_tool_paths()
 
-import handoff  # noqa: E402  (harness modules: the tool folders were put on sys.path above)
-import main_thread_rules  # noqa: E402
+import main_thread_rules  # noqa: E402  (harness module: the tool folders were put on sys.path above)
 
-HANDOFF_FILE = re.compile(r"^task-.*\.md$")
 ROSTER_ROW = re.compile(r"^\|\s*([\w-]+)\s*\|\s*(dev|docs|readonly)\s*\|")
 CORE_RULE = re.compile(r"^@rules/([\w.-]+\.md)\s*$", re.MULTILINE)
 SCRIPT_TOKEN = re.compile(r"""([^\s"']{1,300}\.(?:py|sh|js|mjs|cjs))""")
@@ -199,67 +195,3 @@ def harness(ctx: stores.Ctx, params: stores.Params):
                          plugin_root, root)
                   + _hooks("settings", stores.read_json(claude / "settings.json"), plugin_root, root)),
     }, None
-
-
-# --------------------------------------------------------------------------- handoffs
-
-def _problems(path: Path, task: str) -> list[str]:
-    try:
-        return handoff.validate_handoff(path, task)
-    except Exception:
-        return ["the handoff document could not be validated"]
-
-
-def _entry(path: Path, front: dict, problems: list[str]) -> dict:
-    return {"task": path.stem, "title": _text(front, "title"), "author": _text(front, "author"),
-            "date": _text(front, "date"), "bytes": _size(path), "valid": not problems}
-
-
-def _mtime(entry) -> float:
-    try:
-        return entry.stat().st_mtime
-    except OSError:
-        return 0.0
-
-
-def _size(path: Path) -> int:
-    try:
-        return path.stat().st_size
-    except OSError:
-        return 0
-
-
-def chain(directory: Path) -> list[tuple[Path, dict]]:
-    """Every handoff document with its frontmatter, newest first, in the order of
-    handoff.chain_docs (date, then modification time, then name, all descending). The order
-    is recomputed here because chain_docs re-reads every file on every call; this goes
-    through the stat-keyed cache of stores, which is what keeps a 500-document list fast."""
-    try:
-        entries = [e for e in os.scandir(directory) if HANDOFF_FILE.match(e.name) and e.is_file()]
-    except OSError:
-        return []
-    pairs = [(e, h) for e, h in zip(entries, stores.read_heads(entries)) if h is not None]
-    ranked = sorted(pairs, key=lambda pair: (_text(pair[1], "date"), _mtime(pair[0]), pair[0].name),
-                    reverse=True)
-    return [(Path(entry.path), head) for entry, head in ranked]
-
-
-def handoffs(ctx: stores.Ctx, params: stores.Params):
-    limit, offset = params.page(25, 200)
-    params.check()
-    docs = chain(handoff.handoff_path("task-0000").parent)
-    return ([_entry(path, head, _problems(path, path.stem)) for path, head in docs[offset:offset + limit]],
-            {"total": len(docs), "limit": limit, "offset": offset})
-
-
-def handoff_doc(ctx: stores.Ctx, params: stores.Params, task_id: str):
-    stores.path_id(task_id)
-    params.check()
-    path = handoff.handoff_path(task_id)
-    if not path.is_file():
-        raise stores.not_found("No such handoff document")
-    text = stores.read_capped(path)
-    head, body = stores.split_frontmatter(text)
-    problems = _problems(path, task_id)
-    return {**_entry(path, stores.parse_head(head), problems),
-            "body": stores.cap_text(body)[0], "problems": problems}, None

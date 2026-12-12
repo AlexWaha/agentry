@@ -7,7 +7,6 @@ import {
   ListChecks,
   Network,
   Puzzle,
-  ScrollText,
   User,
   type LucideIcon,
 } from "lucide-react";
@@ -23,7 +22,7 @@ export interface NavEntry {
   icon: LucideIcon;
 }
 
-/** The ten sidebar entries, in display order. */
+/** The nine sidebar entries, in display order. */
 export const NAV_ENTRIES: readonly NavEntry[] = [
   { id: "overview", to: ROUTES.overview, labelKey: "shell.nav.overview", icon: LayoutGrid },
   { id: "needs", to: ROUTES.needs, labelKey: "shell.nav.needs", icon: User },
@@ -34,5 +33,4 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
   { id: "memory", to: ROUTES.memory, labelKey: "shell.nav.memory", icon: Brain },
   { id: "graphs", to: ROUTES.graphs, labelKey: "shell.nav.graphs", icon: Network },
   { id: "harness", to: ROUTES.harness, labelKey: "shell.nav.harness", icon: Puzzle },
-  { id: "handoffs", to: ROUTES.handoffs, labelKey: "shell.nav.handoffs", icon: ScrollText },
 ];

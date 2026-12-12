@@ -77,15 +77,14 @@ def _json(path: Path, data) -> None:
 
 def make_project(root: Path, lanes: dict | None = None) -> Path:
     """The folders of an Agentry project and a pipeline.json derived from the repository's
-    own, with the handoff and memory gates on and every done task covered."""
+    own, with the memory gate on and every done task covered."""
     root = Path(root)
     for sub in (".agentry/state", ".agentry/memory", ".agentry/tasks/backlog",
                 ".agentry/tasks/active", ".agentry/tasks/done", ".agentry/tasks/epics",
-                ".agentry/tasks/handoffs", ".agentry/plans"):
+                ".agentry/plans"):
         (root / sub).mkdir(parents=True, exist_ok=True)
     config = json.loads((REPO_ROOT / ".agentry" / "pipeline.json").read_text(encoding="utf-8"))
     config["lanes"] = lanes if lanes is not None else {"default": {"repo": "agentry"}}
-    config["handoff"]["baseline"] = ""
     config["memory"]["baseline"] = ""
     _json(root / ".agentry" / "pipeline.json", config)
     return root
@@ -119,31 +118,6 @@ def write_epic(root: Path, name: str, title: str = "An epic", status: str = "pla
     path = root / ".agentry" / "tasks" / "epics" / f"{name}.md"
     path.write_bytes((f"---\nid: {name[5:9]}\ntitle: {title}\nstatus: {status}\n"
                       f"tasks: [{', '.join(tasks)}]\n---\n\n# {title}\n").encode())
-    return path
-
-
-_SECTION = ("This section holds enough real words to pass the minimum length check that "
-            "the handoff validator applies to every required heading of the document.")
-
-
-def write_handoff(root: Path, task: str, *, valid: bool = True, date: str = "2026-10-14",
-                  title: str = "A handoff", author: str = "senior-backend-dev",
-                  body_extra: str = "") -> Path:
-    """A handoff doc that passes handoff.validate_handoff (valid) or fails it by lacking
-    one required section."""
-    sections = ["What was done", "Key decisions", "Files touched", "Gotchas and lessons",
-                "Impact on next tasks"]
-    if not valid:
-        sections.remove("Gotchas and lessons")
-    head = f"---\ntask: {task}\ntitle: {title}\nauthor: {author}\ndate: {date}\nmerge_commit: abc1234\n---\n"
-    parts = [f"{head}\n# Handoff: {task}\n"]
-    parts += [f"## {name}\n{_SECTION} {name}.\n" for name in sections]
-    parts.append("## Context loaded\n- .agentry/project/project-context.md - the product context.\n"
-                 "- spec for my upcoming task (none) - there is no spec for it.\n")
-    if body_extra:
-        parts.append(body_extra)
-    path = root / ".agentry" / "tasks" / "handoffs" / f"{task}.md"
-    path.write_bytes("\n".join(parts).encode("utf-8"))
     return path
 
 
@@ -295,7 +269,7 @@ def _small_events() -> list[dict]:
 def build_project(root: Path, size: str = "small") -> Path:
     """Populate `root` as an Agentry project. size "small" is the hand-countable dataset
     above; "synthetic" is the large-project volume: 10000 events, 5000 memory rows, 1000 task
-    files and 500 handoff files."""
+    files."""
     if size not in ("small", "synthetic"):
         raise ValueError(f"unknown size {size!r}")
     root = make_project(root, {"default": {"repo": "agentry"}, "ghost": {"repo": "agentry"}})
@@ -308,8 +282,6 @@ def build_project(root: Path, size: str = "small") -> Path:
     write_epic(root, "epic-0001-thread", "Thread, not an epic")
     write_epic(root, "epic-0002-second", "Second epic", status="active",
                tasks=["task-0102", "task-0107", "task-0109"])
-    write_handoff(root, "task-0106", valid=True)
-    write_handoff(root, "task-0107", valid=False, date="2026-10-15")
     write_stamp(root, "task-0106")
     (root / ".agentry" / "state" / "run.db.bak-1").write_bytes(b"not a database")
 
@@ -360,9 +332,6 @@ def _grow_synthetic(root: Path) -> None:
         write_task(root, folder, f"task-{i:04d}", title=f"Synthetic task {i} word{i % 11}",
                    type=("feature", "bugfix", "techdebt")[i % 3], epic=f"epic-00{i % 4:02d}",
                    body="## Description\n\nSynthetic.\n")
-    for i in range(500):
-        write_handoff(root, f"task-{i + 1:04d}", valid=i % 5 != 0,
-                      date=f"2026-{i % 9 + 1:02d}-{i % 27 + 1:02d}")
     seed(root, {"bulk_events": 10000})
     seed(root, {"bulk_lessons": 4996})  # with 3 small lessons, 2 patterns and 2 modules: 5000 rows
 

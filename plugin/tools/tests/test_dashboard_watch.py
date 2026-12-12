@@ -259,15 +259,10 @@ class InvalidateTest(TickCase):
                 change()
                 self.assertEqual([m["payload"]["topics"] for m in self.tick()], [["tasks"]])
 
-    def test_handoff_listing_sends_handoffs_and_status(self):
-        handoffs = self.project / ".agentry" / "tasks" / "handoffs"
-        self.assertEqual(
-            self.topics_after(lambda: write(handoffs / "task-0001.md")), [["handoffs", "status"]])
-
-    def test_memory_stamp_sends_handoffs_and_status(self):
+    def test_memory_stamp_sends_status(self):
         self.assertEqual(
             self.topics_after(lambda: write(self.state / "memory" / "task-0001.json", "{}")),
-            [["handoffs", "status"]])
+            [["status"]])
 
     def test_dial_files_and_the_supervisor_record_send_status_and_runs(self):
         for name in ("mode", "approvals", "swarm", "mode.talk", "supervisor.json", "supervisor.talk.json"):

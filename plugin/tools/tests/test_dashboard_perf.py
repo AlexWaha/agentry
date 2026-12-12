@@ -1,6 +1,6 @@
 """The paged routes stay fast on a large project.
 
-A synthetic sandbox of 10000 events, 5000 memory rows, 1000 task files and 500 handoff documents; the
+A synthetic sandbox of 10000 events, 5000 memory rows, 1000 task files; the
 first request to each paged route, with a mid-list offset and a filter, answers in under a second -
 including the first request after the server starts, when nothing is cached yet.
 """
@@ -72,15 +72,10 @@ class SyntheticSandboxTest(unittest.TestCase):
         body = self.assertFast("/api/v1/memory?q=needleword&offset=300&limit=20", 500)
         self.assertEqual(20, len(body["data"]))
 
-    def test_a_05_handoffs_with_a_mid_list_offset(self):
-        body = self.assertFast("/api/v1/handoffs?offset=250&limit=25", 500)
-        self.assertEqual(25, len(body["data"]))
-
     def test_the_dataset_has_the_documented_size(self):
         tasks = self.timed("/api/v1/tasks?include_superseded=true&limit=1")[0]
         self.assertEqual(1000, tasks["meta"]["total"])
         self.assertGreaterEqual(self.timed("/api/v1/events?limit=1")[0]["meta"]["total"], 10000)
-        self.assertEqual(500, self.timed("/api/v1/handoffs?limit=1")[0]["meta"]["total"])
         stats = self.timed("/api/v1/memory/stats")[0]["data"]["counts"]
         self.assertEqual(5000, sum(stats.values()))
 

@@ -1,5 +1,5 @@
 /*
- * Strings of the Harness and Handoffs pages. This file owns the key prefixes harness. and handoffs.
+ * Strings of the Harness page. This file owns the key prefix harness.
  */
 const harness: Record<string, string> = {
   "harness.title": "Harness",
@@ -81,29 +81,8 @@ const harness: Record<string, string> = {
   "harness.runtime.worktreesValue": "{enabled}, max parallel {max}",
   "harness.runtime.supervisor": "Supervisor",
   "harness.runtime.supervisorValue": "{state}, {runs} runs",
-  "harness.runtime.debt.handoffs": "Handoff documents owed ({count})",
   "harness.runtime.debt.memory": "Memory reviews owed ({count})",
   "harness.runtime.debt.none": "Nothing owed.",
-
-  "handoffs.title": "Handoffs",
-  "handoffs.subtitle": "The handoff documents that carry context from one task to the next, newest first.",
-  "handoffs.loading": "Loading the handoffs",
-  "handoffs.list.label": "Handoff documents",
-  "handoffs.noun": "handoffs",
-  "handoffs.empty": "No handoff documents yet.",
-  "handoffs.emptyHint": "A document appears here once a finished task has one in .agentry/tasks/handoffs.",
-  "handoffs.valid": "Valid",
-  "handoffs.invalid": "Invalid",
-  "handoffs.by": "by {author}",
-  "handoffs.untitled": "Untitled",
-
-  "handoffs.reader.title": "Handoff {task}",
-  "handoffs.reader.loading": "Loading the handoff",
-  "handoffs.reader.back": "All handoffs",
-  "handoffs.reader.problems": "Problems found by the validator",
-  "handoffs.reader.empty": "This document has no text.",
-  "handoffs.reader.notFound.title": "Handoff not found",
-  "handoffs.reader.notFound.message": "There is no handoff document for {task}.",
 };
 
 export default harness;

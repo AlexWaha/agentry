@@ -4,12 +4,11 @@ import { describe, expect, it } from "vitest";
 import { Markdown, safeLink } from "@/lib/markdown";
 import { renderWithApp } from "@/test/utils/render";
 import detailFixture from "@/test/fixtures/pipeline/task-detail.json";
-import handoffFixture from "@/test/fixtures/harness/handoff.json";
 
 import { renderApp, settle } from "./app";
 
 /*
- * QA: hostile markdown in task bodies and handoff documents. The rule: nothing from the source may become
+ * QA: hostile markdown in task bodies. The rule: nothing from the source may become
  * an executable element, an event handler attribute or a navigable dangerous URL; HTML stays visible as text.
  */
 
@@ -150,23 +149,6 @@ describe("hostile text in the pages that render markdown", () => {
         "/api/v1/tasks/task-0104": {
           status: 200,
           body: { data: { ...detail, title: PAYLOAD, body: `## Description\n\n${PAYLOAD}\n\n## Acceptance Criteria\n\n- [ ] ${PAYLOAD}\n\n## Notes\n\n${PAYLOAD}` } },
-        },
-      },
-    });
-    await settle(200);
-
-    expect(screen.getByRole("main")).toHaveTextContent("<script>alert(2)</script>");
-    expectInert(screen.getByRole("main"), FORBIDDEN);
-    expectInert(document.body, "script, img, iframe, object, embed, style, meta, base, form");
-  });
-
-  it("a handoff document and its problems", async () => {
-    const doc = handoffFixture.body.data;
-    await renderApp("/handoffs/task-0107", {
-      routes: {
-        "/api/v1/handoffs/task-0107": {
-          status: 200,
-          body: { data: { ...doc, valid: false, title: PAYLOAD, author: PAYLOAD, body: `# ${PAYLOAD}\n\n${PAYLOAD}`, problems: [PAYLOAD] } },
         },
       },
     });

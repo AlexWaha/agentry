@@ -51,8 +51,6 @@ const TOPIC_CASES: TopicCase[] = [
   { page: "/graphs?view=code", topic: "codegraph", refetches: ["/api/v1/codegraph"] },
   { page: "/harness", topic: "harness", refetches: ["/api/v1/harness"] },
   { page: "/harness?tab=plugin", topic: "status", refetches: ["/api/v1/status"] },
-  { page: "/handoffs", topic: "handoffs", refetches: ["/api/v1/handoffs"] },
-  { page: "/handoffs/task-0107", topic: "handoffs", refetches: ["/api/v1/handoffs/task-0107"] },
 ];
 
 describe("an invalidate message refreshes the page that shows the topic", () => {
@@ -72,7 +70,7 @@ describe("an invalidate message refreshes the page that shows the topic", () => 
     ["/tasks", "memory", "/api/v1/tasks"],
     ["/tasks", "harness", "/api/v1/tasks"],
     ["/memory", "tasks", "/api/v1/memory"],
-    ["/handoffs", "runs", "/api/v1/handoffs"],
+    ["/memory", "runs", "/api/v1/memory"],
     ["/harness", "tasks", "/api/v1/harness"],
   ] as const)("%s ignores %s", async (page, topic, path) => {
     const app = await connect(page);

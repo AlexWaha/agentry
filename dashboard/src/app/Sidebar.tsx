@@ -72,7 +72,7 @@ function Dials({ status }: { status: Status | undefined }) {
 }
 
 /**
- * The left sidebar: logo and name, the ten nav entries with the "Needs you" count, the Docs
+ * The left sidebar: logo and name, the nine nav entries with the "Needs you" count, the Docs
  * link, the theme switch, the dials, the Read-only tag and the plugin version. Below the `shell` breakpoint
  * it becomes a top block whose nav row scrolls sideways; the Docs link and theme switch stay in the first row,
  * so nothing needs a menu at 768px.

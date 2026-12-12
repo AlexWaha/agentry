@@ -40,14 +40,12 @@ const CASES: [PageId, string][] = [
   ["memory", "/memory"],
   ["graphs", "/graphs"],
   ["harness", "/harness"],
-  ["handoffs", "/handoffs"],
-  ["handoff", "/handoffs/task-0001"],
 ];
 
 describe("router", () => {
-  it("covers all twelve page ids", () => {
+  it("covers all ten page ids", () => {
     expect(CASES.map(([id]) => id).sort()).toEqual([...PAGE_IDS].sort());
-    expect(PAGE_IDS).toHaveLength(12);
+    expect(PAGE_IDS).toHaveLength(10);
   });
 
   it.each(CASES)("renders the %s page at %s inside the shell", async (id, path) => {
@@ -57,7 +55,7 @@ describe("router", () => {
     expect(screen.getByRole("navigation", { name: "Views" })).toBeInTheDocument();
   });
 
-  it.each(["/nope", "/tasks/task-0001/extra", "/handoffs/a/b"])("renders the 404 page for %s", async (path) => {
+  it.each(["/nope", "/tasks/task-0001/extra", "/memory/a/b"])("renders the 404 page for %s", async (path) => {
     await renderAt(path);
 
     expect(await screen.findByRole("heading", { name: "Page not found" })).toBeInTheDocument();

@@ -182,10 +182,8 @@ describe("Plugin tab and Runtime block", () => {
     expect(within(runtime).getByText("On, max parallel 3")).toBeInTheDocument();
     expect(within(runtime).getByText("running, 2 runs")).toBeInTheDocument();
     expect(within(runtime).getByText("solo, push needs approval: On")).toBeInTheDocument();
-    expect(within(runtime).getByRole("heading", { name: "Handoff documents owed (2)" })).toBeInTheDocument();
     expect(within(runtime).getByRole("heading", { name: "Memory reviews owed (1)" })).toBeInTheDocument();
-    expect(within(runtime).getAllByRole("link", { name: "task-0108" })).toHaveLength(2);
-    expect(within(runtime).getByRole("link", { name: "task-0109" })).toBeInTheDocument();
+    expect(within(runtime).getByRole("link", { name: "task-0108" })).toBeInTheDocument();
     expect(within(runtime).getByText("memory layers not reviewed after completion")).toBeInTheDocument();
     expect(runtime.compareDocumentPosition(screen.getByText("Root path")) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
   });
@@ -193,11 +191,11 @@ describe("Plugin tab and Runtime block", () => {
   it("says nothing is owed when there is no debt", async () => {
     const api = mockApi({
       "/api/v1/harness": ok(harness),
-      "/api/v1/status": ok({ ...status, debt: { handoffs: [], memory: [] } }),
+      "/api/v1/status": ok({ ...status, debt: { memory: [] } }),
     });
     await renderWithApp(<HarnessPage />, { url: "/harness?tab=plugin", path: ROUTES.harness, validateSearch: validateHarnessSearch });
 
-    expect(await screen.findAllByText("Nothing owed.")).toHaveLength(2);
+    expect(await screen.findByText("Nothing owed.")).toBeInTheDocument();
     expect(api.callsTo("/api/v1/status")).toHaveLength(1);
   });
 

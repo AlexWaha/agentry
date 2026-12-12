@@ -109,9 +109,8 @@ def _tasks(ctx: Any) -> tuple:
     return tuple(_listing(root / name) for name in ("backlog", "active", "done", "epics"))
 
 
-def _handoffs(ctx: Any) -> tuple:
-    root = ctx.project_root / ".agentry"
-    return _listing(root / "tasks" / "handoffs"), _listing(root / "state" / "memory")
+def _stamps(ctx: Any) -> tuple:
+    return (_listing(ctx.project_root / ".agentry" / "state" / "memory"),)
 
 
 def _status(ctx: Any) -> tuple:
@@ -152,7 +151,7 @@ SOURCES: tuple[tuple[str, tuple[str, ...], Callable[[Any], Any]], ...] = (
     ("runs", ("runs", "status"), _runs),
     ("memory", ("memory",), _memory),
     ("tasks", ("tasks",), _tasks),
-    ("handoffs", ("handoffs", "status"), _handoffs),
+    ("stamps", ("status",), _stamps),
     ("status", ("status", "runs"), _status),
     ("harness", ("harness",), _harness),
     ("codegraph", ("codegraph",), _codegraph),

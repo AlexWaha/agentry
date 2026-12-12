@@ -31,7 +31,6 @@ ALLOWED_CALLS = {
     "events": {"task_report", "summary"},
     "memory": {"fts_query", "fts_terms", "query"},
     "inject": {"active_task_text", "render"},
-    "handoff": {"owed", "validate_handoff", "chain_docs", "covered_required", "handoff_path"},
     "update": {"unstamped_done_tasks", "stamp_path"},
     "mode": {"modes", "default"},
     "approvals": {"never_granted"},
@@ -206,7 +205,6 @@ class InjectedFixturesTest(unittest.TestCase):
 
     def test_a_call_to_a_harness_function_off_the_allowlist(self):
         self.assertFlagged("import state\nstate.connect()\n", "state.connect")
-        self.assertFlagged("import handoff\nhandoff.uncovered_done_tasks()\n", "handoff.uncovered_done_tasks")
         self.assertFlagged("import events\nevents.append('gate', 'task-1')\n", "events.append")
         self.assertFlagged("import update\nupdate.stamp('task-1', False)\n", "update.stamp")
 

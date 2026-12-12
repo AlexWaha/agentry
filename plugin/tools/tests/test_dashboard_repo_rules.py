@@ -166,7 +166,7 @@ class LayoutTest(unittest.TestCase):
 
     def test_types_file_holds_the_ws_and_topic_unions(self):
         text = (SRC / "types" / "api.ts").read_text(encoding="utf-8")
-        for name in ("Topic", "WsMessage", "Status", "Run", "TaskDetail", "Metrics", "Harness", "HandoffDoc"):
+        for name in ("Topic", "WsMessage", "Status", "Run", "TaskDetail", "Metrics", "Harness"):
             with self.subTest(type=name):
                 self.assertRegex(text, rf"export (?:interface|type) {name}\b")
 

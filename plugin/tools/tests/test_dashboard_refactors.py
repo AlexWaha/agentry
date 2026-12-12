@@ -1,9 +1,9 @@
-"""The four write-free harness readers the dashboard relies on.
+"""The write-free harness readers the dashboard relies on.
 
 events._open_existing() opens the journal read-only, state.is_abandoned / covering_umbrella take an
-optional connection, handoff.owed() is the pure half of uncovered_done_tasks(), and
-update.unstamped_done_tasks() passes a connection through. With conn=None every one of them must
-behave as the plain call does; the full existing suite is the other half of that proof.
+optional connection, and update.unstamped_done_tasks() passes a connection through. With conn=None
+every one of them must behave as the plain call does; the full existing suite is the other half of
+that proof.
 """
 
 # ruff: noqa: E402  (sys.path is extended before the sibling imports resolve)
@@ -24,9 +24,7 @@ TOOLS_DIR = TESTS_DIR.parent
 for _dir in (TOOLS_DIR / "memory", TOOLS_DIR / "pipeline", TOOLS_DIR / "dashboard", TESTS_DIR):
     sys.path.insert(0, str(_dir))
 
-import busy
 import events
-import handoff
 import state
 import stores
 import tmproot
@@ -35,7 +33,6 @@ import update
 EPIC = "epic-0042"
 UMBRELLA = "task-9300"
 SUBTASK = "task-9301"
-WAIVER = "---\ntask: {task}\nwaived: true\nreason: swept with its umbrella\n---\n"
 
 
 def sha256(path: Path) -> str:
@@ -139,9 +136,8 @@ class DebtCase(unittest.TestCase):
         self.root = tmproot.sandbox(self, "dash_refactor_").resolve()
         tasks = self.root / ".agentry" / "tasks"
         self.dirs = {name: tasks / name for name in ("backlog", "active", "done")}
-        self.handoffs = tasks / "handoffs"
         self.stamps = self.root / ".agentry" / "state" / "memory"
-        for folder in (*self.dirs.values(), self.handoffs, self.stamps):
+        for folder in (*self.dirs.values(), self.stamps):
             folder.mkdir(parents=True)
         for target, name, value in (
                 (state, "ROOT", self.root), (state, "TASK_DIRS", self.dirs),
@@ -152,19 +148,14 @@ class DebtCase(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
         config = lambda: {"enabled": True, "baseline": ""}  # noqa: E731
-        for module in (handoff, update):
-            patcher = unittest.mock.patch.object(module, "cfg", side_effect=config)
-            patcher.start()
-            self.addCleanup(patcher.stop)
+        patcher = unittest.mock.patch.object(update, "cfg", side_effect=config)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     # --- fixtures ----------------------------------------------------------------
 
     def put(self, task: str, head: str = "", folder: str = "done") -> None:
         (self.dirs[folder] / f"{task}.md").write_text(f"---\nid: 1\n{head}\n---\nbody\n", encoding="utf-8")
-
-    def document(self, task: str, valid: bool = True) -> None:
-        text = WAIVER.format(task=task) if valid else f"---\ntask: {task}\n---\nthin\n"
-        (self.handoffs / f"{task}.md").write_text(text, encoding="utf-8")
 
     def stamp(self, task: str) -> None:
         (self.stamps / f"{task}.json").write_text("{}", encoding="utf-8")
@@ -179,17 +170,15 @@ class DebtCase(unittest.TestCase):
             conn.close()
 
     def scenario(self) -> None:
-        """Covered, uncovered, umbrella-covered and abandoned done tasks."""
-        self.put("task-9001")                                  # documented and stamped
-        self.document("task-9001")
+        """Stamped, unstamped, umbrella-covered and abandoned done tasks."""
+        self.put("task-9001")                                  # stamped
         self.stamp("task-9001")
-        self.put("task-9002")                                  # owes both
-        self.put("task-9005")                                  # a doc that fails validation
-        self.document("task-9005", valid=False)
+        self.put("task-9002")                                  # unstamped
+        self.put("task-9005")                                  # unstamped
         self.put("task-9004")                                  # dropped by the User
         self.register("task-9004", stage_status=state.ST_ABANDONED)
         self.put(UMBRELLA, f"epic: {EPIC}\numbrella: true\nsubtasks: [{SUBTASK}]")
-        self.register(UMBRELLA, commit_approved=1)             # a merged umbrella owes its own doc
+        self.register(UMBRELLA, commit_approved=1)             # a merged umbrella owes its own stamp
         self.put(SUBTASK, f"epic: {EPIC}")                     # covered by that umbrella
 
     def readonly(self):
@@ -242,106 +231,6 @@ class StateReadersTest(DebtCase):
         self.put(SUBTASK, f"epic: {EPIC}")
         self.assertFalse(state.is_abandoned("task-9004", Broken()))
         self.assertIsNone(state.covering_umbrella(SUBTASK, Broken()))
-
-
-def legacy_uncovered_done_tasks() -> list:
-    """uncovered_done_tasks() exactly as it read before the refactor, as the reference."""
-    try:
-        if not handoff.enabled():
-            return []
-        done_dir = state.ROOT / ".agentry" / "tasks" / "done"
-        if not done_dir.is_dir():
-            return []
-        out = []
-        for f in sorted(done_dir.glob("task-*.md")):
-            task = f.stem
-            if not handoff.covered_required(task):
-                continue
-            path = handoff.handoff_path(task)
-            if not path.is_file():
-                reason = f"no handoff doc at {handoff.rel(path)}"
-            else:
-                problems = handoff.validate_handoff(path, task)
-                if not problems:
-                    continue
-                reason = "; ".join(problems)
-            umbrella = state.covering_umbrella(task)
-            if umbrella and handoff.covered_required(umbrella):
-                continue
-            if state.is_abandoned(task):
-                continue
-            out.append({"task": task, "reason": reason})
-        handoff.drop_scaffold_markers({d["task"] for d in out})
-        return out
-    except Exception:
-        return []
-
-
-class HandoffOwedTest(DebtCase):
-
-    def test_owed_equals_the_legacy_result_on_every_kind_of_done_task(self):
-        self.scenario()
-        expected = legacy_uncovered_done_tasks()
-        self.assertEqual(["task-9002", "task-9005", UMBRELLA], [d["task"] for d in expected])
-        self.assertEqual(expected, handoff.owed())
-        self.assertEqual(expected, handoff.uncovered_done_tasks())
-
-    def test_a_connection_gives_the_same_list_and_never_opens_the_store(self):
-        self.scenario()
-        conn = self.readonly()
-        expected = legacy_uncovered_done_tasks()
-        before = sha256(state.DB_PATH)
-        with unittest.mock.patch.object(state, "connect", side_effect=AssertionError("connect")):
-            self.assertEqual(expected, handoff.owed(conn))
-        self.assertEqual(before, sha256(state.DB_PATH))
-
-    def test_owed_keeps_the_busy_marker_and_uncovered_done_tasks_releases_it(self):
-        self.scenario()
-        busy.acquire("task-9001", "handoff")  # its doc validates, so the marker's reason is over
-        self.assertTrue(busy.path("task-9001").is_file())
-        handoff.owed()
-        self.assertTrue(busy.path("task-9001").is_file())
-        handoff.uncovered_done_tasks()
-        self.assertFalse(busy.path("task-9001").is_file())
-
-    def test_a_marker_of_a_task_still_owed_survives_both(self):
-        self.scenario()
-        busy.acquire("task-9002", "handoff")
-        handoff.owed()
-        handoff.uncovered_done_tasks()
-        self.assertTrue(busy.path("task-9002").is_file())
-
-    def test_an_internal_error_fails_open_to_an_empty_list(self):
-        self.scenario()
-        with unittest.mock.patch.object(handoff, "enabled", side_effect=RuntimeError("boom")):
-            self.assertEqual([], handoff.owed())
-            self.assertEqual([], handoff.uncovered_done_tasks())
-        with unittest.mock.patch.object(state, "covering_umbrella", side_effect=RuntimeError("boom")):
-            self.assertEqual([], handoff.owed())
-
-    def test_a_disabled_gate_owes_nothing(self):
-        self.scenario()
-        with unittest.mock.patch.object(handoff, "enabled", return_value=False):
-            self.assertEqual([], handoff.owed())
-            self.assertEqual([], handoff.uncovered_done_tasks())
-
-    def test_uncovered_done_tasks_is_the_scan_followed_by_the_marker_release(self):
-        self.scenario()
-        listed = [{"task": "task-9002", "reason": "x"}]
-        with unittest.mock.patch.object(handoff, "_scan", return_value=listed) as scan, \
-                unittest.mock.patch.object(handoff, "drop_scaffold_markers") as drop:
-            self.assertEqual(listed, handoff.uncovered_done_tasks())
-        scan.assert_called_once_with()
-        drop.assert_called_once_with({"task-9002"})
-
-    def test_nothing_to_scan_or_a_failed_scan_releases_no_marker(self):
-        self.scenario()
-        for effect in ({"return_value": None}, {"side_effect": RuntimeError("boom")}):
-            with self.subTest(effect=effect), \
-                    unittest.mock.patch.object(handoff, "_scan", **effect), \
-                    unittest.mock.patch.object(handoff, "drop_scaffold_markers") as drop:
-                self.assertEqual([], handoff.uncovered_done_tasks())
-            drop.assert_not_called()
 
 
 class UnstampedTest(DebtCase):

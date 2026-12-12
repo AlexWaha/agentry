@@ -261,7 +261,6 @@ describe("list pages", () => {
     "src/features/tasks/TasksPage.tsx",
     "src/features/activity/ActivityPage.tsx",
     "src/features/memory/MemoryPage.tsx",
-    "src/features/handoffs/HandoffsPage.tsx",
   ];
 
   it.each(LIST_PAGES)("%s, when present, uses the shared Pager", (page) => {

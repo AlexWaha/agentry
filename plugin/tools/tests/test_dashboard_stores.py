@@ -408,10 +408,7 @@ class ReadersStayLinearTest(unittest.TestCase):
         self.fast(lambda: self.harness._front(agent))
         self.fast(lambda: self.harness._skills(self.base / "claude" / "skills", "project", "", []))
 
-    def test_the_handoff_chain_and_a_huge_header_are_linear(self):
-        directory = self.base / "handoffs"
-        self.write("handoffs/task-0001.md", f"---\n{self.EVIL_VALUE}\n---\nbody\n")
-        self.fast(lambda: self.harness.chain(directory))
+    def test_a_huge_header_is_linear(self):
         huge = ("---\n" + (self.EVIL_VALUE + "\n") * 2000)[:stores.READ_CAP_BYTES] + "---\nbody\n"
         self.fast(lambda: stores.parse_head(stores.split_frontmatter(huge)[0]))
 

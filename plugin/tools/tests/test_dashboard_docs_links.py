@@ -89,7 +89,7 @@ def problems(links: dict, ids: list[str], root: Path) -> list[str]:
 class SlugTest(unittest.TestCase):
     def test_slug_follows_the_github_rules(self):
         self.assertEqual(slug("How a checkpoint works"), "how-a-checkpoint-works")
-        self.assertEqual(slug("Handoff and memory between tasks"), "handoff-and-memory-between-tasks")
+        self.assertEqual(slug("Memory and state between tasks"), "memory-and-state-between-tasks")
         self.assertEqual(slug("`advance.py` and the *gate*"), "advancepy-and-the-gate")
         self.assertEqual(slug("Plan -> approve (v2)"), "plan---approve-v2")
         self.assertEqual(slug("[Docs](https://example.com) page"), "docs-page")
@@ -110,7 +110,7 @@ class ShippedRepositoryTest(unittest.TestCase):
         links = json.loads(LINKS_FILE.read_text(encoding="utf-8"))
         ids = route_ids(ROUTES_FILE.read_text(encoding="utf-8"))
 
-        self.assertGreaterEqual(len(ids), 12)
+        self.assertGreaterEqual(len(ids), 10)
         self.assertEqual(problems(links, ids, REPO), [])
 
 

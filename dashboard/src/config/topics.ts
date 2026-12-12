@@ -10,7 +10,6 @@ export const TOPIC_RESOURCES: Record<Topic, readonly string[]> = {
   status: ["status"],
   tasks: ["tasks", "task", "epics"],
   memory: ["memory", "memoryStats", "memoryGraph"],
-  handoffs: ["handoffs", "handoff"],
   harness: ["harness"],
   codegraph: ["codegraph", "codegraphGraph"],
 };

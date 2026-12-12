@@ -2,7 +2,7 @@
 
 Every function is `view(ctx, params, *path_ids) -> (data, meta)` and only reads: stores are
 opened through stores.store (mode=ro, closed in finally), files are read, nothing is written.
-The harness readers it reuses (state.stages, handoff.owed, update.unstamped_done_tasks, ...)
+The harness readers it reuses (state.stages, update.unstamped_done_tasks, ...)
 are the allowlisted pure ones, so the debt shown is exactly what the Stop hook enforces.
 """
 
@@ -23,7 +23,6 @@ stores.ensure_tool_paths()
 
 import approvals  # noqa: E402  (harness modules: the tool folders were put on sys.path above)
 import events  # noqa: E402
-import handoff  # noqa: E402
 import mode  # noqa: E402
 import state  # noqa: E402
 import supervisor  # noqa: E402
@@ -253,7 +252,7 @@ def status(ctx: stores.Ctx, params: stores.Params):
         if conn is not None:
             stores.has_table(conn, "runs")  # a locked store raises here, once, and the route is a 503
         target = conn if conn is not None else _NoRuns()
-        debt = {"handoffs": handoff.owed(target), "memory": update.unstamped_done_tasks(target)}
+        debt = {"memory": update.unstamped_done_tasks(target)}
     workflow = pipeline.get("workflow") if isinstance(pipeline.get("workflow"), dict) else {}
     trees = pipeline.get("worktrees") if isinstance(pipeline.get("worktrees"), dict) else {}
     max_parallel = trees.get("max_parallel")
@@ -342,17 +341,6 @@ def _stamp_time(root: Path, task: str) -> str | None:
     return stores.iso_z(data.get("stamped_at")) or None
 
 
-def _handoff_status(task: str) -> dict | None:
-    path = handoff.handoff_path(task)
-    if not path.is_file():
-        return None
-    try:
-        problems = handoff.validate_handoff(path, task)
-    except Exception:
-        problems = ["the handoff document could not be validated"]
-    return {"valid": not problems, "problems": problems}
-
-
 def task_detail(ctx: stores.Ctx, params: stores.Params, task_id: str):
     stores.path_id(task_id)
     params.check()
@@ -405,7 +393,6 @@ def task_detail(ctx: stores.Ctx, params: stores.Params, task_id: str):
         "gate_runs": gate_runs,
         "gate_failures": gate_failures,
         "rejections": rejections,
-        "handoff": _handoff_status(task_id),
         "memory_stamped_at": _stamp_time(root, task_id),
     }, None
 

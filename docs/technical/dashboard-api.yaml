@@ -97,7 +97,7 @@ paths:
   /api/v1/tasks/{id}:
     get:
       operationId: getTask
-      summary: One task with its run, events, handoff and stamp
+      summary: One task with its run, events and stamp
       parameters:
         - {$ref: "#/components/parameters/TaskId"}
       responses:
@@ -337,54 +337,6 @@ paths:
                     $ref: "#/components/schemas/Harness"
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
-  /api/v1/handoffs:
-    get:
-      operationId: listHandoffs
-      summary: Paged handoff documents, newest first
-      parameters:
-        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 25}}
-        - {$ref: "#/components/parameters/Offset"}
-      responses:
-        "200":
-          description: Handoffs in chain order.
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [data, meta]
-                additionalProperties: false
-                properties:
-                  data:
-                    type: array
-                    items:
-                      $ref: "#/components/schemas/Handoff"
-                  meta:
-                    $ref: "#/components/schemas/PageMeta"
-        "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
-        "422": {$ref: "#/components/responses/ValidationFailed"}
-  /api/v1/handoffs/{id}:
-    get:
-      operationId: getHandoff
-      summary: One handoff document, returned as data
-      parameters:
-        - {$ref: "#/components/parameters/TaskId"}
-      responses:
-        "200":
-          description: The HandoffDoc.
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [data]
-                additionalProperties: false
-                properties:
-                  data:
-                    $ref: "#/components/schemas/HandoffDoc"
-        "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
-        "404": {$ref: "#/components/responses/NotFound"}
-        "422": {$ref: "#/components/responses/ValidationFailed"}
 components:
   securitySchemes:
     bearerAuth:
@@ -573,7 +525,7 @@ components:
           items: {$ref: "#/components/schemas/TaskRef"}
     TaskDetail:
       type: object
-      required: [id, title, type, priority, epic, spec, assignee, folder, created, completed, blocked_on, superseded_by, depends_on, phase, repo, umbrella, subtasks, dependents, body, body_truncated, run, stages, events, events_truncated, gate_runs, gate_failures, rejections, handoff, memory_stamped_at]
+      required: [id, title, type, priority, epic, spec, assignee, folder, created, completed, blocked_on, superseded_by, depends_on, phase, repo, umbrella, subtasks, dependents, body, body_truncated, run, stages, events, events_truncated, gate_runs, gate_failures, rejections, memory_stamped_at]
       additionalProperties: false
       properties:
         id: {type: string}
@@ -616,15 +568,6 @@ components:
         gate_runs: {type: integer, minimum: 0}
         gate_failures: {type: integer, minimum: 0}
         rejections: {type: integer, minimum: 0}
-        handoff:
-          type: [object, "null"]
-          required: [valid, problems]
-          additionalProperties: false
-          properties:
-            valid: {type: boolean}
-            problems:
-              type: array
-              items: {type: string}
         memory_stamped_at:
           type: [string, "null"]
           pattern: '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$'
@@ -965,32 +908,6 @@ components:
               script: {type: string}
               script_exists: {type: boolean}
               timeout: {type: [number, "null"]}
-    Handoff:
-      type: object
-      required: [task, title, author, date, bytes, valid]
-      additionalProperties: false
-      properties:
-        task: {type: string}
-        title: {type: string}
-        author: {type: string}
-        date: {type: string}
-        bytes: {type: integer, minimum: 0}
-        valid: {type: boolean}
-    HandoffDoc:
-      type: object
-      required: [task, title, author, date, bytes, valid, body, problems]
-      additionalProperties: false
-      properties:
-        task: {type: string}
-        title: {type: string}
-        author: {type: string}
-        date: {type: string}
-        bytes: {type: integer, minimum: 0}
-        valid: {type: boolean}
-        body: {type: string}
-        problems:
-          type: array
-          items: {type: string}
     Status:
       type: object
       required: [project, plugin_version, protocol, read_only, workflow, lanes, worktrees, supervisor, debt, counts]
@@ -1035,18 +952,9 @@ components:
             runs: {type: integer, minimum: 0}
         debt:
           type: object
-          required: [handoffs, memory]
+          required: [memory]
           additionalProperties: false
           properties:
-            handoffs:
-              type: array
-              items:
-                type: object
-                required: [task, reason]
-                additionalProperties: false
-                properties:
-                  task: {type: string}
-                  reason: {type: string}
             memory:
               type: array
               items:

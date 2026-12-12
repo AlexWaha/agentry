@@ -2,7 +2,7 @@
 
 A real server runs on a sandbox project built with the real harness writers. The
 sandbox is hashed (SQLite -wal and -shm sidecars excluded: a read-only reader of
-a WAL store may create them), then all 15 routes are driven once, one WebSocket
+a WAL store may create them), then all 13 routes are driven once, one WebSocket
 session is held open for three watcher ticks, and the sandbox is hashed again.
 The two hash sets must be identical, files and folders alike.
 
@@ -47,8 +47,6 @@ ROUTES = (
     "/api/v1/codegraph",
     "/api/v1/codegraph/root/graph",
     "/api/v1/harness",
-    "/api/v1/handoffs",
-    "/api/v1/handoffs/task-0106",
 )
 WATCHER_TICKS = 3
 
@@ -64,7 +62,7 @@ def changes(before: dict[str, str], after: dict[str, str]) -> dict[str, list[str
 
 
 class RealServerTest(unittest.TestCase):
-    """15 routes, one WebSocket session and three ticks leave every byte alone."""
+    """13 routes, one WebSocket session and three ticks leave every byte alone."""
 
     @classmethod
     def setUpClass(cls):

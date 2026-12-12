@@ -32,7 +32,7 @@ async function renderShell() {
 }
 
 describe("shell navigation", () => {
-  it("lists the ten nav entries in order", async () => {
+  it("lists the nine nav entries in order", async () => {
     await renderShell();
 
     const nav = screen.getByRole("navigation", { name: "Views" });
@@ -49,9 +49,8 @@ describe("shell navigation", () => {
       "Memory",
       "Graphs",
       "Harness",
-      "Handoffs",
     ]);
-    expect(NAV_ENTRIES).toHaveLength(10);
+    expect(NAV_ENTRIES).toHaveLength(9);
   });
 
   it("marks the current section with aria-current=page", async () => {
@@ -131,7 +130,7 @@ describe("shell chrome", () => {
     }
 
     expect(reached[0]).toBe("Skip to content");
-    for (const label of ["Overview", "Needs you", "Handoffs"]) expect(reached.some((text) => text.startsWith(label))).toBe(true);
+    for (const label of ["Overview", "Needs you", "Harness"]) expect(reached.some((text) => text.startsWith(label))).toBe(true);
     expect(reached.some((text) => text.startsWith("Docs"))).toBe(true);
     expect(reached).toContain("system");
   });

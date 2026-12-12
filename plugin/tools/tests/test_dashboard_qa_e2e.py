@@ -52,12 +52,10 @@ SAFE_ROUTES = (
     "/api/v1/codegraph",
     "/api/v1/codegraph/root/graph",
     "/api/v1/harness",
-    "/api/v1/handoffs",
-    "/api/v1/handoffs/task-0106",
 )
-ID_ROUTES = ("/api/v1/tasks/task-0106", "/api/v1/handoffs/task-0106", "/api/v1/codegraph/root/graph")
+ID_ROUTES = ("/api/v1/tasks/task-0106", "/api/v1/codegraph/root/graph")
 ISO_Z = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$")
-NULLABLE = {"needs_you", "supervisor", "run", "handoff", "memory_stamped_at", "lead_time_s", "timeout"}
+NULLABLE = {"needs_you", "supervisor", "run", "memory_stamped_at", "lead_time_s", "timeout"}
 TIMESTAMP_KEYS = {
     "at",
     "since",
@@ -244,7 +242,7 @@ PROJECT: Path | None = None
 
 
 def setUpModule():
-    """The small sandbox dataset grown to paging volumes: 120 events, 45 lessons, 60 handoffs and a
+    """The small sandbox dataset grown to paging volumes: 120 events, 45 lessons and a
     code index at the project root. Built once; every class that mutates anything works on a copy."""
     global PROJECT
     root = Path(tmproot.mkdtemp("dash_qa_e2e_"))
@@ -252,10 +250,6 @@ def setUpModule():
     PROJECT = sb.build_project(root / "project")
     sb.seed(PROJECT, {"bulk_events": 120})
     sb.seed(PROJECT, {"bulk_lessons": 45})
-    for number in range(1, 59):
-        sb.write_handoff(
-            PROJECT, f"task-{number:04d}", valid=number % 4 != 0, date=f"2026-09-{number % 27 + 1:02d}"
-        )
     sb.make_codegraph(
         PROJECT,
         ["a/x.py", "a/y.py", "b/z.py", "c/w.py"],
@@ -691,7 +685,6 @@ PAGED_ROUTES = {
     "/api/v1/tasks": (25, 500),
     "/api/v1/events": (25, 500),
     "/api/v1/memory": (20, 200),
-    "/api/v1/handoffs": (25, 200),
 }
 
 
@@ -770,7 +763,6 @@ class PagingBoundaryTest(unittest.TestCase):
             "/api/v1/tasks": "id",
             "/api/v1/events": "id",
             "/api/v1/memory": "id",
-            "/api/v1/handoffs": "task",
         }
         for route, key in keys.items():
             _, whole = self.get(f"{route}?limit={PAGED_ROUTES[route][1]}")
@@ -858,9 +850,8 @@ class PagingBoundaryTest(unittest.TestCase):
             ("/api/v1/tasks/task-0106%2F..", 422),
             ("/api/v1/tasks/..%2f..%2fetc", 422),
             ("/api/v1/tasks/task-0106/", 404),
-            ("/api/v1/handoffs/task-9999", 404),
-            ("/api/v1/handoffs/task-0106.md", 422),
-            ("/api/v1/handoffs/..", 422),
+            ("/api/v1/tasks/task-0106.md", 422),
+            ("/api/v1/tasks/..", 422),
         ):
             with self.subTest(path=path):
                 self.assertEqual(expected, self.get(path)[0])
@@ -1161,7 +1152,6 @@ class ReadOnlyUnderAbuseTest(unittest.TestCase):
             self.project / ".agentry/state/events.db",
             self.project / ".agentry/memory/memory.db",
             self.project / ".agentry/tasks/done/task-0106.md",
-            self.project / ".agentry/tasks/handoffs/task-0106.md",
             self.project / ".agentry/pipeline.json",
             self.project / ".codegraph/codegraph.db",
         ]
@@ -1231,13 +1221,10 @@ class ResponseValueTest(unittest.TestCase):
             "/api/v1/memory?kind=pattern",
             "/api/v1/memory?kind=module",
             "/api/v1/memory?retired=include",
-            "/api/v1/handoffs?limit=200",
             "/api/v1/metrics?days=90",
         ]
         _, _, listing = exchange(self.server, "GET", "/api/v1/tasks?limit=500&include_superseded=true")
         routes += [f"/api/v1/tasks/{t['id']}" for t in json.loads(listing)["data"]]
-        _, _, docs = exchange(self.server, "GET", "/api/v1/handoffs?limit=200")
-        routes += [f"/api/v1/handoffs/{d['task']}" for d in json.loads(docs)["data"]]
         found = []
         for route in routes:
             status, _, body = exchange(self.server, "GET", route)

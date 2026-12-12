@@ -401,7 +401,7 @@ class StaticTest(unittest.TestCase):
     def test_a_missing_file_with_an_extension_is_404_and_a_missing_route_is_the_spa(self):
         self.assertEqual(404, self.srv.get("/missing.js", token=False)[0])
         self.assertEqual(404, self.srv.get("/assets/missing.css", token=False)[0])
-        for path in ("/board", "/tasks/task-0001", "/handoffs", "/assets/", "/assets", "/deep/link/here"):
+        for path in ("/board", "/tasks/task-0001", "/memory", "/assets/", "/assets", "/deep/link/here"):
             with self.subTest(path=path):
                 status, head, body, _ = self.srv.get(path, token=False)
                 self.assertEqual(200, status)
@@ -557,7 +557,7 @@ class RealProcessTest(unittest.TestCase):
 
     def exercise(self, srv: sb.RunningServer) -> None:
         paths = ["/api/v1/status", "/api/v1/runs", "/api/v1/tasks", "/api/v1/events", "/api/v1/metrics",
-                 "/api/v1/memory", "/api/v1/memory/stats", "/api/v1/harness", "/api/v1/handoffs",
+                 "/api/v1/memory", "/api/v1/memory/stats", "/api/v1/harness",
                  "/", "/board", "/assets/app-abc123.js", "/missing.js", "/api/v1/nope",
                  "/api/v1/tasks/task-9999", "/api/v1/tasks?limit=0"]
         for path in paths:

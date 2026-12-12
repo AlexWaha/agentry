@@ -3,7 +3,6 @@ export const PAGE_SIZE = {
   events: 25,
   tasks: 25,
   memory: 20,
-  handoffs: 25,
 } as const;
 
 export type PagedList = keyof typeof PAGE_SIZE;

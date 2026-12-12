@@ -3,12 +3,12 @@ import { describe, expect, it } from "vitest";
 
 import { pageWindow } from "@/components/shared/Pager";
 import { manyTasks } from "@/test/fixtures/pipeline/builders";
-import type { Event, Handoff, Lesson } from "@/types/api";
+import type { Event, Lesson } from "@/types/api";
 
 import { pagedHandler, qaUser, renderApp, settle, type QaApp } from "./app";
 
 /*
- * QA: paging edges on the four paged lists through the real router: the last page, a page beyond the total, an
+ * QA: paging edges on the three paged lists through the real router: the last page, a page beyond the total, an
  * empty list, garbage page numbers, filters that reset the page, search typing that must not add history
  * entries, and the Pager's own window arithmetic.
  */
@@ -40,15 +40,6 @@ const lesson = (id: number): Lesson => ({
   agent: "qa-engineer",
   retired: false,
   created: "2026-10-12T00:00:00Z",
-});
-
-const doc = (index: number): Handoff => ({
-  task: `task-${String(index).padStart(4, "0")}`,
-  title: `Doc ${index}`,
-  author: "qa-engineer",
-  date: "2026-10-15",
-  bytes: 1000,
-  valid: true,
 });
 
 interface ListSpec {
@@ -101,14 +92,6 @@ const LISTS: ListSpec[] = [
         Array.from({ length: total }, (_, index) => lesson(index + 1)),
         { defaultLimit: 20, filter: (row, url) => !url.searchParams.get("area") || row.area === url.searchParams.get("area") },
       ),
-  },
-  {
-    name: "handoffs",
-    path: "/handoffs",
-    api: "/api/v1/handoffs",
-    size: 25,
-    noun: "handoffs",
-    handler: (total) => pagedHandler(Array.from({ length: total }, (_, index) => doc(index + 1))),
   },
 ];
 
