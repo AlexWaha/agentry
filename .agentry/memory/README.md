@@ -1,12 +1,11 @@
 # Project Memory
 
 One store, queried per dispatch: `.agentry/memory/memory.db` (SQLite with an FTS5
-index, gitignored). It replaced four markdown files whose heads were injected
-under a line cap - `codebase.md`, `lessons.md`, `patterns.md` and a per-agent
-`agent-memory/<agent>/MEMORY.md`. That mechanism injected whatever sat at the top
-of a file rather than what the task needed: on a real project the lessons file
-reached 150 KB and travelled into every dev dispatch nearly whole, about 37k
-tokens before the agent read a line of code.
+index, gitignored). It is a store, not markdown files (`codebase.md`,
+`lessons.md`, `patterns.md`, a per-agent `agent-memory/<agent>/MEMORY.md`) whose
+heads are injected under a line cap: that mechanism injects whatever sits at the
+top of a file rather than what the task needs, and a lessons file grows without
+bound into every dev dispatch.
 
 Handoff docs (`.agentry/tasks/handoffs/`) are separate: per-task narrative, and
 the distillation SOURCE for the rows below.
@@ -31,9 +30,7 @@ at all - not an empty envelope.
 
 The task file is the query because it is the only text available: the
 `SubagentStart` payload is the session fields plus `hook_event_name`,
-`agent_id` and `agent_type`, and carries no prompt (task-0081; before it this
-paragraph claimed the subagent prompt with a task-file fallback, and the
-fallback was the only branch that ever ran).
+`agent_id` and `agent_type`, and carries no prompt.
 
 Delivery is the documented envelope, `{"hookSpecificOutput": {"hookEventName":
 "SubagentStart", "additionalContext": "<block>"}}`, emitted with
@@ -52,7 +49,7 @@ M="$AGENTRY_ROOT/tools/memory/memory.py"
 
 python $M --record --kind lesson --signature <kebab-tag> --trigger <when it applies> \
           --what <one sentence> --why <root cause> --fix <checkable rule> \
-          [--area <tag>] [--task task-0044] [--agent <name>]
+          [--area <tag>] [--task task-XXXX] [--agent <name>]
 python $M --record --kind pattern --name <kebab-name> --use-when <situation> [--body <shape>]
 python $M --record --kind module  --path <dir> --responsibility <one line> \
           [--symbols <entry points>] [--notes <dependency notes>]
@@ -95,7 +92,7 @@ why it was withdrawn - which is what stops the same wrong claim being recorded
 again. `--export` lists retired rows in their own section. There is no history or
 audit trail beyond that; add one only when a second use case appears.
 
-A store created before this existed is upgraded in place (two `ALTER TABLE ADD
+A store created without these columns is upgraded in place (two `ALTER TABLE ADD
 COLUMN`) the first time any write command opens it. The read-only retrieval path
 does not need the columns.
 
@@ -116,12 +113,12 @@ does not need the columns.
 
 ## Guardrails
 
-- The store is gitignored, like the markdown it replaced: it holds one project's
+- The store is gitignored: it holds one project's
   internals and this repository is public. It does not travel to another machine
   and does not survive a fresh clone - back it up with the working tree if it
   matters, and put anything worth keeping permanently in `.claude/rules/`, which
   is committed.
 - Record the METHOD, never a secret, credential or PII value.
-- There is no curation rule any more. A queried store does not overflow an
+- There is no curation rule. A queried store does not overflow an
   injection window, so rows accumulate; only duplicates and rows proven wrong
   are withdrawn (`--retire`) or corrected (`--refine`).

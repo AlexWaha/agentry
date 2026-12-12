@@ -1,7 +1,7 @@
 # Performance Benchmark Methodology
 
-Reference material for the `performance-benchmarker` agent. Moved out of the
-agent body to keep the role file compact.
+Reference material for the `performance-benchmarker` agent. Kept out of the
+agent body so the role file stays compact.
 
 ## Core Web Vitals Targets
 

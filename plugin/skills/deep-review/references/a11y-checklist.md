@@ -1,7 +1,7 @@
 # Accessibility Checklist and Templates
 
 Reference material for the `accessibility-auditor` agent and the deep-review
-accessibility lens. Moved out of the agent body to keep the role file compact.
+accessibility lens. Kept out of the agent body so the role file stays compact.
 
 ## Accessibility Audit Report Template
 

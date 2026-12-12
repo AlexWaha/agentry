@@ -21,7 +21,7 @@ only the hook scripts record one.
   modes. The shipped `pipeline.json` lists push and trunk_push in
   `approvals_never_granted`, so no level grants them. Subagent Write/Edit
   and explicit-path shell writes to that file are denied; cd-relative and
-  interpreter writes are not yet covered (task-0116).
+  interpreter writes are not covered.
 - A task's state is the folder it sits in - `backlog/`, `active/`, or
   `done/` - not a `status:` field, so the file's location and the pipeline's
   record of it cannot drift apart.
@@ -74,12 +74,10 @@ User's instruction and the model's next tool call:
   against.
 
 `AGENTRY_ROOT` in these paths is the plugin root (source: `plugin/` in this
-repository; until task-0039 switches the live harness, the workspace root
-`.claude`). See `docs/technical/plugin-layout.md`.
+repository). See `docs/technical/plugin-layout.md`.
 
-The unittest suite lives in `plugin/tools/tests`, one module per concern. It
-holds 3528 tests (collected on 2026-10-14; the last full green run, 1711 tests,
-was on 2026-10-12).
+The unittest suite lives in `plugin/tools/tests`, one module per concern. The
+reference test count is in `stack.md` (Commands).
 
 The component-by-component layout is in `project/architecture.md`, the stack
 and commands in `project/stack.md`.
@@ -111,8 +109,7 @@ and commands in `project/stack.md`.
   `assisted` the commit only, `auto` take and commit. The shipped
   `pipeline.json` lists push and trunk_push in `approvals_never_granted`, so no
   level grants the push. Subagent Write/Edit and explicit-path shell writes to
-  that file are denied; cd-relative and interpreter writes are not yet covered
-  (task-0116).
+  that file are denied; cd-relative and interpreter writes are not covered.
 - `workflow mode` - `pr` or `solo`: whether the trunk is reached through a
   human-created pull request or a locally gated merge.
 

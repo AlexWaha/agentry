@@ -1,7 +1,7 @@
 # Security Checklists and Templates
 
 Reference material for the `security-engineer` agent and any deep-review security
-lens. Moved out of the agent body to keep the role file compact.
+lens. Kept out of the agent body so the role file stays compact.
 
 ## Threat Model Document
 

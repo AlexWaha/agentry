@@ -114,10 +114,9 @@ Get it right the first time.
 
 ### FORBIDDEN: Redirecting Output Away in Git Bash on Windows
 
-**The reason, stated correctly, because getting it wrong is what produced three
-broken versions of this rule.** The shell here is bash, not `cmd.exe`, and the
-two spellings behave differently. Both were finally measured on 2026-09-14
-(git-bash MINGW64 on Windows 11), each in its own empty directory.
+**The reason, stated correctly.** The shell here is bash, not `cmd.exe`, and the
+two spellings behave differently (git-bash MINGW64 on Windows 11, each tried in
+its own empty directory).
 
 `2>NUL` is the spelling that actually breaks. Bash has no device named `NUL`, so
 the redirect opens a file of that name and the output lands in it:
@@ -128,7 +127,7 @@ $ ls -a                            # only . and ..
 $ ls nonexistent_xyz 2>NUL
 exit=2
 $ ls -la
--rw-r--r-- 1 AlexWaha 197121 63 Sep 14 03:04 NUL
+-rw-r--r-- 1 user group 63 NUL
 $ cat NUL
 ls: cannot access 'nonexistent_xyz': No such file or directory
 ```
@@ -141,21 +140,21 @@ and a character device, and `os.unlink` / `shutil.rmtree` fail with
 `PermissionError: [WinError 5] Access is denied`. A bash `rm -f` clears it;
 Python cannot.
 
-`2>/dev/null` does NOT do this, contrary to what this rule claimed for months.
-MSYS2 mounts a real character device at that path (`test -c /dev/null`
-succeeds), so the output is genuinely discarded and the directory is unchanged
+`2>/dev/null` does NOT do this. MSYS2 mounts a real character device at that
+path (`test -c /dev/null` succeeds), so the output is genuinely discarded and the directory is unchanged
 afterwards. It is still forbidden here, but by **policy, not physics**: it is
 the User's standing rule, `gates.forbid_dev_null` enforces it, and only the User
-relaxes it. Do not restate the old mechanism as the justification.
+relaxes it. Do not cite the NUL-file mechanism as the reason for the `/dev/null`
+ban.
 
-**If you re-measure this, pin the shell first.** From Python a bare `bash` on
-this host resolves to WSL bash, a Linux kernel with a genuine null device, so
-it returns the result above for entirely the wrong reason - and this is the one
-claim it would get right by accident, which is exactly what makes the trap
+**If you test this, pin the shell first.** From Python a bare `bash` on Windows
+can resolve to WSL bash, a Linux kernel with a genuine null device, so it
+returns the `/dev/null` result for entirely the wrong reason - and this is the
+one claim it would get right by accident, which is exactly what makes the trap
 worth naming here. Use `C:/Program Files/Git/bin/bash.exe` explicitly and
-confirm `uname` reports `MINGW` or `MSYS` before believing any of it. The first
-attempt at this measurement did not, and WSL bash resolved the project path as
-`/mnt/e/...` and created a literal directory named `E:` in the project root.
+confirm `uname` reports `MINGW` or `MSYS` before believing any of it. WSL bash
+resolves the project path as `/mnt/e/...` and creates a literal directory named
+`E:` in the project root.
 
 **So on git-bash, do not redirect output away.** One spelling leaves a file you
 cannot delete with Python; the other is denied by policy. Do not go looking for
@@ -165,13 +164,13 @@ a third variant - the answer is to let the output through.
 
 ```bash
 # FORBIDDEN by policy - the Unix spelling (denied by gates.forbid_dev_null).
-# Measured: it works here and creates nothing. Denied anyway, by User rule.
+# It works here and creates nothing. Denied anyway, by User rule.
 command >/dev/null
 command 2>/dev/null
 command &>/dev/null
 command > /dev/null 2>&1
 
-# FORBIDDEN because it is broken - the `cmd.exe` spelling. Measured: writes the
+# FORBIDDEN because it is broken - the `cmd.exe` spelling. It writes the
 # output into a file named NUL that Python then cannot delete.
 command >NUL
 command 2>NUL
@@ -202,7 +201,7 @@ out=$({{BUILD_CMD}} 2>&1)
 {{BUILD_CMD}} 2>/dev/null
 
 # BAD - writes the output into a file named "NUL" that Python cannot delete,
-# which is why it is no longer recommended
+# which is why it is not recommended
 {{BUILD_CMD}} 2>NUL
 ```
 
@@ -210,7 +209,7 @@ out=$({{BUILD_CMD}} 2>&1)
 
 `python -m unittest discover ... | tail`, `pytest | head`, or any suite run
 piped into `head`, `tail`, `grep`, `wc`, `more`, `less` is denied by
-`gates.forbid_piped_test_suite` in both gates (task-0082). The mechanism is
+`gates.forbid_piped_test_suite` in both gates. The mechanism is
 the same family as the redirect findings above: the shell edits the process
 tree before the program runs, and Git Bash is not Linux.
 
@@ -218,12 +217,10 @@ A test that spawns a real child hands that child the pipe's write end. If the
 child outlives the test, the filter on the read end never sees EOF and blocks
 until the child exits, long after the suite itself printed its last line. The
 agent that ran the command then holds a live background process, and its
-completion notification never fires. Measured: two orphaned suite runs alive
-about four hours on 2026-09-14 with their readers blocked; on 2026-09-29 the
-`test` exit gate hung 400 to 600 seconds on its first run after a dispatch
-three times in one session while the immediate retry finished in about 40
-seconds, and `suite | tail` from the orchestrator's shell hung where
-`out=$(suite 2>&1)` returned in 39 seconds.
+completion notification never fires. The result is orphaned suite runs that
+stay alive for hours with their readers blocked, and a `test` exit gate that
+hangs for minutes where the same run captured with `out=$(suite 2>&1)` returns
+in well under a minute.
 
 Run the suite unpiped and let the output through; if it must be quiet,
 capture it (`out=$(cmd 2>&1)`) or write it to a file under the project's
@@ -242,7 +239,7 @@ This catches any accidental violations from previous sessions or tooling. No-op 
 Clean up with bash (`rm -f`, or `find -iname nul -delete`), never from Python:
 `os.unlink` on a `NUL` entry fails with `PermissionError: [WinError 5]`, and
 `pathlib.Path.is_file()` reports `False` for it, so a Python guard skips the
-entry entirely. Measured 2026-09-14.
+entry entirely.
 
 ### Path Separators
 
@@ -295,5 +292,5 @@ This applies to ALL generated text: commits, PRs, code comments, documents, pres
 
 Two mechanical layers cover only the commit trailer and the PR byline, not the rest of the rule (PR text, `git commit -F`, code comments, documents):
 
-1. **Source** - `attribution` in `.claude/settings.json` is `{"commit": "", "pr": "", "sessionUrl": false}`, so Claude Code no longer asks for a `Co-Authored-By` trailer or PR byline. Keep the object form: the boolean `false` makes CLI builds older than 2.1.281 skip the whole file. `tools/tests/test_settings_attribution.py` pins it.
+1. **Source** - `attribution` in `.claude/settings.json` is `{"commit": "", "pr": "", "sessionUrl": false}`, so Claude Code does not ask for a `Co-Authored-By` trailer or PR byline. Keep the object form: the boolean `false` makes CLI builds older than 2.1.281 skip the whole file. `tools/tests/test_settings_attribution.py` pins it.
 2. **Backstop** - `check_commit_attribution` in `tools/pipeline/pretool_gate.py` denies a `git commit` command that carries an AI-authorship trailer.

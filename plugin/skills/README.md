@@ -38,7 +38,7 @@ Descriptions carry "Use when" triggers so model invocation fires reliably.
 | stakeholder-html-deck | Self-contained HTML slide deck with presenter view | - | financial-analyst, marketing-strategist |
 | status-report | Project status from actual task files and pipeline state | sprint-prioritizer | orchestrator, product-manager, content-manager, technical-writer |
 | update-docs | Post-phase documentation audit and changelog | technical-writer | content-manager |
-| verify | Pre-commit gate; delegates to health-check and adds no checks. Claude Code calls a skill named `verify` right before commits (2.1.286; not docs-only or tests-only commits) | - | orchestrator |
+| verify | Pre-commit gate; delegates to health-check and adds no checks. Claude Code calls a skill named `verify` right before commits (not docs-only or tests-only commits) | - | orchestrator |
 | whitepaper | Technical + business whitepaper for investors/partners | - | content-writer, technical-writer |
 | write-tests | 5-category endpoint coverage + TDD mode | qa-engineer | senior-backend-dev, senior-frontend-dev |
 
