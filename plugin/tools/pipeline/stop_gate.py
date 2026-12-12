@@ -299,19 +299,21 @@ def allow() -> int:
 
 
 # The exit code for "this hook crashed". NOT 0 and NOT 2
-# (docs/technical/claude-code-2.1.296-delta.md, section 4). Across consecutive
-# failing stops the notification shows once, so a re-entry stop (one that carries
-# stop_hook_active) may show none of its own; the turn still ends `end_turn`:
+# (docs/technical/claude-code-2.1.296-delta.md, section 4). The harness answers a
+# failing Stop hook with a notification, keyed `stop-hook-error`. Across
+# consecutive failing stops that notification shows once, so a re-entry stop (one
+# that carries stop_hook_active) may show none of its own; the turn still ends
+# `end_turn`:
 #
 #   0 - the stop is allowed and the harness shows NOTHING. A Stop hook that
 #       raised, caught its own exception and returned 0 produces no
 #       notification, no stderr and no stream event. Nothing says the hook failed.
 #   2 - the stop is BLOCKED and stderr goes to the model. That is the opposite
 #       of failing open; a crashing hook would trap the session in a stop loop.
-#   1 - the stop is allowed AND the harness raises its own notification, keyed
-#       `stop-hook-error`, priority `immediate`: "Stop hook error occurred,
-#       ctrl+o to see". It fires for a raised traceback and for a bare non-zero
-#       exit. The turn ends normally (`stop_reason: end_turn`).
+#   1 - the stop is allowed AND the harness raises that notification, priority
+#       `immediate`: "Stop hook error occurred, ctrl+o to see". It fires for a
+#       raised traceback and for a bare non-zero exit. The turn ends normally
+#       (`stop_reason: end_turn`).
 #
 # So exiting 1 is the channel that makes a crash visible, and exiting 0 hides
 # it. See main().
@@ -1289,11 +1291,11 @@ def decide() -> int:
             # A LIVE RUN ON A STAGE ITS OWN FLOW DEFINES AND editing_stages DOES
             # NOT NAME. Such a run matches nothing in the loop above, so this
             # branch speaks for it; without it the hook would say not one word
-            # about the run. Every build stage is covered by a branch above, so
-            # the hole opens only when the set comes from config: leaving a
-            # stage out of editing_stages then means "the conveyor never
-            # mentions this run again", which is not what an operator editing
-            # that key is asking for. The plan flow reaches it at `approval`.
+            # about the run. A flow can define a stage that its editing_stages
+            # omits, because the set comes from config; without this branch,
+            # leaving a stage out of editing_stages would mean "the conveyor
+            # never mentions this run again", which is not what an operator
+            # editing that key is asking for.
             #
             # THREE EXCLUSIONS, each preserving a behaviour the build flow
             # already had, which is why they are guards and not oversights:

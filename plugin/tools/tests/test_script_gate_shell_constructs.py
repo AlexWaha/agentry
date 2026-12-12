@@ -1,13 +1,13 @@
 """Shell constructs the script gate must read correctly, pinned once per spelling.
 
-Every denied spelling below must be denied. The constructs:
+The constructs:
 
-  1. a substitution's closer was counted as a group's closer, so the group ended early
+  1. a substitution's closer does not end the enclosing group
   2. a group as the sink of a pipe (`cat x | { echo; python - auto; }`)
   3. a redirect on a group's closer (`{ python - auto; } < x`, `done < x`)
-  4. a newline right behind a pipe broke the chain
-  5. a case pattern's `)` was counted as a group's closer
-  6. a closer glued to a path read the push target `main)/foo`
+  4. a newline right behind a pipe continues the chain
+  5. a case pattern's `)` does not end the enclosing group
+  6. a closer glued to a path leaves the push target `main`, not `main)/foo`
   7. `flock f x` run directly, and the `-c` bodies of `flock` and `su`
 
 The allowed spellings (reads, names, plain pipes) sit next to them: a fix that denies

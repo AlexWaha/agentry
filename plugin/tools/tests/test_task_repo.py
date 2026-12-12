@@ -155,8 +155,8 @@ class EmptyRepoFieldTest(unittest.TestCase):
 
 
 class RepoKeyResolutionTest(unittest.TestCase):
-    """With a `repos{}` object configured, a `repo:` value is a KEY of it first
-    (contract C-3), so a key that differs from its directory name resolves."""
+    """With a `repos{}` object configured, a `repo:` value is a KEY of it first,
+    so a key that differs from its directory name resolves."""
 
     def setUp(self):
         self.root = tmproot.sandbox(self, "repo_keys_").resolve()

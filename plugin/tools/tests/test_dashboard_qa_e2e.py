@@ -6,7 +6,7 @@ Host, Origin and Sec-Fetch-Site variants, encoded and junction paths on static s
 every route, paging bounds, stores that are corrupt or odd, a stream of hostile WebSocket frames,
 the read-only guarantee under abuse, and the idle clock.
 
-Two tests pin the behaviour of the module that owns it:
+Two tests pin behaviour owned by modules other than the request handling; the owner is named on each line:
 
   * test_the_idle_clock_restarts_when_the_last_websocket_client_leaves   (core, server.py watch_idle)
   * test_a_deeply_nested_message_is_answered_and_leaves_no_traceback     (realtime, ws.py decode_message)

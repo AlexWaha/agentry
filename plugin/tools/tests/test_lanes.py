@@ -216,7 +216,7 @@ class LaneTest(unittest.TestCase):
         # Leave the modules as the rest of the suite expects them: default lane.
         self._reload(None)
 
-    def test_unset_lane_is_the_old_paths_exactly(self):
+    def test_an_unset_lane_uses_the_unsuffixed_paths(self):
         st, md, ap = self._reload(None)
         self.assertEqual("", st.LANE)
         self.assertEqual("", st.LANE_SUFFIX)

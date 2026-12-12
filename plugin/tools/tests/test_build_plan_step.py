@@ -656,7 +656,7 @@ class MergeWaitWordingTest(Harness):
         self.assertIn("(task repo: 'agentry')", message)
         self.assertNotIn("did not resolve", message)
 
-    def test_a_task_without_a_repo_keeps_the_old_wording(self):
+    def test_a_task_without_a_repo_is_described_without_a_repo_value(self):
         message = self.park_message("", resolved=True)
         self.assertIn("no branch matching this task id exists in any repo, and the task "
                       "declares no 'branch:'", message)

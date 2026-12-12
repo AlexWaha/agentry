@@ -34,9 +34,9 @@ class UiEvidenceEncodingTest(unittest.TestCase):
         self.assertIn("UI verified on the", out)
         self.assertIn("screen", out)
         # The point of the function: what cp1252 cannot carry is GONE, and a
-        # replacement marker is there instead. Asserting a length here is what
-        # lets this test pass with safe() replaced by
-        # the identity function - '????' is as long as the label it replaced.
+        # replacement marker is there instead. Do not assert a length: '????'
+        # is as long as the label, so a length check would pass with safe()
+        # replaced by identity.
         self.assertNotIn(label, out)
         for ch in label:
             self.assertNotIn(ch, out)

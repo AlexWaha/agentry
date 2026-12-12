@@ -159,8 +159,8 @@ one evidence-free stretch.
 CONCLUSION, and its limit. These signals cannot tell a read-only agent that is
 thinking from a hung one, and no interval is free of false reports: a short
 interval flags dispatches that go on to finish, a long one takes too long to
-speak. Of the dispatches that finish, about 9% run past 1200s, 4% past 1800s
-and 2% past 3600s, so `hung_seconds` is 1800, and the label is report-only so
+speak. Of the dispatches that finish, about 9% go 1200s without a file write, 4% go
+1800s and 2% go 3600s, so `hung_seconds` is 1800, and the label is report-only so
 that the cost of a false one is a log line, not live work. The residual - a read-only agent past
 thirty minutes - is stated here, not hidden. A stronger signal exists: the
 agent's own transcript is appended on every tool call. It is not used because

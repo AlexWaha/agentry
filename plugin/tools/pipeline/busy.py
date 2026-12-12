@@ -17,7 +17,7 @@ LIFECYCLE
     read()     says which of five things a task's marker is. Never raises.
 
 ONE MARKER, ONE TASK. The file is per task, and acquire() refuses anything that
-is not a single task id. Writing one marker for two tasks is what let a dispatch
+is not a single task id. Writing one marker for two tasks would let a dispatch
 for task-12 keep task-13's run reading as busy.
 
 LIVENESS IS A FACT, THE TIMEOUT IS A BACKSTOP. The marker records its owner: the

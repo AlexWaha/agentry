@@ -1,9 +1,8 @@
 """What the PreToolUse gates and advance.py say to the HUMAN.
 
-The Stop hook has a `systemMessage` for the person; two groups have none,
-because their output channel is not a Stop-hook document: the
-PreToolUse denies (a stderr reason the model reads) and the `advance.py` refusals
-(a Bash tool result the model reads).
+The Stop hook has a `systemMessage` for the person. Two groups cannot use that
+channel: the PreToolUse denies (a stderr reason the model reads) and the
+`advance.py` refusals (a Bash tool result the model reads).
 
 On claude.exe 2.1.295 (real `claude -p` runs with a throwaway hook):
 
@@ -664,8 +663,8 @@ class SettingsWiringTest(unittest.TestCase):
         self.assertIn("rm -f nul NUL", self.bash_post_hooks())
 
 
-class DenyContractUnchangedTest(unittest.TestCase):
-    """Existing callers still see exit code 2 and the reason on stderr only."""
+class DenyContractTest(unittest.TestCase):
+    """Callers see exit code 2 and the reason on stderr only."""
 
     def test_handle_bash_still_returns_two_with_the_reason_on_stderr(self):
         with task_branch_checked_out({TASK: {}}) as repo:

@@ -140,8 +140,9 @@ class TrunkPushFromTaskBranchTest(unittest.TestCase):
         self.assertIn(TASK_NOT_APPROVED, err)
 
     def test_head_as_the_destination_is_the_checked_out_branch_not_an_unnamed_ref(self):
-        """`git push origin HEAD` on the trunk landed on main and was not gated at
-        all: 'HEAD' was read as a branch called HEAD, which is not protected."""
+        """`git push origin HEAD` on the trunk lands on main, so it is gated as a
+        push of main: 'HEAD' is the checked-out branch, not a branch called HEAD
+        (which would not be protected)."""
         with TempRepo() as repo, gate_state(mode="solo"):
             repo.commit()
             code, err = denial_reason("git push origin HEAD", repo.path)

@@ -114,7 +114,7 @@ class CommitTagGateTest(unittest.TestCase):
         self.set_run(TASK_B, commit_approved=1)
         self.assertEqual(self.gate('git commit -m "no tag here"')[0], 0)
 
-    def test_tag_matching_the_branch_task_is_the_old_behaviour(self):
+    def test_a_tag_matching_the_branch_task_is_judged_by_the_branch(self):
         self.assertEqual(self.gate(f'git commit -m "[{TASK_B}] x"')[0], 2)
         self.set_run(TASK_B, commit_approved=1)
         self.assertEqual(self.gate(f'git commit -m "[{TASK_B}] x"')[0], 0)

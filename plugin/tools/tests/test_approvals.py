@@ -1,15 +1,12 @@
 """The push checkpoint is User-gated at every approval level.
 
-rules/git-workflow.md ("Push is never automatic, at any approval level") said so
-while GRANTS[AUTO] still contained PUSH - the rule was written and not enforced,
-and the orchestrator followed the permissive document. These tests pin the
-enforcement so the two cannot drift apart again.
+rules/git-workflow.md ("Push is never automatic, at any approval level") and the
+code must agree. These tests pin that they do.
 
-The level table now follows the canonical one (auto grants the push of the work
-branch) and the withholding moved from a hardcoded set to pipeline.json
-`approvals_never_granted`, so the pins read: the shipped config withholds the
-push at every level, a missing or unreadable config withholds it too, and only
-an explicit empty list lets `auto` push.
+The level table grants `auto` the push of the work branch, and the withholding
+comes from pipeline.json `approvals_never_granted`, so the pins read: the shipped
+config withholds the push at every level, a missing or unreadable config
+withholds it too, and only an explicit empty list lets `auto` push.
 """
 
 from __future__ import annotations

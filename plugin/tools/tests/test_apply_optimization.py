@@ -74,13 +74,13 @@ class ApplyOptimizationModelAliasTest(unittest.TestCase):
         self.assertEqual(after["architect"], "opus")
         self.assertEqual(after["qa-engineer"], "sonnet")
 
-    def test_effort_max_no_longer_includes_qa_engineer(self):
+    def test_effort_max_excludes_qa_engineer(self):
         # qa-engineer's effort is "high", not "max".
         self.assertNotIn("qa-engineer", apply_optimization.EFFORT_MAX)
         self.assertEqual(apply_optimization.EFFORT_MAX,
                           {"reviewer", "security-engineer"})
 
-    def test_no_model_pins_map_reintroduced(self):
+    def test_there_is_no_model_pins_map(self):
         # A successor to MODEL_PINS is exactly what this file exists to
         # catch; fail loudly the moment one appears rather than rely only on
         # the behavioural assertions above.

@@ -631,9 +631,10 @@ def is_protected(path: str, cwd: str = "") -> bool:
 
 def is_docs_path(path: str) -> bool:
     """A docs agent writes under .claude/ (rules/, agents/), under .agentry/ (tasks,
-    handoffs, specs, plans, epics) except .agentry/state/, which holds the
-    approvals, mode and run flags, under plugin/skills/, and to the root
-    CLAUDE.md."""
+    handoffs, specs, plans, epics), under plugin/skills/, under docs/, to README
+    files, and to the root CLAUDE.md. Two locations are excluded whatever else
+    matches: .agentry/state/, which holds the approvals, mode and run flags, and
+    .agentry/pipeline.json."""
     if is_protected_state(path):
         return False
     if is_root_claude_md(path):

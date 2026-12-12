@@ -94,12 +94,12 @@ def row(task="task-0001", stage="implement", status=state.ST_IN_PROGRESS,
 
 
 def looping_row(task="task-0001", **extra) -> dict:
-    """A run that is LOOPING by the only reading that still produces the label
-    from live evidence: `continuations` at the pipeline's continuation_ceiling
-    (30 in cfg()).
+    """A run that is LOOPING by the only reading that produces the label:
+    `continuations` at the pipeline's continuation_ceiling (30 in cfg()).
 
     Several tests below need A looping run rather than a particular route to one,
-    and `loop_ticks` is not a route to one: it parks ordinary work. Routing them
+    and `loop_ticks` is not a route to one: no verdict reads it, and a verdict
+    that did would park ordinary work. Routing them
     through one helper means the next change of reading touches one line instead
     of eight."""
     return row(task=task, continuations=30, **extra)
@@ -1348,12 +1348,12 @@ class SlowLoopBoundaryTest(Sandbox):
         all; the assertions that carry this class - no action, never STALLED -
         fail if the boundary is removed.
 
-        What this series is NOT evidence of: that loop detection is sound. The
-        reading that fires on two ADJACENT nags is nag-contaminated - a 60s turn
-        cycle against a 60s poll parks live work in three minutes. The reasoning
-        is recorded in supervisor.py under WHY FREQUENCY IS NOT A SIGNAL. This
-        test covers one cadence (alternate polls), and one cadence is not the
-        property."""
+        What this series is NOT evidence of: that loop detection is sound. A
+        reading that fired on two ADJACENT nags would be nag-contaminated - a 60s
+        turn cycle against a 60s poll would park live work in three minutes,
+        which is why supervisor.py drops it. The reasoning is recorded there
+        under WHY FREQUENCY IS NOT A SIGNAL. This test covers one cadence
+        (alternate polls), and one cadence is not the property."""
         events, reg = self.drive(climb_every=2)
         labels = [e["classification"] for e in events]
         actions = [e["action"] for e in events]
@@ -2008,7 +2008,7 @@ class DocstringIntegrityTest(unittest.TestCase):
         for claim, excerpt in self.RETIRED_CLAIMS:
             with self.subTest(claim=claim):
                 self.assertIn(claim, self.normalise(excerpt),
-                              f"{claim!r} is not findable in the pre-fix text recorded for "
+                              f"{claim!r} is not findable in the original text recorded for "
                               f"it, so the retirement guard for it can never fail")
 
 
@@ -3395,14 +3395,15 @@ class PollOnceInFlightTest(Sandbox):
 
 
 class DashTest(unittest.TestCase):
-    """No em dash and no en dash in the supervisor's files.
+    """No em dash and no en dash in supervisor.py, the three config files that
+    wire it and every test module.
 
-    The python half is DERIVED from the directory rather than listed. A list that
+    The test modules are DERIVED from the directory rather than listed. A list that
     has to be remembered is a list that will be wrong; a glob covers the next new
     file without anyone thinking about it.
     """
 
-    def test_no_forbidden_dash_in_the_supervisor_files(self):
+    def test_no_forbidden_dash_in_supervisor_config_and_test_files(self):
         files = [PIPELINE_DIR / "supervisor.py",
                  state.ROOT / ".agentry" / "pipeline.json",
                  state.ROOT / ".claude" / "settings.json", HOOKS_JSON]

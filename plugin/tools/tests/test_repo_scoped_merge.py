@@ -173,7 +173,7 @@ class TwoRepoMergeTest(unittest.TestCase):
         self.assertEqual([], self.reconcile())
         self.assertEqual("active", self.folder())
 
-    # --- an empty repo: keeps today's behaviour -----------------------------------
+    # --- an empty repo field: asks every repo -------------------------------------
 
     def test_an_empty_repo_field_still_asks_every_repo(self):
         self.merge_task("frontend")
