@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
 """PostToolUse(Edit|Write) hook for dev agents - dangerous/debug pattern warning.
 
-Replaces the legacy hooks/check-dangerous-patterns.sh (which read the retired
-CLAUDE_TOOL_INPUT env var and was never wired). Reads the hook JSON payload from
-stdin, scans the edited file by extension, and PRINTS warnings - it never
-blocks (exit 0 always): the reviewer and the quality gates decide, this hook
-just makes the pattern visible immediately after it is written.
+Reads the hook JSON payload from stdin, scans the edited file by extension, and
+PRINTS warnings - it never blocks (exit 0 always): the reviewer and the quality
+gates decide, this hook just makes the pattern visible immediately after it is written.
 
 Registered once, plugin-wide, so it fires for every caller. It speaks only to the
 `dev` profile, resolved from the calling agent's definition exactly as agent_gate

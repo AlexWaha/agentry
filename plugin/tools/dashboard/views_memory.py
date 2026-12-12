@@ -1,7 +1,7 @@
-"""Memory, knowledge-graph and codegraph read model (spec-0002 FR-28 to FR-33, FR-123).
+"""Memory, knowledge-graph and codegraph read model.
 
-The memory rows are served in the shape of the memory.db columns (see the board decision
-of 0149-core): Lesson, Pattern and Module differ, and each carries exactly its own columns.
+The memory rows are served in the shape of the memory.db columns: Lesson, Pattern and
+Module differ, and each carries exactly its own columns.
 Nothing here writes: memory.db and codegraph.db are opened through stores.store (mode=ro).
 """
 

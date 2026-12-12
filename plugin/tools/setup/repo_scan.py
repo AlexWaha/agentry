@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Repository autodetect for onboarding (FR-60, FR-61).
+"""Repository autodetect for onboarding.
 
 Finds every git repository of a workspace, proposes a stack for each from the
 manifests it holds, and - once the User has corrected the proposal - writes the
-confirmed table into `repos{}` (contract C-3) and `lanes{}` (contract C-4) of
+confirmed table into `repos{}` and `lanes{}` of
 `.agentry/pipeline.json`. Detect and propose, never assume: a directory with a
 `.git` and no recognised manifest is listed with stack `unknown`, not omitted.
 
@@ -12,7 +12,7 @@ step A1 inspects; Phase A reads it per repo, there is no second detector.
 
 The scan walks the workspace root plus one and two levels down, the same depth
 `git_state.repos()` and `codebase_sync.py` use. A directory that cannot be read
-is reported on stderr and skipped (NFR-4): onboarding never aborts over one.
+is reported on stderr and skipped: onboarding never aborts over one.
 
 `--write` edits the config as TEXT. It replaces the value of the top-level
 `repos` and `lanes` keys (or inserts them when absent) and copies every other
@@ -180,7 +180,7 @@ def build_config(rows: list[dict], existing: dict) -> tuple[dict, dict]:
 
     A row is {key?, path, stack?, stages?, lane?}. Gate commands are not
     something a manifest scan knows, so a row without `stages` keeps the stages
-    the config already holds for that key, else none (an explicit pass, FR-43).
+    the config already holds for that key, else none (an explicit pass).
     Lanes: a row's own `lane` wins; otherwise the first such row takes `default`
     (it receives tasks with an empty `repo:`) and every later one is named after
     its repo key. Exactly one repo per lane, so a repeated lane name is refused.
@@ -359,8 +359,8 @@ def refuse_unattested_live_write(path: Path) -> None:
     The gates know a subagent from the hook payload (agent_id / agent_type keys,
     a .../subagents/ transcript path). A script run through Bash receives no
     payload, and CLAUDE_PID, the one session identifier its environment carries,
-    is the same in the orchestrator's shell and in a subagent's (busy.py,
-    measured), so the caller cannot be told apart from here. Detection is
+    is the same in the orchestrator's shell and in a subagent's (busy.py), so the
+    caller cannot be told apart from here. Detection is
     unavailable, so inside Claude Code the write is denied unless the
     orchestrator attests the main thread with AGENTRY_MAIN_THREAD=1. A person's
     own terminal (no CLAUDECODE) is not a subagent and writes freely, as does any

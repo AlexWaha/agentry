@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""One git worktree per task: the single owner of worktree facts (epic-0004).
+"""One git worktree per task: the single owner of worktree facts.
 
 With `worktrees.enabled` in pipeline.json, registering a task cuts its branch and
 checks it out in its own directory, `<repo path>-wt/<task>` beside the repo
-(`src-wt/task-0130` for the repo `src`). The repo itself stays the TRUNK checkout.
+(`src-wt/task-NNNN` for the repo `src`). The repo itself stays the TRUNK checkout.
 Everything that creates, records, finds, uses or removes such a tree goes through
 this module, so no other file spells the layout.
 
@@ -155,7 +155,7 @@ def valid_path(rel: str, task: str = "") -> bool:
 
 
 def repo_dir(rel: str) -> Path | None:
-    """The repo a recorded tree belongs to (`src` for `src-wt/task-0130`); None when
+    """The repo a recorded tree belongs to (`src` for `src-wt/task-NNNN`); None when
     `rel` is not a valid tree path."""
     if not valid_path(rel):
         return None
@@ -728,12 +728,12 @@ def remove(task: str) -> dict:
     A dirty or locked tree is refused before anything is deleted, so it is not
     retried. A tree held open by another process is different: on Windows git deletes
     its own bookkeeping first and fails on the directory, which leaves a clean but
-    unregistered leftover that git will never touch again (measured, task-0133 M2).
+    unregistered leftover that git will never touch again.
     Only within the call that saw that failure is the leftover deleted directly.
 
     Nothing is deleted through a link: a tree that is one, or has one on its path, is
     left; links INSIDE the tree are taken out first, because git follows a junction in
-    an ignored directory and deletes its target's files (measured, task-0133 M2b)."""
+    an ignored directory and deletes its target's files."""
     out = {"task": task, "removed": False, "left": False, "reason": ""}
     try:
         rows = _rows(" WHERE task = ?", (task,))
@@ -768,7 +768,7 @@ def _hint(task: str) -> str:
 
 
 def _step_out_of(tree: Path) -> None:
-    """A process cannot delete the directory it is standing in (measured: the same
+    """A process cannot delete the directory it is standing in (the same
     refusal as a child's cwd), and an orchestrator that `cd`ed into the tree to run
     advance.py is exactly that. Move this process to the workspace root first."""
     here, there = _real(os.getcwd()), _real(tree)

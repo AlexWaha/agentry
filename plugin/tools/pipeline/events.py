@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Append-only event journal for the pipeline (task-0046).
+"""Append-only event journal for the pipeline.
 
 run.db holds CURRENT state and overwrites history. This module is the history:
 one row per transition, gate run, rejection, approval, park and block, in a
@@ -34,7 +34,7 @@ Row vocabulary. `kind` is a closed set (KINDS). Conventions the writers follow:
 level grant). `at` is UTC, second resolution, written by this module.
 
 CLI:
-    python events.py --task task-0042          # per-task report (JSON)
+    python events.py --task task-NNNN          # per-task report (JSON)
     python events.py --summary [--since DATE]  # cross-task aggregates (JSON)
 """
 
@@ -166,8 +166,8 @@ def _init(conn: sqlite3.Connection, state_dir: Path) -> None:
     """Create the schema once. BEGIN IMMEDIATE serialises concurrent first
     writers: the loser re-checks and finds the table already there."""
     # WAL (persistent, set once) and synchronous=NORMAL drop the per-commit
-    # fsync: measured, four processes appending 50 events each starved one writer
-    # past the 2 s bound in rollback-journal mode. The journal is evidence, so
+    # fsync: with several processes appending, rollback-journal mode starves a
+    # writer past the 2 s bound. The journal is evidence, so
     # losing the last commit on power failure is acceptable.
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("BEGIN IMMEDIATE")
@@ -200,7 +200,7 @@ def _open_existing(strict: bool = False) -> sqlite3.Connection | None:
     """Read-side connection: never creates the file, and it cannot write it either
     (`mode=ro`), so a reader of the journal - the read-only dashboard included - can
     never change it. A missing file or table is None. Any error while opening or probing
-    is also None (NFR-6, the dashboard's fail-open) unless `strict`, which raises it as
+    is also None (the dashboard's fail-open) unless `strict`, which raises it as
     before: task_report() and summary() are strict, so the CLI reports a corrupt journal."""
     conn = None
     try:

@@ -32,7 +32,7 @@ Anything printed to stdout is injected into the session context, so every
 branch stays quiet unless it has something actionable to say (token economy).
 A bug here must never brick the session: every step swallows its own errors.
 
-Output channel (measured in the 2.1.295 binary): stdout that does not start with
+Output channel: stdout that does not start with
 `{` is plain text and becomes context; stdout that does is parsed as ONE JSON
 document, so plain lines and JSON cannot share it. Every step prints as before,
 into a buffer. Normally the buffer is printed unchanged. When a run is parked
@@ -66,8 +66,7 @@ ROOT = paths.PROJECT_ROOT
 def export_roots() -> None:
     """Hand both roots to the Bash tool by appending them to $CLAUDE_ENV_FILE.
 
-    Measured (docs/technical/plugin-probes-2.1.299.md, P2): CLAUDE_PROJECT_DIR and
-    CLAUDE_PLUGIN_ROOT reach hooks and nothing else; a Bash tool, a subagent's Bash
+    CLAUDE_PROJECT_DIR and CLAUDE_PLUGIN_ROOT reach hooks and nothing else; a Bash tool, a subagent's Bash
     tool and the `shell=True` children of both see neither. What a SessionStart hook
     writes into this file does reach all of them, so a script run from Bash
     (advance.py, approve.py, memory.py, a gate command) finds its project root, and

@@ -3,7 +3,7 @@
 
 A tiny SQLite store (stdlib only) holding one row per task that is currently
 moving through the execution pipeline. History does not live here: every write
-below also appends to the event journal (events.py, task-0046), which is
+below also appends to the event journal (events.py), which is
 evidence only and never read back to decide anything. Hook scripts
 (advance.py, gate.py, stop_gate.py, pretool_gate.py, approve.py) read and write
 through this module so the FSM decision is made by deterministic code, never by
@@ -75,10 +75,10 @@ LANE_ERROR = (
 # PreToolUse reads it as "deny this call" (so even Read and ls were denied) and
 # Stop reads it as "you may not stop". One typo in a lane name therefore left the
 # session with no tools and no way out, since the model cannot unset the parent
-# process environment. That is exactly the bricking NFR-4 forbids.
+# process environment. That is the bricking a hook must never cause.
 #
-# The checkpoint protection this used to raise for lives one layer down and is
-# unaffected: a task registered in lane X has no row in the DEFAULT store, and
+# The checkpoint protection lives one layer down: a task registered in lane X
+# has no row in the DEFAULT store, and
 # the fail-closed "no row in the run store" path in pretool_gate.handle_bash()
 # refuses commit and push, naming the lane in the message.
 _RAW_LANE = os.environ.get("PIPELINE_LANE", "").strip()
@@ -108,11 +108,11 @@ ST_IN_PROGRESS = "in_progress"
 ST_GATE_PASSED = "gate_passed"
 ST_GATE_FAILED = "gate_failed"
 ST_BLOCKED = "blocked"
-# Deliberately set aside by the User's force-majeure call (task-0059): registered,
+# Deliberately set aside by the User's force-majeure call: registered,
 # not driven, not holding the working tree. `stage` is left where it was and the
 # prior stage_status is kept in `paused_status`, so resume restores it exactly.
 ST_PAUSED = "paused"
-# Dropped on the User's decision (task-0122): `stage` is `done` although nothing
+# Dropped on the User's decision: `stage` is `done` although nothing
 # merged, and `abandon_reason` carries why. Set only by approve.py --abandon.
 ST_ABANDONED = "abandoned"
 
@@ -129,15 +129,15 @@ BUSY_TIMEOUT = 900
 
 
 # --- debt-checker fail-open, out loud -----------------------------------------
-# Every debt checker catches broadly and returns an empty result, because NFR-4
-# says a bug in a checker must not brick the conveyor. That is right and is not
-# in question. What was wrong is that it was SILENT: an empty list from a
-# crashed checker is byte-identical to an empty list from a clean tree, so one
-# typo turned enforcement into permission and the only symptom was that the
-# pipeline stopped complaining - which reads exactly like success.
+# Every debt checker catches broadly and returns an empty result, because a bug in
+# a checker must not brick the conveyor. The failure must not be SILENT, though:
+# an empty list from a crashed checker is byte-identical to an empty list from a
+# clean tree, so one typo would turn enforcement into permission and the only
+# symptom would be that the pipeline stops complaining - which reads exactly
+# like success.
 #
 # Lives here because state.py is already imported at the top of every hook and
-# nothing in this block can throw at import time (task-0077 Notes).
+# nothing in this block can throw at import time.
 CHECKS_SKIPPED: list[str] = []
 SKIPPED_PREFIX = "[debt-check-skipped]"
 
@@ -185,7 +185,7 @@ def load_pipeline() -> dict:
     return data if isinstance(data, dict) else {}
 
 
-# --- lanes{} (contract C-4, FR-45) ---------------------------------------------
+# --- lanes{} ---------------------------------------------
 
 DEFAULT_LANE = "default"
 
@@ -199,7 +199,7 @@ def lanes() -> dict[str, str]:
     """lane -> the one repo key it is bound to, from `lanes{}` in pipeline.json.
 
     `{}` means "no lane routing": the key is absent (a supported form, so silent)
-    or it is not an object (one stderr line). Both fail open per NFR-4, and the
+    or it is not an object (one stderr line). Both fail open, and the
     caller treats them alike - offer the whole backlog. An entry without a
     non-empty string `repo` is dropped with one stderr line and the others
     survive, so one bad lane cannot switch the rest off. Keys starting with `_`
@@ -270,13 +270,13 @@ def editing_stages(pipeline: dict, which: str = BUILD) -> tuple[str, ...]:
     of them holds the working tree, so they are serialized across tasks.
 
     "Holds the tree", not "writes code": the plan flow's documents are files in
-    this repository too, and reading the name literally is what left
-    pipelines.plan.editing_stages empty and plan runs undriven until task-0020.
+    this repository too, and reading the name literally would leave
+    pipelines.plan.editing_stages empty and plan runs undriven.
     Excluded are the stages an agent does NOT own - a checkpoint stage waiting on
     the User, and the terminal stage.
 
     An absent key falls back to the module constant for `build` and to nothing
-    for any other flow (NFR-4): a flow whose stages we cannot read drives no run
+    for any other flow: a flow whose stages we cannot read drives no run
     rather than driving every run."""
     block = (pipeline.get("pipelines") or {}).get(which) or {}
     raw = block.get("editing_stages")
@@ -355,16 +355,16 @@ def _late_columns() -> list[tuple[str, str]]:
         # The plan flow's checkpoint, mirroring commit_approved: an old run is never
         # pre-approved.
         ("plan_approved", "INTEGER DEFAULT 0"),
-        # Pause record (task-0059): the status the run had when it was paused, the
+        # Pause record: the status the run had when it was paused, the
         # User's reason, and whether the tree was clean or already committed.
         ("paused_status", "TEXT DEFAULT ''"),
         ("pause_reason", "TEXT DEFAULT ''"),
         ("pause_kind", "TEXT DEFAULT ''"),
-        # Why the User dropped the task (task-0122). Not a frozen field: it comes
+        # Why the User dropped the task. Not a frozen field: it comes
         # from the abandon command, never from the task file.
         ("abandon_reason", "TEXT DEFAULT ''"),
-        # The task's own git worktree, workspace-relative posix (`src-wt/task-0130`),
-        # or '' for a run that works in the repo itself (epic-0004). Not a frozen
+        # The task's own git worktree, workspace-relative posix (`src-wt/task-NNNN`),
+        # or '' for a run that works in the repo itself. Not a frozen
         # field: it comes from registration, never from the task file, and only
         # create_run writes it.
         ("worktree", "TEXT DEFAULT ''"),
@@ -372,11 +372,11 @@ def _late_columns() -> list[tuple[str, str]]:
         # commits (advance.py); at the retry budget it blocks instead of looping.
         ("stale_sendbacks", "INTEGER DEFAULT 0"),
         # The change-set binding of the tree the User read at the commit checkpoint
-        # (pretool_gate.tree_binding), '' when none is recorded (task-0134). Not a
+        # (pretool_gate.tree_binding), '' when none is recorded. Not a
         # frozen field: only the commit park and the commit approval write it, and it
         # is cleared wherever commit_approved is.
         ("approved_tree", "TEXT DEFAULT ''"),
-        # Task-file decisions frozen at registration (task-0124): the closure sweep,
+        # Task-file decisions frozen at registration: the closure sweep,
         # the umbrella debt cover, the commit-tag branch rule and the repo scoping
         # read these columns, never the file, which the agent being judged can
         # rewrite after the User's approval.
@@ -433,7 +433,7 @@ def all_runs(conn: sqlite3.Connection) -> list[dict]:
     return [dict(r) for r in rows]
 
 
-# --- event journal (task-0046) ----------------------------------------------------
+# --- event journal ----------------------------------------------------
 # Every run-store write below is mirrored into events.py AFTER its commit. The
 # journal is append-only evidence: nothing here or anywhere reads it to decide a
 # transition, and a failed append is reported on stderr and ignored.
@@ -903,7 +903,7 @@ def covering_umbrella(task: str, conn: sqlite3.Connection | None = None) -> str 
     cancels no debt. The row must also be at stage `done` with the commit approved:
     a registered umbrella whose file was merely moved to done/ by hand has been
     through neither the pipeline nor the User's diff, and covers nothing. An
-    abandoned umbrella (task-0122) covers nothing either: abandon leaves the
+    abandoned umbrella covers nothing either: abandon leaves the
     approval flags as they were, and work that never merged is documented by no one.
 
     `conn` is the caller's open run-store connection; given one it is used and left

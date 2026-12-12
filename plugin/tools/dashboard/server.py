@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Agentry dashboard server: a read-only, stdlib-only view of one project (spec-0002).
+"""Agentry dashboard server: a read-only, stdlib-only view of one project.
 
 Started by `/agentry:dashboard`; one process per project. It serves the committed SPA build
 (`dist/`), the versioned REST API under /api/v1 and the WebSocket at /ws (ws.py, watch.py).
 Every SQLite store is opened `mode=ro` (stores.py) and no code path writes anything.
 
-Security model (FR-54 to FR-63): binds 127.0.0.1 only and exclusively, a per-launch token in
+Security model: binds 127.0.0.1 only and exclusively, a per-launch token in
 memory compared with hmac.compare_digest, Host / Origin / Sec-Fetch-Site checks, no CORS,
 a strict CSP and static paths that cannot leave dist/. The token appears once, inside the
 launch URL printed to stdout; nothing else is ever written to stdout. Logs are silent and
@@ -115,7 +115,7 @@ def preferred_port(project_root: Path) -> int:
 
 class DashboardServer(ThreadingHTTPServer):
     """Loopback only. No SO_REUSEADDR, and on Windows SO_EXCLUSIVEADDRUSE: a second
-    process can never bind a port this one holds (FR-54)."""
+    process can never bind a port this one holds."""
 
     allow_reuse_address = False
     request_queue_size = 64
@@ -171,7 +171,7 @@ class Handler(BaseHTTPRequestHandler):
         return SERVER_NAME
 
     def log_message(self, format, *args) -> None:
-        """The per-request access log is silenced (FR-63)."""
+        """The per-request access log is silenced."""
 
     # ---- responses ---------------------------------------------------------------
 
@@ -248,7 +248,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._error(403, "forbidden_host", "Host header not allowed")
         is_ws = path == "/ws"
         if not is_ws and "websocket" in self.headers.get("Upgrade", "").lower():
-            return self._not_found()  # only /ws upgrades (FR-39)
+            return self._not_found()  # only /ws upgrades
         if is_ws or path == "/api" or path.startswith("/api/"):
             denied = self._check_origin(ctx, require_origin=is_ws)
             if denied:
@@ -342,7 +342,7 @@ class Handler(BaseHTTPRequestHandler):
 # --------------------------------------------------------------------------- process
 
 def bind_server(preferred: int) -> DashboardServer:
-    """Bind the preferred port, else the next nine, else an OS-assigned one (FR-68)."""
+    """Bind the preferred port, else the next nine, else an OS-assigned one."""
     last: OSError | None = None
     for port in [*range(preferred, preferred + PORT_FALLBACKS + 1), 0]:
         try:

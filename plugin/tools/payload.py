@@ -1,20 +1,18 @@
 #!/usr/bin/env python3
-"""FR-35 - count the dispatch payload, in tokens, for every injection path.
+"""Count the dispatch payload, in tokens, for every injection path.
 
-Phase 1's target is a number (NFR-1: a dev agent starts a dispatch under 40,000
-tokens, down from roughly 145,000) and "much smaller now" is not the number.
-This script produces it and is committed so the number can be re-produced rather
-than quoted.
+The target is a number (a dev agent starts a dispatch under 40,000 tokens) and
+"much smaller" is not the number. This script produces it so the number can be
+re-produced rather than quoted.
 
 The payload is what a dispatched agent's context already holds before it reads
-anything of its own. Per spec-0001 that is: the root CLAUDE.md, .claude/CLAUDE.md
+anything of its own. That is: the root CLAUDE.md, .claude/CLAUDE.md
 with its @import set, the agent definition file, and all SubagentStart hook
 output from the project settings file and this checkout's plugin/hooks/hooks.json
 (see Harness.layers_read: user, local, managed and other plugins' hooks are not
-read, so every total is a FLOOR and is printed as one). Skills are measured too -
-an agent's `skills:` files are preloaded the same way and the spec's list simply
-predates noticing them - but they are broken out on their own line so a
-spec-conformant subtotal is still readable.
+read, so every total is a FLOOR and is printed as one). Skills are counted too -
+an agent's `skills:` files are preloaded the same way - but they are broken out
+on their own line so a subtotal without them is still readable.
 
 Two kinds of number, never blurred (the `how` column says which):
   measured  the hook was RUN, with a SubagentStart payload naming the agent, and
@@ -53,11 +51,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import paths
 
-# The conversion, fixed by FR-35 and declared here rather than folded into an
+# The conversion, declared here rather than folded into an
 # expression so the arithmetic is auditable. Four characters per token is a
 # rule of thumb for English prose; it is not a tokenizer. Every number this
-# script prints inherits that approximation, and the DoD forbids moving this
-# value to reach the target.
+# script prints inherits that approximation; do not move this value to reach a
+# target.
 TOKEN_CHARS = 4
 
 DEFAULT_ROOT = paths.PROJECT_ROOT
@@ -146,7 +144,7 @@ class Row:
 
 
 class Harness:
-    """One checkout, so `--root` can point at the pre-Phase-1 tree."""
+    """One checkout, so `--root` can point at any tree."""
 
     def __init__(self, root: Path):
         self.root = root.resolve()
@@ -163,7 +161,7 @@ class Harness:
 
     def hooks(self) -> dict:
         """The agentry plugin's hook registrations (plugin/hooks/hooks.json), the
-        only place this harness registers hooks since task-0038."""
+        only place this harness registers hooks."""
         try:
             return json.loads(read(self.root / LAYER_PLUGIN) or "{}").get("hooks", {})
         except ValueError:
@@ -220,11 +218,9 @@ class Harness:
         Modelled on the walk rather than on the @import list because the walk is
         what actually loads them - .claude/CLAUDE.md says so itself, and the
         @rules/ lines exist as a live include naming the same files, in case a
-        build ships without the walk. The distinction is not academic: measured
-        on this repository, the pre-Phase-1 tree at 623d4e1 has 20 rule files, an
-        empty claudeMdExcludes and ZERO @rules/ lines, so reading the @import
-        list would have scored its always-loaded rules at nothing and reported a
-        baseline far below the truth.
+        build ships without the walk. The distinction matters: a tree with rule files,
+        an empty claudeMdExcludes and ZERO @rules/ lines would score its
+        always-loaded rules at nothing if the @import list were read.
         """
         try:
             files = sorted(self.rules_dir.glob("*.md"))
@@ -305,7 +301,7 @@ class Harness:
         try:
             block = json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"]
         except (ValueError, KeyError, TypeError):
-            # Plain stdout is DISCARDED on SubagentStart (task-0081), so text
+            # Plain stdout is DISCARDED on SubagentStart, so text
             # outside the envelope reaches no agent and is worth zero here. Say
             # so rather than counting it.
             return "", f"stdout is not a SubagentStart envelope, delivers nothing ({len(proc.stdout)} chars)"
@@ -318,7 +314,7 @@ class Harness:
 
         rows = []
         if re.search(r"^omitClaudeMd: *true$", front, re.MULTILINE):
-            # task-0106: the agent runs without any CLAUDE.md or rules-walk file,
+            # The agent runs without any CLAUDE.md or rules-walk file,
             # so none of those three rows is in its context. The core set reaches
             # it through its own `rules:` key, and that is counted as the
             # inject_rules.py hook row below.

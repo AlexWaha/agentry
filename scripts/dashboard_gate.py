@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Gate for the dashboard SPA sources in dashboard/ (FR-118).
+"""Gate for the dashboard SPA sources in dashboard/.
 
     python scripts/dashboard_gate.py typecheck|test|lint
 

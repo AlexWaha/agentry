@@ -1,10 +1,10 @@
-"""Read-only data access for the dashboard server (spec-0002 FR-1 to FR-3, FR-10, FR-15).
+"""Read-only data access for the dashboard server.
 
 Everything the views read from disk goes through this module:
 
-  * ro_connect is the ONLY sqlite3.connect in plugin/tools/dashboard/ (FR-1). It opens
-    the store `mode=ro`, returns None for a missing file and creates nothing (FR-2). A
-    connection never outlives the request that opened it (FR-3): use store() so the
+  * ro_connect is the ONLY sqlite3.connect in plugin/tools/dashboard/. It opens
+    the store `mode=ro`, returns None for a missing file and creates nothing. A
+    connection never outlives the request that opened it: use store() so the
     close sits in a finally block.
   * lane discovery, task / epic parsing with a stat-keyed cache, the paging and query
     parameter helpers, the error type the server turns into the JSON error body.
@@ -94,9 +94,9 @@ def ro_connect(path: Path) -> sqlite3.Connection | None:
             return None
         raise
     conn.row_factory = sqlite3.Row
-    # SQLite's busy handler overshoots its budget on Windows (measured: timeout=1 waits 1.8 s,
+    # SQLite's busy handler overshoots its budget on Windows (timeout=1 waits about 1.8 s,
     # because every sleep is rounded up to the 15.6 ms clock tick). Half a second keeps a locked
-    # store's 503 under the 1.5 s of FR-14 there, and costs nothing where the clock is finer.
+    # store's 503 under 1.5 s there, and costs nothing where the clock is finer.
     conn.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
     return conn
 
@@ -270,7 +270,7 @@ _DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 class Params:
     """Validated view of a request's query string. Every bad value adds to `errors`;
-    check() raises the single 422 listing all of them (FR-12). A blank value is the
+    check() raises the single 422 listing all of them. A blank value is the
     same as an absent one."""
 
     def __init__(self, raw: dict[str, str]) -> None:
@@ -359,8 +359,8 @@ def path_id(value: str, field: str = "id") -> str:
 
 def iso_z(value) -> str:
     """Any ISO-ish date or timestamp as `YYYY-MM-DDTHH:MM:SSZ` (UTC), "" when absent or
-    unreadable. A bare date is midnight UTC, which keeps FR-15 true for task and memory
-    rows that only record a day."""
+    unreadable. A bare date is midnight UTC, which keeps task and memory
+    rows that only record a day comparable with timestamps."""
     text = str(value or "").strip()
     if not text:
         return ""
@@ -469,7 +469,7 @@ def cached_parse(entries: list, parse, cache: dict, cap: int = HEAD_CAP_BYTES) -
 
     A listing of a thousand documents then costs a directory scan, not a thousand file
     reads. The misses are read by a small pool: the first read of a fresh file is slow on a
-    machine that scans new files (measured: 3 ms each, 3 s for a thousand tasks), and the
+    machine that scans new files (a few ms each, seconds for a thousand tasks), and the
     waits overlap. The returned values are shared with the cache and must not be modified.
 
     A file that vanished before its stat holds `None` in the result (which stays aligned

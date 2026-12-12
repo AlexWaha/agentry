@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Swarm zones (task-0060 S2): declare, prove disjoint, freeze, look up.
+"""Swarm zones: declare, prove disjoint, freeze, look up.
 
 The orchestrator writes a `## Zones` table on the swarm board:
 
     | zone   | paths                          |
     |--------|--------------------------------|
-    | 0060-S2| `plugin/tools/pipeline/zones.py`, `docs/zones/**` |
+    | zone-a | `plugin/tools/pipeline/zones.py`, `docs/zones/**` |
 
 A path is an exact repo-relative file or `dir/**` (everything below dir). Nothing
 else is accepted, so overlap is decidable by comparing path segments.
@@ -15,7 +15,7 @@ covers through a `dir/**`, then freezes the map to `.agentry/state/zones.json`
 (the state directory is agent-unwritable). The frozen map is honoured only while
 the task sits at implement or test. `--release --task T` deletes the frozen map when it
 is T's (the orchestrator's way to unfreeze; agent_gate refuses every subagent the
-script). `owner_of(path)` and `zone_for_agent(...)` are what agent_gate (S3) calls.
+script). `owner_of(path)` and `zone_for_agent(...)` are what agent_gate calls.
 
 Paths compare case-insensitively with `/` separators, as on the Windows host.
 """
@@ -37,14 +37,14 @@ LIVE_STAGES = ("implement", "test")
 # What task_stage() returns when run.db exists but cannot be read (locked, corrupt, a
 # permission error). It is not a stage and not None: None means "the task has no run", and
 # a reader that took an unreadable database for that would read the map as dormant and
-# stop fencing the dev agents (SEC-A M5 of task-0120).
+# stop fencing the dev agents.
 STAGE_UNREADABLE = "<unreadable>"
 ZONES_FILE = "zones.json"
 TASK_RE = re.compile(r"^task-\d+$")
 ZONE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 AGENT_ID_RE = re.compile(r"^[A-Za-z0-9]{1,64}$")
 ZONE_LINE_RE = re.compile(r"^[ \t]*Swarm zone:[ \t]*([A-Za-z0-9][A-Za-z0-9._-]*)[ \t]*$", re.MULTILINE)
-# The identity line of a task that works in its own worktree (task-0134): a task id alone on
+# The identity line of a task that works in its own worktree: a task id alone on
 # its line, the same grammar as the zone line. A path, a second value or a mid-line mention
 # does not match, so the line cannot be forged by text that merely mentions it.
 TASK_LINE_RE = re.compile(r"^[ \t]*Task worktree:[ \t]*(task-[0-9]+)[ \t]*$", re.MULTILINE)
@@ -226,7 +226,7 @@ def task_stage(task: str) -> str | None:
 def load() -> dict | None:
     """The frozen map, or None when there is none, it is unreadable, or its task
     is no longer at implement/test (or its stage cannot be read). None is never a
-    licence: S3 denies on it unless the map is well-formed AND its task was read at a
+    licence: agent_gate denies on it unless the map is well-formed AND its task was read at a
     stage outside implement/test (agent_gate.map_is_dormant)."""
     try:
         data = json.loads(zones_path().read_text(encoding="utf-8"))

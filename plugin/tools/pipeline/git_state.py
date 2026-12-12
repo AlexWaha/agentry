@@ -52,7 +52,7 @@ def _warn(message: str) -> None:
 
 
 def _valid_entry(key: str, raw: object) -> dict | None:
-    """One repos{} entry in contract C-3 shape, normalised, or None with the
+    """One repos{} entry, normalised, or None with the
     reason on stderr. A bad entry is dropped on its own, so one typo does not
     take the other repos down with it."""
     if not isinstance(raw, dict):
@@ -80,7 +80,7 @@ def _valid_entry(key: str, raw: object) -> dict | None:
 
 
 def repo_entries() -> dict[str, dict]:
-    """The `repos{}` object of pipeline.json (contract C-3), validated.
+    """The `repos{}` object of pipeline.json, validated.
 
     Maps repo key -> {"path", "stack", "stages"}; `stages` maps a stage name to
     its command list, and a stage that is absent or empty means "no gate here".
@@ -143,7 +143,7 @@ def is_repo_root(path: Path) -> bool:
     file (a submodule checkout, a repo made with --separate-git-dir) that is not a
     LINKED WORKTREE's. A linked worktree's `.git` file points at
     `<common git dir>/worktrees/<name>`; it is a second checkout of a repo already
-    listed, never a repo of its own (epic-0004), so `src-wt/task-0130` is never
+    listed, never a repo of its own, so `src-wt/task-NNNN` is never
     scanned, fetched or merge-checked as if it were one."""
     git = Path(path) / ".git"
     try:
@@ -186,8 +186,7 @@ def trunk(repo: Path) -> str:
     In `solo` workflow mode the task branch is merged into the trunk locally and
     the trunk is pushed later, or there is no remote at all - so origin/main is
     either behind or missing, and every task whose work sits on local main reads
-    as unmerged forever. Measured: task-0003 sat at awaiting_human=merge with
-    main genuinely carrying it.
+    as unmerged forever.
 
     Local wins when it is not behind the remote, so the union of local and
     pushed history is what merge detection is compared against. When neither ref
@@ -204,11 +203,11 @@ def trunk(repo: Path) -> str:
 def merged_into_main(repo: Path, ref: str) -> bool | None:
     """True only when the trunk carries WORK that arrived from ref.
 
-    Containment of the branch POINTER is not that, and used to be what this
-    answered. A branch freshly cut from main is trivially an ancestor of it
-    while carrying nothing - the state every task starts in - so the old
-    ancestry test said True in the window between `git checkout -b` and the
-    first commit, and `done` could retire a task that shipped nothing.
+    Containment of the branch POINTER is not that. A branch freshly cut from main
+    is trivially an ancestor of it while carrying nothing - the state every task
+    starts in - so an ancestry test would say True in the window between
+    `git checkout -b` and the first commit, and `done` could retire a task that
+    shipped nothing.
 
     The positive evidence is the shape of a merge: a merged branch tip sits on
     the SIDE of a merge commit, off the trunk's first-parent chain, so the trunk
@@ -244,7 +243,7 @@ def task_in_main(repo: Path, task: str) -> bool | None:
     Reads the commit log rather than the branch tip, because a squash merge
     leaves the branch itself outside main while its content is in.
 
-    Three spellings count, because three of them occur in practice:
+    Three spellings count:
 
       [task-0004]                  the convention rules/git-workflow.md asks for,
                                    leading a line of the message (leading blanks
@@ -261,7 +260,7 @@ def task_in_main(repo: Path, task: str) -> bool | None:
 
     The bracketed arm is anchored to the start of a line too. Unanchored, any
     commit that merely MENTIONED `[task-0004]` mid-sentence ("revert the fix from
-    [task-0004]") read as that task's own merge, which closed a run that had
+    [task-0004]") would read as that task's own merge and close a run that had
     skipped its commit checkpoint.
 
     Both non-bracketed arms need a TERMINATOR, or the id is only a prefix and
@@ -273,14 +272,12 @@ def task_in_main(repo: Path, task: str) -> bool | None:
         both of which are commits ABOUT the task, not the task's own subject.
       - the merge arm ends on a character that cannot continue the id
         (`[^0-9a-z]`, which the closing quote satisfies), so
-        `Merge branch 'x/task-00041'` no longer closes task-0004.
+        `Merge branch 'x/task-00041'` does not close task-0004.
 
     Anchored with -E throughout.
 
-    Not ported: `fin.local`'s fourth arm, `sub-task-0004:`. It serves the
-    one-branch-per-epic convention, which the FR-4 inventory flagged as needing
-    a User decision and did NOT port - an arm matching a convention this template
-    does not have would be dead on arrival."""
+    There is no `sub-task-0004:` arm: it would serve a one-branch-per-epic
+    convention this template does not have."""
     code, out = _git(repo, "log", trunk(repo), "--oneline", "-E",
                      f"--grep=(^[[:space:]]*\\[{task}\\]|^{task}:"
                      f"|^Merge branch '[^']*{task}[^0-9a-z])", "-1")
@@ -398,10 +395,10 @@ def repos_for_task(task: str) -> list[Path]:
     """The repos a task may legitimately live in.
 
     Task ids are allocated per WORKSPACE and consumed per REPO, so they collide.
-    Measured in the `fin.local` tree: a frontend branch
-    `enhancement/task-1236-calendar-redesign` existed while an unrelated backend
-    task-1236 was waiting to close, and an unscoped scan read that stranger as
-    "not merged yet" and parked the backend task forever. A task declaring
+    Example: a frontend branch `enhancement/task-1236-calendar-redesign` can
+    exist while an unrelated backend task-1236 is waiting to close, and an
+    unscoped scan would read that stranger as "not merged yet" and park the
+    backend task forever. A task declaring
     `repo:` is only ever asked about that repo.
 
     Two cases, and they fail in opposite directions on purpose:

@@ -13,7 +13,7 @@ asking the User):
   assisted  commit without asking. The User starts each task, and the conveyor
             stops after the current one. `take` is not granted here: taking
             the next task is the one thing that tells `auto` apart from
-            `assisted` (task-0050).
+            `assisted`.
   auto      the same, plus taking the next ready backlog task on its own once
             the current one is done (the Stop hook's pickup reads `take`), plus
             the push of the WORK branch. For a night run.

@@ -5,11 +5,10 @@ advance.py answers a refusal as JSON in a Bash tool result, which only the model
 reads. When the refusal carries a `human` sentence (today: the spec is not
 approved), this hook prints a fixed sentence for it as the hook's `systemMessage`
 (the command must really run advance.py; see human_line), which Claude Code
-shows to the person as "PostToolUse:Bash says: ...". Measured on claude.exe
-2.1.295 with a real PostToolUse hook: the payload carries `tool_response.stdout`
+shows to the person as "PostToolUse:Bash says: ...". The payload carries `tool_response.stdout`
 as a string, and a top-level `systemMessage` from exit 0 reaches the terminal.
 
-Task-0114, FR-50. Prints nothing and exits 0 on anything else, malformed input
+Prints nothing and exits 0 on anything else, malformed input
 included: this hook runs after the tool call and cannot deny anything, and the
 refusal itself was decided by advance.py before it ever got here.
 """

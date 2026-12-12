@@ -21,10 +21,7 @@ handoff baseline lacks a valid handoff doc (see tools/pipeline/handoff.py) -
 the incoming task's assignee must document the previous task first.
 
 Memory gate: and then refused again while any completed task above the memory
-baseline lacks its stamp (see tools/memory/update.py). The two are one sentence
-in rules/pipeline.md and only the first half was enforced here - this file
-contained the word `memory` zero times, so two tasks ran the whole pipeline and
-closed undistilled with nothing objecting (task-0066). Handoff first, memory
+baseline lacks its stamp (see tools/memory/update.py). Handoff first, memory
 second: the rows are distilled FROM the doc.
 
 Merge evidence: the `done` stage resolves through git_state.py, and only a
@@ -38,9 +35,9 @@ same way a long gate does, so mark the stage busy around the dispatch instead of
 hand-writing the marker JSON.
 
 CLI:
-    python advance.py --task task-0007 --type feature
-    python advance.py --task task-0007 --busy implement   # subagent dispatched
-    python advance.py --task task-0007 --idle             # subagent returned
+    python advance.py --task task-NNNN --type feature
+    python advance.py --task task-NNNN --busy implement   # subagent dispatched
+    python advance.py --task task-NNNN --idle             # subagent returned
 """
 
 from __future__ import annotations
@@ -67,8 +64,8 @@ FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?)\n---\s*\n", re.DOTALL)
 CRITERIA_RE = re.compile(r"##\s*Acceptance Criteria\s*\n(.*?)(\n##\s|\Z)", re.DOTALL)
 CHECKBOX_RE = re.compile(r"-\s*\[[ x]\]")
 
-# The one refusal that waits on the User rather than on an agent (task-0114,
-# FR-50): the spec is not approved. Every other refusal is work for an agent.
+# The one refusal that waits on the User rather than on an agent: the spec is
+# not approved. Every other refusal is work for an agent.
 # The marker is shared by the refusal text and refusal_human(), so the two
 # cannot drift apart.
 SPEC_NOT_APPROVED = "only an approved spec may be implemented"
@@ -92,11 +89,10 @@ def _frontmatter(text: str) -> dict:
 def handoff_debt() -> list:
     """Completed tasks lacking a valid handoff doc (tools/pipeline/handoff.py).
 
-    Same reason for its own handler as memory_debt below, and it is not
-    hypothetical: this call sat bare under check_task_ready's blanket
-    `except Exception: return ""` for its whole life, so a broken handoff.py
-    did not merely switch off the handoff gate - it returned "allow" past the
-    acceptance-criteria check and the spec-approval gate too, which are the
+    Same reason for its own handler as memory_debt below: under
+    check_task_ready's blanket `except Exception: return ""` a broken handoff.py
+    would not merely switch off the handoff gate - it would return "allow" past
+    the acceptance-criteria check and the spec-approval gate too, which are the
     pipeline's floor. One checker's failure may only disable that checker."""
     try:
         import handoff
@@ -217,7 +213,7 @@ def refusal_human(task: str, refusal: str) -> str:
     The model reads `message` in the Bash tool result; the person reads this,
     through hooks/refusal_notice.py (PostToolUse on Bash). NEVER raises: a message
     that cannot be built is dropped and the refusal stands - the task is still
-    not registered (supervisor decision on task-0114, over the NFR-4 wording)."""
+    not registered (a refusal stands even when its message cannot be built)."""
     try:
         if SPEC_NOT_APPROVED in refusal:
             return SPEC_NOT_APPROVED_HUMAN.format(task=task)
@@ -380,10 +376,10 @@ def stage_checkpoints(stage_def: dict) -> list:
     protected branch is still refused, except the trunk itself under the
     one-shot approval recorded by approve.py --trunk-push.
 
-    Every declared checkpoint is returned, in any pipeline. This used to filter
-    to the names in APPROVAL_FIELD, which silently dropped the plan flow's `plan`
-    and let a hand-run advance.py walk `approval` to `breakdown` (task-0089). A
-    name with no approval field is not dropped now - the park branch refuses it."""
+    Every declared checkpoint is returned, in any pipeline, so the plan flow's
+    `plan` is never dropped and a hand-run advance.py cannot walk `approval` to
+    `breakdown`. A name with no approval field is not dropped - the park branch
+    refuses it."""
     checkpoints = [str(c).lower() for c in (stage_def.get("checkpoints") or [])]
     if pretool_gate.workflow_mode() == pretool_gate.WORKFLOW_SOLO:
         checkpoints = [c for c in checkpoints if c != approvals.PUSH]
@@ -394,7 +390,7 @@ def start_stage(pipeline: dict, which: str, task_type: str) -> str:
     """The stage a new run of `task_type` starts at: the first one whose
     `skip_for_types` does not name the type (case-insensitive).
 
-    This is where small work skips the build flow's plan step (task-0045), as
+    This is where small work skips the build flow's plan step, as
     configuration and not as a per-task flag: the User's rule is "bugfix and
     techdebt skip it, feature always asks", and approvals.never_granted() still
     refuses the plan at every level. Read once, at registration - a run in
@@ -665,13 +661,11 @@ def main() -> int:
 
     # A stage name the config does not define is a dead end, not a pass. Such a
     # stage has no exit_gate, and gate.py reports a missing gate as configured
-    # AND passed, so the run used to be written stage=NULL under an "advanced"
-    # message - after which next_stage(None) is also None and every later call
-    # advanced from nothing to nothing. Worse, NULL is in neither the editing
-    # set nor awaiting_human, so the Stop hook read a free slot and branched new
-    # work onto the stranded task's dirty tree. Writing NULL and reporting
-    # success is not failing open (NFR-4), it is failing silently: refuse to
-    # guess, name the unknown stage, and point at the way back.
+    # AND passed, so advancing would write stage=NULL: next_stage(None) is also
+    # None, and NULL is in neither the editing set nor awaiting_human, so the
+    # Stop hook would read a free slot and branch new work onto the stranded
+    # task's dirty tree. Refuse to guess, name the unknown stage, and point at
+    # the way back.
     if cur not in names:
         state.set_fields(conn, args.task, stage_status=state.ST_BLOCKED,
                          reason=f"stage '{cur}' is not part of the {which} flow")
@@ -728,7 +722,7 @@ def main() -> int:
         nxt = state.next_stage(pipeline, cur, which) or "done"
         if pending is None:
             # The stage after the checkpoints: `done` for build's `ready`, the
-            # breakdown for the plan flow's `approval`. Both used to be `done`.
+            # breakdown for the plan flow's `approval`.
             fields = {"stage": nxt, "awaiting_human": "",
                       "stage_status": (state.ST_GATE_PASSED if nxt == "done"
                                        else state.ST_IN_PROGRESS)}
@@ -805,7 +799,7 @@ def main() -> int:
             message += (f" The approval binds change set {bound[:12]}: a byte changed after the "
                         f"diff is shown (formatter, late edit) voids it, and advance.py parks "
                         f"the task again.")
-        # The one place the User is handed the commit diff (FR-53/54). deliver()
+        # The one place the User is handed the commit diff. deliver()
         # answers "" unless the run is genuinely parked on an unapproved commit,
         # so an auto-approved commit gets nothing here.
         if run["awaiting_human"] == "commit":

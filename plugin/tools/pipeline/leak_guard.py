@@ -1,4 +1,4 @@
-"""Leak guard (task-0041): refuse to publish project-internal `.agentry/` files.
+"""Leak guard: refuse to publish project-internal `.agentry/` files.
 
 The rule is one boundary test. `<remote>/<trunk>` is the already-published state
 (`origin/main` by default: the trunk is `main_branch` in pipeline.json, read by

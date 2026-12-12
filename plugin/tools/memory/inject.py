@@ -7,59 +7,43 @@ Wired in plugin/hooks/hooks.json (SubagentStart hooks, matcher per agent type):
   --kinds lesson,pattern          spec-writing agents
   --kinds lesson                  implementing / reviewing agents
 
-This used to print the HEAD of a markdown layer file under a line cap, so an
-agent received whatever sat at the top of the file - on a real project 37k
-tokens of lessons before it read a line of code. Now the store ranks rows
-against the task text with FTS5/bm25 and only the top matches go in, under a
-hard byte budget. The injected block states its row count: a thin result must
+The store ranks rows against the task text with FTS5/bm25 and only the top
+matches go in, under a hard byte budget. The injected block states its row count: a thin result must
 be visible, not silent. Zero matches print nothing at all.
 
-Delivery is the JSON envelope, not plain stdout (task-0081):
+Delivery is the JSON envelope, not plain stdout:
 
   {"hookSpecificOutput": {"hookEventName": "SubagentStart",
                           "additionalContext": "<block>"}}
 
 Claude Code DISCARDS plain stdout on SubagentStart - only
-`hookSpecificOutput.additionalContext` reaches the dispatched agent (binary
-2.1.269 declares exactly that key for this event, and the ponytail plugin's
-own hook carries the same comment; re-measured live on 2.1.296 on 2026-10-13:
-a probe agent held the envelope markers and not the plain-stdout marker, see
-docs/technical/claude-code-2.1.296-delta.md, section 4). This file printed the block raw from the
-day it was written, so retrieval delivered nothing to anybody: measured by a
-probe agent that reported `## Project memory:` absent from its own context
-while a sibling hook using the envelope was present. `json.dumps` runs with
-its default ensure_ascii=True on purpose - the store holds arrows and
+`hookSpecificOutput.additionalContext` reaches the dispatched agent
+(docs/technical/claude-code-2.1.296-delta.md, section 4). `json.dumps` runs
+with its default ensure_ascii=True on purpose - the store holds arrows and
 Cyrillic, and a cp1252 stdout on Windows would raise UnicodeEncodeError into
-main()'s blanket handler, recreating exactly this silent no-op.
+main()'s blanket handler, a silent no-op.
 
 The QUERY IS THE ACTIVE TASK FILE(S), never the dispatch prompt. The live
 SubagentStart payload is {session_id, transcript_path, cwd, prompt_id?,
-permission_mode?, hook_event_name, agent_id, agent_type} - the binary builds
-it from the session fields plus those three (a hook that dumped stdin on
-2.1.296 received exactly session_id, transcript_path, cwd, prompt_id,
-agent_id, agent_type, hook_event_name), and there is no prompt,
-description or task field in it at all. A previous `payload_text()` scanned
-eight candidate key spellings and therefore always returned "", falling
-through to the task file silently; it is gone rather than kept as
-forward-compatible decoration, because that fallback is what hid the missing
-envelope. The parent transcript at transcript_path does hold the dispatch
-text, but parsing an undocumented internal JSONL inside a 10s hook to
-paraphrase the task file was rejected as cost without a measured gain.
+permission_mode?, hook_event_name, agent_id, agent_type}; there is no prompt,
+description or task field in it at all. The parent transcript at
+transcript_path does hold the dispatch text, but parsing an undocumented
+internal JSONL inside a 10s hook to paraphrase the task file costs more than
+it gains.
 
 Both size caps are configuration, not literals: `memory.inject_budget_bytes`
-and `memory.inject_row_chars` in .agentry/pipeline.json (contract C-5). The
-values below are the defaults used when a key is absent or unusable - the dial
-FR-35's measurement turns must be turnable without a code edit.
+and `memory.inject_row_chars` in .agentry/pipeline.json. The
+values below are the defaults used when a key is absent or unusable, so the
+dial can be turned without a code edit.
 `inject_budget_bytes` caps the BLOCK INSIDE the envelope; the JSON scaffolding
 and escaping sit outside it, so the emitted object is always somewhat larger
-than the budget. The alternative (capping the whole object) would make the
-delivered context shrink by an amount that depends on how many newlines and
-non-ASCII characters the matched rows happen to hold, and would silently
-invalidate task-0011's measurement of 3565 against the 3800-byte ceiling.
+than the budget. Capping the whole object instead would make the delivered
+context shrink by an amount that depends on how many newlines and non-ASCII
+characters the matched rows happen to hold.
 
 Fail-open by contract: a missing, empty or corrupt store injects nothing and
 exits 0. A missing, non-integer or absurd budget value falls back to the
-default and STILL emits the block (NFR-4). Memory retrieval must never block a
+default and STILL emits the block. Memory retrieval must never block a
 dispatch.
 """
 
@@ -96,16 +80,16 @@ KIND_LABEL = {"lesson": "lesson", "pattern": "pattern", "module": "module"}
 def cfg_int(key: str, default: int) -> int:
     """One `memory.<key>` integer from .agentry/pipeline.json, or `default`.
 
-    Fail-open per NFR-4, and the three refusals are deliberate. A bool is
+    Fail-open, and the three refusals are deliberate. A bool is
     rejected before the int check because `True` is an int in Python and would
     silently mean a one-byte budget. A string is rejected rather than coerced:
-    the spec says non-integer falls back. Zero and negative are absurd (they
+    non-integer falls back. Zero and negative are absurd (they
     describe no block at all) and fall back too.
 
     A small-but-positive value is HONOURED rather than overridden. render()
     never drops the last row, so the floor is the head line plus one capped
-    row: no budget can silence memory injection, which is what NFR-4 protects,
-    so there is nothing left for a minimum to defend against.
+    row: no budget can silence memory injection, so there is nothing left for a
+    minimum to defend against.
     """
     try:
         block = state.load_pipeline().get("memory")

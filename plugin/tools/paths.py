@@ -1,6 +1,6 @@
 """The two roots of the harness, defined once (and the stdin and stdout helpers hooks share).
 
-A plugin install splits the tree in two (spec-0001 FR-65):
+A plugin install splits the tree in two:
 
   PLUGIN_ROOT   where this code lives: scripts, skills, hook registration. It is
                 derived from this file's own location, so a worktree's
@@ -15,11 +15,11 @@ PROJECT_ROOT comes from the CLAUDE_PROJECT_DIR environment variable and from
 nothing else. There is deliberately no walk up from the cwd looking for
 `.agentry/pipeline.json`: this repository carries a tracked `.agentry/` template
 in `src/` and in every `src-wt/<task>/` worktree, so a walk would find the
-template and write run state into the wrong tree (task-0038 plan, section C4).
+template and write run state into the wrong tree.
 An unset variable is a hard stop with exit 2, never a guess.
 
-Where the variable is visible (measured, docs/technical/plugin-probes-2.1.299.md,
-P2): in every hook, and in a Bash tool only when the plugin's SessionStart hook
+Where the variable is visible (docs/technical/plugin-probes-2.1.299.md, P2):
+in every hook, and in a Bash tool only when the plugin's SessionStart hook
 exported it into $CLAUDE_ENV_FILE (hooks/session_start.py does). A script that
 starts a child session or a daemon sets it in the child's environment explicitly
 instead of inheriting it, because an inherited value can be stale.

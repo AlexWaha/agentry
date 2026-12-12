@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Which runs wait for the User, across every lane (task-0153).
+"""Which runs wait for the User, across every lane.
 
 One definition of "this run owes the User something", shared by the Stop hook
 (`stop_gate.owed_to_ceo`), the status line and the UserPromptSubmit reminder, so

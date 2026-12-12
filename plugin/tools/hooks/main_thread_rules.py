@@ -3,27 +3,24 @@
 
 Wired in plugin/hooks/hooks.json (SessionStart, fourth entry). The two files it
 carries describe work only the orchestrator does - the operating loop, the busy
-marker, force majeure, steering, the branch/commit/merge/push procedure - and
-task-0017 measured them at 48,574 of the core set's 93,321 bytes, paid by every
-agent dispatch for nothing. They left the core @import set and are named in
-claudeMdExcludes; this hook is the channel that keeps the main thread served.
-Design record: .agentry/plans/2026-09-16-task-0088-main-thread-rules.md.
+marker, force majeure, steering, the branch/commit/merge/push procedure - so
+every agent dispatch would pay for them for nothing. They sit outside the core
+@import set and are named in claudeMdExcludes; this hook is the channel that
+keeps the main thread served.
 
-Two measurements decide the shape (M1, M2 of that record, do not re-derive):
-SessionStart pushes each hook's raw stdout into the opening message list and
+Two facts decide the shape: SessionStart pushes each hook's raw stdout into the opening message list and
 re-fires on /compact, so delivery is plain stdout and survives by re-delivery -
 the hookSpecificOutput envelope inject_rules.py needs is DROPPED on this event,
 and the two are not interchangeable. And nothing a SessionStart hook injects
-reaches a subagent (57 of 57 attachments on the main thread, 0 on a sidechain),
-so the agent_type guard below should never fire. It costs two lines and is the
-one thing that would silently defeat the task.
+reaches a subagent, so the agent_type guard below should never fire. It costs
+two lines and is the one thing that would silently defeat the delivery.
 
 Bytes, not str: the rule files contain U+2192 and U+26A0, and stdout is cp1252
 on this host, so print() would raise UnicodeEncodeError, land in the handler,
 and become a permanent silent no-op. Same trap inject_rules.py avoids with
 ensure_ascii.
 
-Fail-open (NFR-4), loud (the state.checker_failed pattern from task-0077): any
+Fail-open, loud (the state.checker_failed pattern): any
 failure is one `[main-thread-rules] <ExcType>: <msg>` line on stderr and exit 0.
 A session start is never blocked by a rule that would not load. An unreadable
 payload is reported and then treated as the main thread, because refusing to
@@ -33,17 +30,15 @@ prevent.
 CHUNKING, and the number that forces it. Claude Code persists a hook's stdout
 to a file and replaces it with a 2000-char preview whenever it exceeds a
 threshold: `gce(Ro.stdout.trim(), hookId, "stdout", ...)`, `if (e.length <= s)
-return e`, `s = PCs = 1e4` (2.1.296 names; the same constant was `NEr` and the
-function `Zhe` in 2.1.269, so anchor on the strings and the value, not the
+return e`, `s = PCs = 1e4` (anchor on the strings and the value, not the
 minified names). So 10000 CHARACTERS (a JS string length, not bytes), applied
-per hook COMMAND's stdout, not per event. Re-measured live on 2.1.296 on
-2026-10-13: a SessionStart hook printing exactly 10000 characters arrived whole,
-one printing 10001 was replaced by a `<persisted-output>` preview (see
-docs/technical/claude-code-2.1.296-delta.md, section 4). Delivering both files
-from one entry was 52514 chars and spilled - proof 2 of the design record caught
-it. Delivery is therefore split: one SessionStart entry per chunk, `--chunk N`,
-each chunk under CHUNK_BUDGET, plus a final `--index` entry printing one line so
-proof 2 can check completeness. Chunking is deterministic (split at `## `
+per hook COMMAND's stdout, not per event. A SessionStart hook printing exactly
+10000 characters arrives whole, one printing 10001 is replaced by a
+`<persisted-output>` preview (docs/technical/claude-code-2.1.296-delta.md,
+section 4). Both files from one entry would spill. Delivery is therefore split:
+one SessionStart entry per chunk, `--chunk N`, each chunk under CHUNK_BUDGET,
+plus a final `--index` entry printing one line so completeness can be checked.
+Chunking is deterministic (split at `## `
 headings, greedily packed, an oversized section split at line boundaries) so the
 same tree always yields the same N.
 """
@@ -73,8 +68,8 @@ HEADER = ("## Orchestrator-only rules, delivered to the main thread by "
           "core @import set and reach no agent dispatch.")
 
 # Chars, not bytes, and per hook command's stdout: Claude Code spills anything
-# over 10000 (PCs in 2.1.296, NEr in 2.1.269) to a file and leaves a 2000-char
-# preview; re-verified on 2.1.296. 10 percent margin.
+# over 10000 (PCs) to a file and leaves a 2000-char
+# preview. 10 percent margin.
 CHUNK_BUDGET = 9000
 
 
@@ -168,7 +163,7 @@ def main(argv=None) -> int:
     try:
         agent = payload.get("agent_type")
         if isinstance(agent, str) and agent.strip():
-            return 0  # M2 says this never happens; if it does, deliver nothing
+            return 0  # never happens on this event; if it does, deliver nothing
         parts = chunks(Path(args.rules_dir) if args.rules_dir else RULES_DIR)
         if args.index:
             text = f"[main-thread-rules] delivered {len(parts)} of {len(parts)} chunks\n"

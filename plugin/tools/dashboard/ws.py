@@ -2,9 +2,9 @@
 
 Layout:
 - Pure codec (no sockets): accept_key, valid_key, encode_frame, encode_close,
-  parse_frame, Assembler, decode_message, message. FR-40 to FR-43, NFR-9.
+  parse_frame, Assembler, decode_message, message.
 - Sessions: handle_upgrade(handler, ctx) answers the upgrade checks that follow
-  the server's own (FR-39), sends the 101 and runs one session on the calling
+  the server's own, sends the 101 and runs one session on the calling
   handler thread, which is that client's only writer. A second thread per client
   reads. broadcast, client_count and close_all are the module API for the server
   and the watcher.
@@ -32,10 +32,10 @@ from typing import Any, NamedTuple
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 PROTOCOL = 1
-MAX_CLIENTS = 8  # FR-48
-MAX_MESSAGE = 65536  # incoming message and frame cap, NFR-10
-QUEUE_LIMIT = 256  # FR-44
-# Timers are module globals so a test can scale them down (FR-45).
+MAX_CLIENTS = 8
+MAX_MESSAGE = 65536  # incoming message and frame cap
+QUEUE_LIMIT = 256
+# Timers are module globals so a test can scale them down.
 PING_INTERVAL = 25.0
 SILENCE_LIMIT = 60.0
 SEND_TIMEOUT = 10.0  # a client that cannot take one frame in this long is dropped
@@ -78,7 +78,7 @@ def valid_key(key: str | None) -> bool:
 
 
 def encode_frame(opcode: int, payload: bytes = b"") -> bytes:
-    """One server frame: FIN set, unmasked, 7-, 16- or 64-bit length (FR-41)."""
+    """One server frame: FIN set, unmasked, 7-, 16- or 64-bit length."""
     n = len(payload)
     head = bytes([0x80 | opcode])
     if n < 126:
@@ -145,7 +145,7 @@ def parse_frame(buf: bytes, max_payload: int = MAX_MESSAGE) -> tuple[Frame, int]
 
 
 class Assembler:
-    """Joins data frames into messages (FR-42). feed() returns the finished
+    """Joins data frames into messages. feed() returns the finished
     message bytes, or None while a fragmented message is still open."""
 
     def __init__(self, limit: int = MAX_MESSAGE) -> None:
@@ -176,7 +176,7 @@ class Assembler:
 
 
 def decode_message(data: bytes) -> Any:
-    """UTF-8 then JSON; either failing is 1007 (FR-42). Nesting deep enough to
+    """UTF-8 then JSON; either failing is 1007. Nesting deep enough to
     exhaust the stack raises RecursionError, which is not a ValueError."""
     try:
         return json.loads(data.decode("utf-8"))
@@ -185,7 +185,7 @@ def decode_message(data: bytes) -> Any:
 
 
 def message(kind: str, payload: dict) -> dict:
-    """The envelope of every server message (FR-46)."""
+    """The envelope of every server message."""
     return {"type": kind, "v": PROTOCOL, "payload": payload}
 
 
@@ -194,7 +194,7 @@ def _close_code_ok(code: int) -> bool:
 
 
 def parse_close(payload: bytes) -> int | None:
-    """Status code of a client close frame, None for an empty one (FR-43)."""
+    """Status code of a client close frame, None for an empty one."""
     if not payload:
         return None
     if len(payload) == 1:
@@ -210,7 +210,7 @@ def parse_close(payload: bytes) -> int | None:
 
 
 def client_reply(obj: Any) -> dict:
-    """The answer to one parsed client message (FR-47)."""
+    """The answer to one parsed client message."""
     if not isinstance(obj, dict) or not isinstance(obj.get("type"), str):
         return message("error", {"code": "bad_message", "message": "a message needs a string type"})
     v = obj.get("v", PROTOCOL)
@@ -310,7 +310,7 @@ class _Client:
                     code, reason = data
                     self.closing = True
                     _send_all(self.sock, encode_close(code, reason))
-                    _forget(self)  # a closing client no longer counts toward the cap
+                    _forget(self)  # a closing client does not count toward the cap
                     self.sock.shutdown(socket.SHUT_WR)
                     self._reader_done.wait(CLOSE_GRACE)
                     return
@@ -428,7 +428,7 @@ def _hello(ctx: Any) -> dict:
 
 
 def _switching(key: str) -> bytes:
-    """The 101 response: no Sec-WebSocket-Protocol, no Sec-WebSocket-Extensions (FR-40)."""
+    """The 101 response: no Sec-WebSocket-Protocol, no Sec-WebSocket-Extensions."""
     return (
         "HTTP/1.1 101 Switching Protocols\r\n"
         "Upgrade: websocket\r\n"

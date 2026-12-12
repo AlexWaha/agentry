@@ -1,22 +1,21 @@
 #!/usr/bin/env python3
-"""UserPromptSubmit hook - reminds the orchestrator that runs wait for the User (task-0153).
+"""UserPromptSubmit hook - reminds the orchestrator that runs wait for the User.
 
-task-0128 sat at plan approval for a day: the orchestrator deferred the card and
-forgot, and the Stop hook treats a run parked at a checkpoint as idle. This hook
-puts one line per waiting run, across every lane, in front of the model on every
+The Stop hook treats a run parked at a checkpoint as idle, so a deferred card can
+be forgotten. This hook puts one line per waiting run, across every lane, in front of the model on every
 prompt while any run waits, and says nothing otherwise.
 
-Delivery is the hookSpecificOutput envelope with additionalContext (measured on
-Claude Code 2.1.307: it reaches the model; the payload carries no agent_id and a
-dispatched subagent does not fire this event, so the hook is main-thread only
-without a guard). The text states that it is a harness reminder because a model
+Delivery is the hookSpecificOutput envelope with additionalContext (it reaches the
+model; the payload carries no agent_id and a dispatched subagent does not fire
+this event, so the hook is main-thread only without a guard). The text states
+that it is a harness reminder because a model
 that sees an unexplained line in hook context may decline to act on it.
 
 Output is ASCII (stdout is cp1252 on Windows hosts), byte-stable for the same
 state, at most MAX_RUNS runs and MAX_BYTES bytes. Which runs wait comes from
 waiting.py, shared with the Stop hook and the status line.
 
-Fail-open (NFR-4): any failure, SystemExit included (`paths` exits 2 when
+Fail-open: any failure, SystemExit included (`paths` exits 2 when
 CLAUDE_PROJECT_DIR is unset, and exit 2 on UserPromptSubmit BLOCKS the prompt), is one
 `[needs-you-reminder] <ExcType>: <msg>` line on stderr and exit 0; a prompt is never
 blocked by a reminder. `waiting` is therefore imported inside the guarded code, not

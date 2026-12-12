@@ -21,7 +21,7 @@ Idempotent, conflict-safe, fail-open per layer. Used for the fleet rollout
                           exactly as written: routing is decided per-dispatch
                           from the family alias, never from a pinned model
                           id, so this layer must never turn one into the
-                          other (token-policy.md "Routing", task-0093).
+                          other (token-policy.md "Routing").
                           Hook commands use $CLAUDE_PROJECT_DIR (clone-safe).
   Layer 3 (add agents)  - copy universal agents named via --add-agents when the
                           target has no agents dir yet.
@@ -50,9 +50,8 @@ import paths
 
 # --- role maps (mirror the template's frontmatter state) --------------------
 
-# qa-engineer is deliberately NOT here: the Phase 5 plan (and
-# test_effort_matches_the_plan) put it at effort: high, not max. It was found
-# here as a drift bug while auditing this set against the plan (task-0093).
+# qa-engineer is deliberately NOT here: test_effort_matches_the_plan puts it at
+# effort: high, not max.
 EFFORT_MAX = {"reviewer", "security-engineer"}
 MEMORY_PROJECT = {
     "reviewer", "security-engineer", "qa-engineer", "architect",
