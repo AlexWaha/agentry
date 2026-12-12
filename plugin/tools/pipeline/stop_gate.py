@@ -299,9 +299,9 @@ def allow() -> int:
 
 
 # The exit code for "this hook crashed". NOT 0 and NOT 2
-# (docs/technical/claude-code-2.1.296-delta.md, section 4). A crash on a stop that
-# already carried stop_hook_active may show no notification of its own (the turn
-# still ends `end_turn`):
+# (docs/technical/claude-code-2.1.296-delta.md, section 4). Across consecutive
+# failing stops the notification shows once, so a re-entry stop (one that carries
+# stop_hook_active) may show none of its own; the turn still ends `end_turn`:
 #
 #   0 - the stop is allowed and the harness shows NOTHING. A Stop hook that
 #       raised, caught its own exception and returned 0 produces no
@@ -310,9 +310,8 @@ def allow() -> int:
 #       of failing open; a crashing hook would trap the session in a stop loop.
 #   1 - the stop is allowed AND the harness raises its own notification, keyed
 #       `stop-hook-error`, priority `immediate`: "Stop hook error occurred,
-#       ctrl+o to see". It fires for a raised traceback, for a bare non-zero exit
-#       and on a stop carrying stop_hook_active. The turn ends normally
-#       (`stop_reason: end_turn`).
+#       ctrl+o to see". It fires for a raised traceback and for a bare non-zero
+#       exit. The turn ends normally (`stop_reason: end_turn`).
 #
 # So exiting 1 is the channel that makes a crash visible, and exiting 0 hides
 # it. See main().
@@ -497,8 +496,7 @@ def read_backlog() -> list[dict]:
     nothing. A `repo:` that is not a key of `repos{}` is offered to NO lane and
     comes back flagged `unknown_repo`, because dropping it here would be the
     silent fall-through; decide() raises it through unknown_repo_block(). An
-    absent or unreadable `lanes{}` offers the whole backlog and flags nothing
-   , which is also the behaviour before this existed."""
+    absent or unreadable `lanes{}` offers the whole backlog and flags nothing."""
     out: list[dict] = []
     if not BACKLOG_DIR.is_dir():
         return out
@@ -1167,12 +1165,12 @@ def decide() -> int:
                 continue
             if state.is_paused(r):
                 continue
-            # THE RUN'S OWN FLOW, not the build flow. This was
-            # state.EDITING_STAGES, a module constant naming three build stages,
-            # so every branch below was blind to the `plan` pipeline: a plan run
-            # mid-flight matched no branch, nothing drove it, and step 3 read a
-            # free slot and started a backlog task on top of its tree. Resolved
-            # per run because `runs` can hold one of each.
+            # THE RUN'S OWN FLOW, not the build flow. A module constant naming
+            # the three build stages would leave every branch below blind to the
+            # `plan` pipeline: a plan run mid-flight would match no branch,
+            # nothing would drive it, and step 3 would read a free slot and
+            # start a backlog task on top of its tree. Resolved per run because
+            # `runs` can hold one of each.
             which = state.run_pipeline(r)
             editing = state.editing_stages(pipeline, which)
             # Who owns this stage: an agent (editing) or a person (checkpoint).
@@ -1289,14 +1287,13 @@ def decide() -> int:
                     f"{r['task']} is at stage '{stage}' and the agent is still working on it. "
                     f"Nothing is owed by you.")
             # A LIVE RUN ON A STAGE ITS OWN FLOW DEFINES AND editing_stages DOES
-            # NOT NAME. Before this branch such a run matched nothing in
-            # the loop and the hook said not one word about it. That was
-            # invisible while the set was a build-only constant, because every
-            # build stage is covered by a branch above; the moment the set comes
-            # from config it is a live hole, since leaving a stage out of
-            # editing_stages then means "the conveyor never mentions this run
-            # again", which is not what an operator editing that key is asking
-            # for. The plan flow reaches it today at `approval`.
+            # NOT NAME. Such a run matches nothing in the loop above, so this
+            # branch speaks for it; without it the hook would say not one word
+            # about the run. Every build stage is covered by a branch above, so
+            # the hole opens only when the set comes from config: leaving a
+            # stage out of editing_stages then means "the conveyor never
+            # mentions this run again", which is not what an operator editing
+            # that key is asking for. The plan flow reaches it at `approval`.
             #
             # THREE EXCLUSIONS, each preserving a behaviour the build flow
             # already had, which is why they are guards and not oversights:
@@ -1415,9 +1412,9 @@ def decide() -> int:
         # slot, not the checkout, so it is left out of the tree test above and
         # counted against `max_parallel` instead - a parked, blocked or busy one
         # does not stop the queue. What still holds `src/` is exclusive
-        # and stops it: a legacy run, an umbrella (no worktree, 2.12) and a plan
+        # and stops it: a legacy run, an umbrella (no worktree) and a plan
         # flow run. SERIAL (slots 1: flag off or max_parallel 1): the test above,
-        # for every run, exactly as before.
+        # for every run.
         if slots > 1:
             free = (not any(holds_tree(r, pipeline) and not r.get("worktree") for r in runs)
                     and slots_in_use(slots) < slots)
@@ -1460,7 +1457,7 @@ def decide() -> int:
                     elif sum(1 for u in queue
                              if u.get("epic") == t["epic"] and not u.get("umbrella")) >= 2:
                         swarm_epic = t["epic"]
-                # An umbrella runs in `src/` itself (no worktree, plan 2.12), so it
+                # An umbrella runs in `src/` itself (no worktree), so it
                 # is exclusive in BOTH directions: nothing of the slot kind starts
                 # while it lives (the free-slot test), and it does not start while
                 # a slot is in use. The candidate is waited for, not skipped, or a

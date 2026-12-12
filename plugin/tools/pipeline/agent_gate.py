@@ -630,12 +630,10 @@ def is_protected(path: str, cwd: str = "") -> bool:
 
 
 def is_docs_path(path: str) -> bool:
-    """.agentry/ was ADDED alongside .claude/, not substituted for it: the work product
-    moved (tasks, handoffs, specs, plans, epics) to .agentry/,
-    which is exactly what the docs profile writes - but rules/, skills/ and
-    agents/ stayed under .claude/, so a docs agent still needs both. The root
-    CLAUDE.md was added the same way, and .agentry/ is allowed except
-    for .agentry/state/, which holds the approvals, mode and run flags."""
+    """A docs agent writes under .claude/ (rules/, agents/), under .agentry/ (tasks,
+    handoffs, specs, plans, epics) except .agentry/state/, which holds the
+    approvals, mode and run flags, under plugin/skills/, and to the root
+    CLAUDE.md."""
     if is_protected_state(path):
         return False
     if is_root_claude_md(path):
@@ -643,7 +641,7 @@ def is_docs_path(path: str) -> bool:
     p = normalize(path)
     if "/.claude/" in p or p.startswith(".claude/"):
         return True
-    # Skills are documents too, and moved out of .claude/ with the plugin layout.
+    # Skills are documents too and live in plugin/skills/.
     if "/plugin/skills/" in p or p.startswith("plugin/skills/"):
         return True
     if "/.agentry/" in p or p.startswith(".agentry/"):

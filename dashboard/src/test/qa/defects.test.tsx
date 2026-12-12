@@ -15,7 +15,7 @@ import { fail, ok, pagedHandler, qaUser, renderApp, settle } from "./app";
 import { findOverflowRisks, LONG_ROUTES, longValue } from "./long-values";
 
 /*
- * Regression tests for defects found by QA. Each test states the behaviour the page must have. Nothing in this
+ * Regression tests for URL handling, filters, live rows, rendering and performance. Each test states the behaviour the page must have. Nothing in this
  * file may be weakened to pass.
  */
 
@@ -270,7 +270,7 @@ describe("orange is for Needs you only", () => {
 
 /* ---------- performance, catalog, contrast ---------- */
 
-describe("the Graphs page stays usable on a memory store at full size", () => {
+describe("the Graphs page stays usable on a 2000-node memory graph", () => {
   it("draws a 2000-node memory graph in under 1.5 seconds", async () => {
     const nodes = Array.from({ length: 2000 }, (_, index) => ({ id: `n${index}`, kind: "lesson", label: `n${index}`, weight: 1 }));
     const edges = Array.from({ length: 4000 }, (_, index) => ({ source: `n${index % 2000}`, target: `n${(index * 7 + 1) % 2000}`, kind: "x", weight: 1 }));

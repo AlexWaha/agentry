@@ -46,7 +46,8 @@ LAST = "test_zz_tmp_policy"  # asserts the state of a finished run, so it runs a
 DEFAULT_TIMEOUT = 240.0  # the slowest module takes under a minute with 16 running; this bounds a hang
 DUMP_BEFORE_KILL = 15.0
 KILL_WAIT = 10.0  # how long to wait for taskkill and for the killed process to be reaped
-MAX_DEFAULT_WORKERS = 16  # upper bound on the default worker count
+# Upper bound on the default worker count: 16 workers run in about 107s, 24 workers in about 97s.
+MAX_DEFAULT_WORKERS = 16
 
 # argv: seconds before the stack dump, the module, then the two directories that go on sys.path.
 # faulthandler is armed first so a module that hangs leaves the stacks of all its threads in its log.

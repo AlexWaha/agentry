@@ -117,8 +117,7 @@ to the context-absorption chain from `pipeline.md`.
   `approvals.<lane>`), so two parallel sessions do not share pipeline state.
   Read in `state.py` and nowhere else, and validated there against
   `^[A-Za-z0-9_-]{1,32}$` - an unusable name refuses the run rather than
-  quietly opening an empty store. Unset is the default lane and behaves exactly
-  with no lane configured. A lane holds its OWN runs: commit and push in the
+  quietly opening an empty store. Unset is the default lane. A lane holds its OWN runs: commit and push in the
   same lane the task registered in, or the gate refuses (it fails closed on a
   missing run row) with the lane named in the message.
 - A task's state is the **folder** it sits in - `.agentry/tasks/backlog/`,
@@ -145,7 +144,7 @@ Our gate scripts **fail open**: a bug inside a hook script allows the action
 rather than bricking the agent. The platform layer in front of them does not:
 Claude Code BLOCKS a `PreToolUse` / `PermissionRequest` call when hook
 matching fails or the tool input cannot be serialized to JSON, before any of our
-scripts run.
+scripts run. The symptom of that block is not documented here.
 
 ## The orchestrator operating loop
 
@@ -427,8 +426,8 @@ of how likely they are to bite:
 **A marker's reach is wide; know it before setting one by hand.** A marker
 short-circuits the Stop hook ahead of everything that follows: both
 documentation-debt demands, the backlog queue and the drift reconciler all go
-quiet while any marker is fresh. A stale marker therefore silences four things
-rather than one. The bound is `state.BUSY_TIMEOUT`, 900 seconds, after which
+quiet while any marker is fresh. A stale marker therefore silences all four of
+those. The bound is `state.BUSY_TIMEOUT`, 900 seconds, after which
 every one of them speaks again - so a marker is a deferral, not permanent
 silence.
 
@@ -484,7 +483,7 @@ STALLED and is reported, since nobody is known to be on the run. The supervisor
 never starts a session of its own: it is bound to the session that started it
 and leaves on the first poll after it exits.
 
-**What to do meanwhile:** prefer the nagging. It is noise; the other is a halt,
+**Operating rules for markers and the daemon:** prefer the nagging. It is noise; the other is a halt,
 and a halt that reports nothing is the only failure mode this pipeline cannot
 recover from on its own. Clear a marker with `--idle` in the same command
 sequence as whatever ended its reason, never later. Never hand-write the JSON -
@@ -549,7 +548,7 @@ the git command for the User and nothing is created, the task file stays in
 **Gates run in the tree.** `gate.run_gate` and `stack_gate.py` run a stage
 command with the tree as cwd when the stage's repo is the one the tree belongs
 to, so code-under-test commands (compileall, unittest, ruff) judge the task's own
-code. A LEGACY run (no recorded tree) runs in the repo as before. A recorded tree
+code. A LEGACY run (no recorded tree) runs in the repo. A recorded tree
 that is missing or invalid blocks the gate, it never falls back to `src/`: the
 output says `task worktree MISSING` or `INVALID` and names `worktree.py --repair
 --task T`. Commands that must come from the installed harness use `{plugin}`,
@@ -891,9 +890,10 @@ This project's specifics:
   `maxTurns: 150`; read-only agents, the reviewer included, at 100 (set per gate
   profile in `$AGENTRY_ROOT/tools/setup/apply_optimization.py`). Both load only after a
   session restart.
-- **Checkpoints.** The commit checkpoint is the User's, the shipped
-  `approvals_never_granted` withholds the push at every approvals level, and in `solo` mode the local merge
-  follows the commit approval (`pipeline-adapter.md`, `approvals_grants`).
+- **Checkpoints.** The same as in the per-task flow: the commit checkpoint is
+  the User's, the shipped `approvals_never_granted` withholds the push at every
+  approvals level, and in `solo` mode the local merge follows the commit
+  approval (`pipeline-adapter.md`, `approvals_grants`).
 
 ## Subagent enforcement
 
@@ -1086,7 +1086,7 @@ from the cached copy, so a half-published change cannot switch a gate off.
    changes to each live copy by hand. Rules are read live but `hooks.json` comes
    from the cached plugin: a chunk-count change needs the plugin update first.
 7. Re-run the live-switch checks (`docs/technical/plugin-install-2.1.299.md`,
-   "Live switch"): rules delivered once, a gate fires from the plugin path, a readonly
+   "Live switch (D4)"): rules delivered once, a gate fires from the plugin path, a readonly
    agent cannot write, `state.py --show` exits 0; and import every hook script
    under `plugin/tools/hooks` and `plugin/tools/pipeline`.
 8. Roll back with `docs/upgrade.md`.

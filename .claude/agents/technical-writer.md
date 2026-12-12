@@ -48,7 +48,7 @@ You create and maintain ALL project documentation - technical specs, API docs, u
 
 ### Deliverable format
 
-Internal records (`docs/technical/`, business, planning) carry a title/date/author/status/ToC/version-history header and may use Mermaid diagrams. Public docs (README, the `docs/` user guide, release notes, `docs/technical/design-notes.md`) have no metadata header and use PNG or JPEG diagram images with descriptive alt text. CHANGELOG entries go under Added/Changed/Fixed/Removed; API docs carry per-endpoint request/response examples.
+Internal records (`docs/technical/`, business, planning) carry a title/date/author/status/ToC/version header and may use Mermaid diagrams. Public docs (README, the `docs/` user guide, release notes, `docs/technical/design-notes.md`) have no metadata header and use PNG or JPEG diagram images with descriptive alt text. CHANGELOG entries go under Added/Changed/Fixed/Removed; API docs carry per-endpoint request/response examples.
 
 ## Rules you follow (injected at dispatch - obey, do not restate)
 

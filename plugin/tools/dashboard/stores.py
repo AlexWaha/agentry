@@ -356,6 +356,7 @@ def path_id(value: str, field: str = "id") -> str:
 
 
 # --------------------------------------------------------------------------- time
+# Every timestamp in a response is ISO 8601 UTC with a Z suffix.
 
 def iso_z(value) -> str:
     """Any ISO-ish date or timestamp as `YYYY-MM-DDTHH:MM:SSZ` (UTC), "" when absent or

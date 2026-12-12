@@ -17,7 +17,7 @@ is reported on stderr and skipped: onboarding never aborts over one.
 `--write` edits the config as TEXT. It replaces the value of the top-level
 `repos` and `lanes` keys (or inserts them when absent) and copies every other
 byte through, so the layout, the key order and the line endings of the file
-survive (R7). It reads the result back through `git_state.repo_entries()` and
+survive. It reads the result back through `git_state.repo_entries()` and
 `state.lanes()` and restores the original bytes if either dropped an entry. The
 file is replaced atomically (temp file + os.replace).
 
@@ -224,7 +224,7 @@ def build_config(rows: list[dict], existing: dict) -> tuple[dict, dict]:
     return repos, lanes
 
 
-# --- text-level edit of pipeline.json (R7) -----------------------------------
+# --- text-level edit of pipeline.json ----------------------------------------
 
 def _skip_ws(text: str, i: int) -> int:
     while i < len(text) and text[i] in " \t\r\n":
