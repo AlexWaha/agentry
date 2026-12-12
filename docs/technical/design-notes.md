@@ -50,7 +50,7 @@ At `assisted` and `auto`, the level itself supplies the commit approval. In `sol
 
 ## Orchestrator write limit
 
-The `orchestrator_gate` block in `pipeline.json` lists the folders the main session may write: `.claude/`, `.agentry/`, `docs/`, any `README*` file at any depth, and the root `CLAUDE.md`. `pretool_gate.py` checks every tool call from the main thread against it, including shell redirects, `tee`, `sed -i` and `patch`. Subagent calls are exempt from this block, because their gate profiles apply instead. Dispatching the owning agent is the only path to a code change.
+The `orchestrator_gate` block in `pipeline.json` lists the folders the main session may write: `.claude/`, `.agentry/`, `docs/`, any `README*` file at any depth, and the root `CLAUDE.md`. `pretool_gate.py` checks every tool call from the main thread against it, including shell redirects, `tee`, `sed -i`, `patch` and the shell writers `cp`, `mv`, `rm`, `ln`, `mkdir`, `touch`, `install` and `find -delete`. A writer's operand is judged where it resolves, after any `cd` in front of it. An operand the shell expands (`$var`, a substitution, a leading `~`, a brace list) cannot be placed and is refused, as is a command the tokeniser cannot read that contains a mutating command. `rm` of a `NUL` entry or of `.git/index.lock`, and `find -iname nul -delete`, are the documented cleanup and stay allowed. The writers the gate does not read are listed under "NOT COVERED" in `rules/orchestration.md`. Subagent calls are exempt from this block, because their gate profiles apply instead. Dispatching the owning agent is the only path to a code change.
 
 Interpreter-written files, for example `python -c "open(...)"`, are outside what the gate can read.
 

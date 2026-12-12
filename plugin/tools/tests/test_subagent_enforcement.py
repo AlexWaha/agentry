@@ -710,6 +710,149 @@ class OrchestratorGateHeredocTest(unittest.TestCase):
                 self.assertEqual(0, self.run_orch(command))
 
 
+class OrchestratorShellWriterTest(unittest.TestCase):
+    """The main thread may write only under the bookkeeping allowlist, and a shell
+    writer (cp, mv, rm, mkdir, touch, ...) is judged by the place it writes, the same
+    as a redirect: relative to the directory it runs in, after any `cd` before it. An
+    operand the shell expands at run time cannot be placed, so outside the allowlist
+    it is refused."""
+
+    DEPLOY = ".deploy/agentry-local/plugin"
+    DENIED = (
+        f"cp -r tmp/snap-new/plugin/. {DEPLOY}/",
+        f"cp -r tmp/snap-new/plugin {DEPLOY}",
+        f"cp -r app {DEPLOY}/tools/",
+        f"cp -t {DEPLOY} app/main.py",
+        f"cd {DEPLOY}/tools/tests && rm -f test_a.py test_b.py",
+        "cd app && cp main.py main_copy.py",
+        "cd app && rm -f main.py",
+        "cd app; mv main.py main_old.py",
+        "rm -f app/main.py",
+        "mv app/main.py .agentry/main.py",
+        "mkdir -p .deploy/agentry-local",
+        "touch app/new.py",
+        "cp x ..",
+        'bash -c "cd app && rm -f main.py"',
+        "diff -rq a b | sed 's/^Only in //' | while read -r f; do rm -f \"$f\"; done",
+        "for f in a b; do rm -f \"$f\"; done",
+        "rm -f $(cat gone.txt)",
+        "cp docs/a.md $N/",
+        "cp x \"$DEST/\"",
+        f"echo x > {DEPLOY}/SNAPSHOT_SHA",
+        f"cp -r tmp/x {DEPLOY}/ # don't",
+        "cp x ~/.claude/settings.json",
+        "rm -f .agentry/{a,../app/main.py}",
+        "rm -f app/{a,b}.py",
+        "ln -s a app/link",
+        "install -m 644 a.py app/a.py",
+        "find app -name '*.py' -delete",
+        "find . -iname nul -o -name '*.py' -delete",
+        "cp --target-directory=app a.py",
+        "touch nul",
+        "cp a NUL",
+        "rm -f .git/config",
+        "rm -f src/.git/hooks/pre-commit",
+    )
+    ALLOWED = (
+        "cp x .claude/rules/",
+        "cp $N/rules/*.md .claude/rules/",
+        "cp -t .claude/rules a.md b.md",
+        "cp docs/a.md docs/b.md",
+        "cd .agentry && rm -f a",
+        "cd .agentry/tasks && cp backlog/a.md active/a.md",
+        "cd docs && mv a.md c.md",
+        "mkdir -p .agentry/plans",
+        "rm -f .agentry/plans/old.md",
+        "rm -f nul NUL",
+        "cd .agentry && for f in a b; do echo $f; done",
+        "ls app && cat app/main.py",
+        "git log --oneline -3",
+        "echo hi # it's",
+        "rm -f .git/index.lock",
+        "rm -f src/.git/index.lock",
+        "find . -iname nul -delete",
+        "find -iname nul -delete",
+        "rm -f ./NUL",
+        "rm -f src/NUL",
+        "ln -s .agentry/a .agentry/link",
+        "install -m 644 a.py .claude/a.py",
+        "find .agentry/tmp -name '*.md' -delete",
+        "cp --target-directory=.claude/rules a.md",
+    )
+
+    def setUp(self):
+        self.proj = make_project(self)
+        patcher = unittest.mock.patch.object(pretool_gate, "orch_enabled", return_value=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def main_thread(self, command: str) -> int:
+        payload = {"tool_name": "Bash", "tool_input": {"command": command},
+                   "cwd": str(self.proj)}
+        with unittest.mock.patch.object(pretool_gate, "read_payload", return_value=payload), \
+                contextlib.redirect_stderr(io.StringIO()):
+            return pretool_gate.main()
+
+    def test_a_writer_outside_the_allowlist_is_refused(self):
+        for command in self.DENIED:
+            with self.subTest(command=command):
+                self.assertEqual(2, self.main_thread(command))
+
+    def test_a_writer_inside_the_allowlist_stays_allowed(self):
+        for command in self.ALLOWED:
+            with self.subTest(command=command):
+                self.assertEqual(0, self.main_thread(command))
+                self.assertEqual("", pretool_gate.orch_unplaced_write(command, str(self.proj)))
+
+    def test_a_writer_onto_an_absolute_path_outside_the_project_is_refused(self):
+        outside = (Path(self.proj).parent / "other" / "x.txt").as_posix()
+        for command in (f"cp a {outside}", f"rm -f {outside}"):
+            with self.subTest(command=command):
+                self.assertEqual(2, self.main_thread(command))
+
+    def test_an_untokenisable_command_with_a_mutation_is_refused_and_says_so(self):
+        err = io.StringIO()
+        payload = {"tool_name": "Bash", "tool_input": {"command": f"cp -r a {self.DEPLOY}/ # don't"},
+                   "cwd": str(self.proj)}
+        with unittest.mock.patch.object(pretool_gate, "read_payload", return_value=payload), \
+                contextlib.redirect_stderr(err):
+            self.assertEqual(2, pretool_gate.main())
+        self.assertIn("cannot be tokenised", err.getvalue())
+
+    def test_an_expanded_operand_is_refused_with_the_literal_path_advice(self):
+        for command, operand in (("cp x ~/.claude/a", "~/.claude/a"), ("rm -f .agentry/{a,b}", "{a,b}"),
+                                 ("rm -f $F", "$F")):
+            with self.subTest(command=command):
+                err = io.StringIO()
+                payload = {"tool_name": "Bash", "tool_input": {"command": command},
+                           "cwd": str(self.proj)}
+                with unittest.mock.patch.object(pretool_gate, "read_payload", return_value=payload), \
+                        contextlib.redirect_stderr(err):
+                    self.assertEqual(2, pretool_gate.main())
+                self.assertIn(operand, err.getvalue())
+                self.assertIn("Write the path literally", err.getvalue())
+
+    def test_an_error_in_the_reader_is_an_allow_on_the_main_thread(self):
+        with unittest.mock.patch.object(agent_gate, "write_operands", side_effect=RuntimeError("boom")):
+            self.assertEqual("", pretool_gate.orch_unplaced_write("rm -f app/main.py", str(self.proj)))
+
+    def test_the_refusal_names_the_operand(self):
+        err = io.StringIO()
+        payload = {"tool_name": "Bash", "tool_input": {"command": f"cp -r a {self.DEPLOY}/"},
+                   "cwd": str(self.proj)}
+        with unittest.mock.patch.object(pretool_gate, "read_payload", return_value=payload), \
+                contextlib.redirect_stderr(err):
+            self.assertEqual(2, pretool_gate.main())
+        self.assertIn(f"{self.DEPLOY}/", err.getvalue())
+
+    def test_a_subagent_is_not_judged_by_the_orchestrator_allowlist(self):
+        payload = {"tool_name": "Bash", "agent_type": "senior-backend-dev",
+                   "tool_input": {"command": "cp -r tmp/a app/"}, "cwd": str(self.proj)}
+        with unittest.mock.patch.object(pretool_gate, "read_payload", return_value=payload), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(0, pretool_gate.main())
+
+
 class UnparseableMessageTest(unittest.TestCase):
     """A heredoc body with an unbalanced apostrophe must not make the dev gate say
     "approve.py is orchestrator-only". It is data, and a command that really cannot
