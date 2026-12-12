@@ -1,7 +1,7 @@
 # Incident Response Templates
 
-Reference material for the `incident-response-commander` agent. Moved out of
-the agent body to keep the role file compact.
+Reference material for the `incident-response-commander` agent. Kept out of
+the agent body so the role file stays compact.
 
 ## Severity Classification Matrix
 

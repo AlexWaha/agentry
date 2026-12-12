@@ -71,7 +71,7 @@ docs/
 
 ## Document Format
 
-**Public user-facing docs have no metadata header.** The README, the `docs/` user guide and release notes carry the H1 title and content only: no Date / Author / Status / Version lines and no per-page version-history table. History lives in git and `CHANGELOG.md`. Why: a pushed "Status: Draft" header is public noise that has to be fixed later (User decision, task-0138).
+**Public user-facing docs have no metadata header.** The README, the `docs/` user guide and release notes carry the H1 title and content only: no Date / Author / Status / Version lines and no per-page version-history table. History lives in git and `CHANGELOG.md`. Why: a pushed "Status: Draft" header is public noise that has to be fixed later.
 
 Internal records (`docs/technical/` records, ADRs, business, market, finance and other working documents) must include the following header:
 

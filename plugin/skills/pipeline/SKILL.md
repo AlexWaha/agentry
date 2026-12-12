@@ -30,7 +30,7 @@ next task. `auto` grants take and commit, and the push of the work branch unless
 `pipeline.json` `approvals_never_granted` lists it; the shipped config lists
 `push` and `trunk_push`, so no level grants them and `auto` stops at the push.
 Subagent Write/Edit and explicit-path shell writes to that file are denied;
-cd-relative and interpreter writes are not yet covered (task-0116).
+cd-relative and interpreter writes are not covered.
 
 Push to the main branch is never granted at any level. Only the project config
 can allow it (adapter key `push_to_main`, default forbidden), and the hooks

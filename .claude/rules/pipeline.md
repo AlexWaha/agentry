@@ -145,10 +145,8 @@ passes.
   completed task above `memory.baseline` lacks its stamp (`tools/memory/
   update.py --check`), and the Stop hook will not let the session end while
   either debt stands. Neither debt check reads what is in flight: a finished
-  task's documentation is owed whether or not a neighbour is parked, which is
-  precisely the conflation that switched both of them off (task-0072). Two
-  behaviours to know rather than infer, stated as behaviour because no decision
-  record explains either: the `pretool_gate.py` edit freeze does not engage
+  task's documentation is owed whether or not a neighbour is parked. Two
+  behaviours to know rather than infer: the `pretool_gate.py` edit freeze does not engage
   while a run sits in an editing stage that is not `blocked`, so a blocked run
   does not suppress it; and the Stop hook reports the debt only after it has
   declined to drive an in-flight run, then repeats up to three stops before

@@ -52,11 +52,11 @@ python "$AGENTRY_ROOT/tools/memory/memory.py" --record --kind lesson \
 Every field is single-line and bounded: the store refuses free-form prose, so a
 lesson is recorded as structured fields or not at all.
 
-There is no per-agent `MEMORY.md` and no `memory: project` frontmatter any
-more. Claude Code auto-injected the first ~200 lines of that file, which is the
-same blind window the layer files had - it delivers the head of a file, not what
-the task needs. Retrieval we control replaced it: a `SubagentStart` hook queries
-the store with the active task file's text and injects the ranked matches.
+There is no per-agent `MEMORY.md` and no `memory: project` frontmatter. Claude
+Code would auto-inject only the first ~200 lines of such a file - the head of a
+file, not what the task needs. Retrieval we control is used instead: a
+`SubagentStart` hook queries the store with the active task file's text and
+injects the ranked matches.
 
 Pick the tier when recording a lesson:
 
@@ -87,14 +87,12 @@ Two hooks keep the loop honest (both fail-open, both quiet unless actionable):
   of the task file(s) in `.agentry/tasks/active/` - not the dispatch prompt,
   which this event's payload does not carry - and injects the top-ranked rows,
   with their count, under the `memory.inject_budget_bytes` ceiling in
-  `.agentry/pipeline.json` (default 3800, measured on the block inside the
+  `.agentry/pipeline.json` (default 3800, counted on the block inside the
   hook's JSON envelope rather than on the whole emitted object). An absent or
   corrupt store injects nothing. Delivery needs that envelope:
   `{"hookSpecificOutput": {"hookEventName": "SubagentStart",
-  "additionalContext": "..."}}`. Plain stdout is DISCARDED on this event, which
-  is how this hook delivered nothing at all for as long as it printed raw text
-  (task-0081) - so any hook added here injects through the envelope or it does
-  not inject.
+  "additionalContext": "..."}}`. Plain stdout is DISCARDED on this event, so any
+  hook added here injects through the envelope or it does not inject.
 - **SubagentStop** (`tools/hooks/subagent_stop.py`): when a subagent finishes,
   the orchestrator gets a one-line reminder, with the exact command, to record any
   lesson from its report.
@@ -116,7 +114,7 @@ Before creating ANY new artifact (a new file, class, module, migration, controll
 
 If ANY check turns up a hit: STOP, READ the existing artifact, and decide if the task is "create" (rare - only if the existing one is broken) or "extend/refactor" (common). Report the finding to Orchestrator before writing code.
 
-**Why:** Recreating an existing artifact wastes a full agent cycle, creates merge conflicts, and produces a worse-quality second copy that the original tests don't cover. This has happened in practice: an agent started rewriting a service that already existed because it didn't Glob first. Reading takes seconds; rewriting takes minutes and introduces drift.
+**Why:** Recreating an existing artifact wastes a full agent cycle, creates merge conflicts, and produces a worse-quality second copy that the original tests don't cover. Reading takes seconds; rewriting takes minutes and introduces drift.
 
 ---
 

@@ -22,7 +22,6 @@
 - [Adopting mid-project](#adopting-mid-project)
 - [Self-check](#self-check)
 - [Day-two commands](#day-two-commands)
-- [Version history](#version-history)
 
 ---
 
@@ -50,7 +49,7 @@ The harness and the project's own work product live in different trees.
 | Path | Holds |
 |---|---|
 | `.claude/` | The project side of the harness: `CLAUDE.md`, `settings.json`, `agents/`, `rules/`, `pipeline-adapter.md`, and `skills/verify` |
-| `$AGENTRY_ROOT` (the plugin root) | `tools/`, `skills/`, `hooks/hooks.json`. Source: `plugin/` in the harness repository. Until task-0039 switches the live harness to the plugin, `AGENTRY_ROOT` is `.claude/`, which still carries `tools/` and `skills/`. See `docs/technical/plugin-layout.md` |
+| `$AGENTRY_ROOT` (the plugin root) | `tools/`, `skills/`, `hooks/hooks.json`. Source: `plugin/` in the harness repository. See `docs/technical/plugin-layout.md` |
 | `$AGENTRY_ROOT/tools/pipeline/` | State machine, gates and approvals (`advance.py`, `approve.py`, `approvals.py`, `mode.py`, `swarm.py`, `stack_gate.py`, `supervisor.py`) |
 | `$AGENTRY_ROOT/tools/setup/` | Onboarding helpers (`repo_scan.py`, `substitute_tokens.py`, `rebuild_pipeline.py`) |
 | `.agentry/pipeline.json` | Stage machine, gates, `repos`, `lanes`, `workflow`, `handoff`, `memory` |
@@ -331,10 +330,3 @@ checkpoint)`; the plugin also registers a `UserPromptSubmit` hook
 (`tools/hooks/needs_you_reminder.py`) that puts one line per waiting run in front of
 the orchestrator on every prompt. The snippet and the rules are in
 `docs/pipeline.md#where-waiting-checkpoints-show-up`, which also says how to opt out.
-
-## Version history
-
-| Version | Date | Author | Change |
-|---|---|---|---|
-| 2.0 | 2026-10-09 | Technical Writer | Rewritten around five decisions (repositories, gates per repository, lanes, approval level, workflow mode); questions the autodetect answers removed; layout moved to `.agentry/` for work product and `.claude/` for the harness; plan checkpoint added, no separate diff-review stage |
-| 1.0 | n/a | n/a | Single-repository, single-lane onboarding checklist |

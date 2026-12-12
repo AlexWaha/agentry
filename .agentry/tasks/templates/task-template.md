@@ -5,10 +5,10 @@ priority: high|medium|low
 title: Short descriptive title
 phase: phase-name-or-number
 # repo: key of `repos{}` in pipeline.json; empty means the default lane. Read
-# today by state.task_repo() to scope merge detection in a multi-repo project,
-# and to dispatch a stage's gate once a project fills stack_gate.STACKS. An
-# empty value in a multi-repo project can park a task forever. Lane routing on
-# this field has no reader until FR-45 (task-0030).
+# by state.task_repo() to scope merge detection in a multi-repo project, by
+# stop_gate.read_backlog() to offer the task only to the lane of that repo, and
+# to dispatch a stage's gate once a project fills stack_gate.STACKS. An empty
+# value in a multi-repo project can park a task forever.
 repo:
 depends_on: []
 # blocked_on: a wait no other task can clear (User ruling, vendor answer). Leave

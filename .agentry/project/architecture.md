@@ -1,7 +1,7 @@
 # Architecture
 
 **Date:** 2026-10-16
-**Author:** technical-writer (task-0052, swarm task-0118; task-0132; task-0038), senior-backend-dev (task-0140)
+**Author:** technical-writer, senior-backend-dev
 **Status:** Draft
 **Version:** 2.3
 
@@ -21,7 +21,6 @@ in `stack.md`.
 - [State and storage](#state-and-storage)
 - [Conventions that bind every script](#conventions-that-bind-every-script)
 - [Cross-check against the memory store](#cross-check-against-the-memory-store)
-- [Version history](#version-history)
 
 ## Project structure
 
@@ -62,12 +61,10 @@ src/                              # git repository root; commands run here
 
 The harness has two roots. The plugin root (`plugin/`, exported to prose and Bash
 as `$AGENTRY_ROOT`) holds code and skills; the project root (`$CLAUDE_PROJECT_DIR`)
-holds everything the project owns. Until task-0039 switches the live harness to
-the plugin, `AGENTRY_ROOT` is the workspace root `.claude`. Layout, path
+holds everything the project owns. Layout, path
 resolution and what stays project-side and why: `docs/technical/plugin-layout.md`.
 
-The Agentry workspace holds a second copy of `.claude/` (still carrying `tools/`
-and `skills/`) and `.agentry/` one level up, with `"cwd": "src"` in its `pipeline.json` and `repos.agentry.path`
+The Agentry workspace holds a second copy of `.claude/` and `.agentry/` one level up, with `"cwd": "src"` in its `pipeline.json` and `repos.agentry.path`
 set to `src`. The code lives in `src/`; the workspace copy is the harness the
 orchestrator session itself runs.
 
@@ -142,7 +139,6 @@ runs as its own process (a hook or a CLI). There are no packages and no
 
 ### dashboard/ (read-only web dashboard)
 
-Added by epic-0005 (spec-0002); the folder was approved by the User on 2026-10-16.
 `/agentry:dashboard` starts one `server.py` per project. It binds 127.0.0.1 only, serves the
 committed SPA build from `dist/` and the REST API under `/api/v1` (contract:
 `docs/technical/dashboard-api.yaml`), and pushes changes over `/ws`. Every SQLite store is
@@ -155,7 +151,7 @@ opened `mode=ro`; no module writes anything.
 | `views_pipeline.py` | `/status`, `/runs`, `/tasks`, `/tasks/{id}`, `/epics`, `/events`, `/metrics` |
 | `views_memory.py` | `/memory`, `/memory/stats`, `/graphs/memory`, `/codegraph`, `/codegraph/{key}/graph` |
 | `views_harness.py` | `/harness`, `/handoffs`, `/handoffs/{id}` |
-| `ws.py`, `watch.py` | RFC 6455 handshake, frame codec and client sessions; the 1 s change watcher that feeds them (task-0141) |
+| `ws.py`, `watch.py` | RFC 6455 handshake, frame codec and client sessions; the 1 s change watcher that feeds them |
 | `dist_manifest.py` | `--write` (run by `npm run build`) and `check()` (server start and the Python suite): one hash algorithm over `dist/` and the `dashboard/` source |
 | `dist/` | The built SPA, committed and marked `binary linguist-generated`; its `manifest.json` is verified at server start |
 
@@ -214,11 +210,10 @@ denial does not depend on what the model remembers.
   it rather than keeping a copy.
 - `dashboard/` reads, it never writes. The harness readers it reuses are an allowlist of
   pure functions (`state` stage and lane readers, `handoff.owed`, `update.unstamped_done_tasks`,
-  `memory.fts_query`, `inject.render`, ...) enforced by an AST test; the four that used to write
-  take an optional connection so the dashboard hands them its read-only one
+  `memory.fts_query`, `inject.render`, ...) enforced by an AST test; the four that take an optional
+  connection let the dashboard hand them its read-only one
   (`state.is_abandoned` and `covering_umbrella`, `handoff.owed`, `update.unstamped_done_tasks`),
-  and `events._open_existing` opens `mode=ro`. A hook keeps calling them without a connection and
-  behaves as before. `ws.py` never imports `server.py`; the handler passes itself in.
+  and `events._open_existing` opens `mode=ro`. A hook calls them without a connection. `ws.py` never imports `server.py`; the handler passes itself in.
 - Nothing in `plugin/tools/` imports a third-party package. `ruff` is a
   development tool, not a dependency.
 - Tests import the module under test; no module imports from `tests/`.
@@ -269,19 +264,9 @@ the orchestrator applies configuration changes.
 
 ## Cross-check against the memory store
 
-The module rows in `.agentry/memory/memory.db` were recorded from the real
+The module rows in `.agentry/memory/memory.db` are recorded from the real
 tree and can be compared with this layout through
-`python "$AGENTRY_ROOT/tools/memory/memory.py" --query "module"` (exit status 0 on
-2026-10-12). The module list above was taken from a directory listing of
-the tools directory (then `.claude/tools/`, now `plugin/tools/`) on 2026-10-09 and the responsibilities from each script's
-docstring and the swarm board. Any module present in one and missing from
+`python "$AGENTRY_ROOT/tools/memory/memory.py" --query "module"`. The module list
+above comes from a directory listing of `plugin/tools/` and the responsibilities
+from each script's docstring. Any module present in one and missing from
 the other is a defect in this file.
-
-## Version history
-
-| Version | Date | Change |
-|---|---|---|
-| 2.3 | 2026-10-16 | `plugin/tools/dashboard/` (read-only web dashboard, epic-0005, task-0140): modules, the read-only dependency rule, the four write-free harness readers. |
-| 2.2 | 2026-10-14 | Plugin layout (task-0038): `tools/` and `skills/` move to `plugin/`, hook registration moves to `plugin/hooks/hooks.json`, project structure and "where new code goes" redrawn, two-roots paragraph added. |
-| 2.1 | 2026-10-13 | Added `worktree.py`, the worktree layout, the import rule and the `worktree` run column (task-0132, epic-0004). |
-| 2.0 | 2026-10-09 | Replaced the onboarding template (Laravel-style layers, module and database sections) with the real Agentry module layout (task-0052). |

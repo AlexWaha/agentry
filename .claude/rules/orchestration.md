@@ -19,7 +19,7 @@ Everything the project owns (`.agentry/`, rules, agents, both `CLAUDE.md`,
 The orchestrator does exactly four things: **formalize** the User's ask into
 tasks/specs, **delegate** every piece of work to the owning agent, **verify**
 gate results, and **synthesize** reports back to the User. It NEVER authors
-code, tests, or application files - and this is no longer a promise: the
+code, tests, or application files - and this is not a promise: the
 `orchestrator_gate` block in `pipeline.json` wires a deterministic PreToolUse
 deny (`pretool_gate.py`) for any main-thread Edit/Write or shell file-write
 outside the bookkeeping allowlist (`.claude/`, `.agentry/`, `docs/`, `README*`,
@@ -36,13 +36,10 @@ inject the ranked matches per agent type automatically - nothing to name in the
 prompt, and nothing you write in the prompt changes what comes back. The query
 is not the dispatch text and cannot be: the `SubagentStart` payload carries
 only the session fields plus `hook_event_name`, `agent_id` and `agent_type`,
-with no prompt, description or task field anywhere in it (measured in the
-2.1.269 binary, task-0081; re-verified on 2.1.296 in the binary and with a live
-hook that dumped its stdin, 2026-10-13). Until that task the hook also printed its block as
-plain stdout, which this event discards, so every dispatch received zero rows
-silently at exit 0 while these paragraphs said otherwise - so if an agent
-reports that no memory block reached it, treat that as a live defect, not as an
-empty store. The practical consequence for a dispatch: what reaches the agent
+with no prompt, description or task field anywhere in it. The hook delivers
+its block through the `hookSpecificOutput` envelope, because plain stdout is
+discarded on this event - so if an agent reports that no memory block reached
+it, treat that as a live defect, not as an empty store. The practical consequence for a dispatch: what reaches the agent
 follows from what the task file says, so a thin task file retrieves thin. When
 a dispatch needs more than the injected rows, the agent queries the store
 itself (`python "$AGENTRY_ROOT/tools/memory/memory.py" --query "<topic>"`), in addition
@@ -121,7 +118,7 @@ to the context-absorption chain from `pipeline.md`.
   Read in `state.py` and nowhere else, and validated there against
   `^[A-Za-z0-9_-]{1,32}$` - an unusable name refuses the run rather than
   quietly opening an empty store. Unset is the default lane and behaves exactly
-  as before lanes existed. A lane holds its OWN runs: commit and push in the
+  with no lane configured. A lane holds its OWN runs: commit and push in the
   same lane the task registered in, or the gate refuses (it fails closed on a
   missing run row) with the lane named in the message.
 - A task's state is the **folder** it sits in - `.agentry/tasks/backlog/`,
@@ -134,21 +131,21 @@ to the context-absorption chain from `pipeline.md`.
 |-------|--------|------------------|
 | `SessionStart` | `state.py --resume` | Injects in-flight runs so a new session resumes, not restarts. |
 | `PreToolUse` (Bash\|Edit\|Write) | `pretool_gate.py` | Denies `git commit` until commit is approved, `git push` until push is approved, any push to the protected branch (in `solo` mode, except the one-shot trunk push the User approved with `approve.py --trunk-push`), and code edits while a task is in the read-only `review` stage. Also **generic gates** (no config): work-branch name must be `<type>/task-<id>` and be cut from `main`; no AI-authorship trailer in commit messages; no em/en dash in written content; no writes under the runtime `~/.claude/` (exceptions: `~/.claude/plans/` - the harness's own plan-mode scratch area - and exactly `~/.claude/CLAUDE.md`, the user's own global memory file). Plus **stack-configured gates** from `pipeline.json` `gates` (filled at onboarding): destructive-command deny, live-REPL write deny, and optional `/dev/null` redirect deny. With `handoff.hard_edit_gate` on, code edits are also frozen while handoff debt exists and no task is mid-stage. Bookkeeping under `.claude/`, `.agentry/` and `docs/` is otherwise allowed. |
-| `Stop` | `stop_gate.py` | The non-stop engine. Blocks the stop and feeds back the next instruction while any task is advanceable or a ready backlog task remains. Reads the queue from `tasks/backlog/`, not a `status:` field, and only picks up a new task when the current approvals level grants the `take` checkpoint. **Blocks while any completed task lacks its handoff doc or its memory stamp** - the instruction it feeds back is "write the handoff first", then "distill and stamp it". Neither check reads whether a slot is free any more: they were once evaluated only when nothing was in flight, so a single task parked on the User - the normal state of a pipeline with a human in it - silenced both, and two done tasks went undocumented with nothing objecting (task-0072). Driving an in-flight run still comes first, and surfacing a BLOCKED run still comes first; the debt is the last thing before the session is allowed to end. Before idling it also **reconciles status drift**: a merged task file still in `tasks/active/` (its run reached `done`, or `main` carries its `[task-id]` tag) is moved to `tasks/done/`, and a run whose file already left `active/` is closed - so file state and `run.db` never rot. Allows the stop only when every task is parked at a checkpoint, blocked, or done. |
+| `Stop` | `stop_gate.py` | The non-stop engine. Blocks the stop and feeds back the next instruction while any task is advanceable or a ready backlog task remains. Reads the queue from `tasks/backlog/`, not a `status:` field, and only picks up a new task when the current approvals level grants the `take` checkpoint. **Blocks while any completed task lacks its handoff doc or its memory stamp** - the instruction it feeds back is "write the handoff first", then "distill and stamp it". Neither check reads whether a slot is free: a single task parked on the User - the normal state of a pipeline with a human in it - does not silence either. Driving an in-flight run still comes first, and surfacing a BLOCKED run still comes first; the debt is the last thing before the session is allowed to end. Before idling it also **reconciles status drift**: a merged task file still in `tasks/active/` (its run reached `done`, or `main` carries its `[task-id]` tag) is moved to `tasks/done/`, and a run whose file already left `active/` is closed - so file state and `run.db` never rot. Allows the stop only when every task is parked at a checkpoint, blocked, or done. |
 
 More enforcement points live inside `advance.py` (not hooks, but deterministic gates on the transition it authorizes):
 
 - **Spec gate (registration):** a task may only ENTER the pipeline when its frontmatter names an `approved` spec via `spec: <id>` - or explicitly opts out with `spec: none` + a one-line reason. No silent improvisation: formalize -> plan -> spec -> task.
 - **Handoff gate (registration):** a new task is refused while ANY completed task above `handoff.baseline` (pipeline.json) lacks a valid handoff doc in `.agentry/tasks/handoffs/`. The invariant is "every done task documented before any subsequent registration", not strict N -> N+1 adjacency (the pipeline is edit-serialized but pipelined, so task N+1 may register while task N is still parked at `ready`). Validation, scaffolding and the User waiver live in `tools/pipeline/handoff.py`.
-- **Memory gate (registration):** and refused again while any completed task above `memory.baseline` lacks its stamp in `.agentry/state/memory/`. Same baseline semantics, same fail-open contract, checked immediately after the handoff gate because the rows are distilled FROM the doc. It did not exist until task-0066: the rule sentence named both halves, `advance.py` contained the word `memory` zero times, and two tasks closed undistilled. The stamp is refused by `tools/memory/update.py` unless the store actually gained a row (or `--none` is passed), so satisfying the gate cannot be faked by touching a file.
+- **Memory gate (registration):** a new task is also refused while any completed task above `memory.baseline` lacks its stamp in `.agentry/state/memory/`. Same baseline semantics, same fail-open contract, checked immediately after the handoff gate because the rows are distilled FROM the doc. The stamp is refused by `tools/memory/update.py` unless the store actually gained a row (or `--none` is passed), so satisfying the gate cannot be faked by touching a file.
 - **Backlog -> active on start:** `advance.py` itself moves the task file `backlog/ -> active/` when a task first registers - there is no separate "take" step for the model to do by hand.
 - **Merge-gated done:** a task reaches `done` only when `git_state.py` confirms `main` carries it (branch merged, or a `[task-id]` commit on `main`) - not when the branch was merely pushed. Until then `advance.py` parks the task saying a merge is still needed, and re-running it later is what actually moves the file `active/ -> done/`.
 
 Our gate scripts **fail open**: a bug inside a hook script allows the action
-rather than bricking the agent. The platform layer in front of them does not: since
-build 2.1.288 Claude Code BLOCKS a `PreToolUse` / `PermissionRequest` call when hook
+rather than bricking the agent. The platform layer in front of them does not:
+Claude Code BLOCKS a `PreToolUse` / `PermissionRequest` call when hook
 matching fails or the tool input cannot be serialized to JSON, before any of our
-scripts run. What that block looks like has not been measured here.
+scripts run.
 
 ## The orchestrator operating loop
 
@@ -310,7 +307,7 @@ order and without improvising:
    **Never use `advance.py --busy` to park a task:** the marker means a gate or
    a dispatched agent is running, and neither is true.
 3. **Return to `main`.** Never branch the urgent task off the preempted one -
-   `branch-base-must-be-main` still holds, and the gate enforces it.
+   the branch-base rule (cut from `main` only) still holds, and the gate enforces it.
 4. **Branch and register the urgent task**, then work it normally.
 5. **Resume the preempted task afterwards:** `approve.py --task task-XXXX
    --resume` (refused while another task holds an editing stage), switch back to
@@ -343,7 +340,7 @@ approved by that task's run. A tag that names a task other than the branch's is
 accepted only when that task is registered, not done, and declared `branch:
 <the checked-out branch>` when it was registered (frozen in the run row; later
 edits to the task file change nothing); otherwise the commit is
-denied naming both ids. An untagged commit is judged by the branch, as before.
+denied naming both ids. An untagged commit is judged by the branch.
 The drift reconciler (`stop_gate` step 4) is deliberately not reachable while a
 run needs driving; a task file moved by hand does not stop the hook, pausing
 does.
@@ -380,129 +377,112 @@ The handoff and memory debt readers (`handoff.uncovered_done_tasks`,
 `update.unstamped_done_tasks`) skip an abandoned task, so it owes no doc and no
 stamp. An abandoned umbrella does not cover its subtasks' debt either
 (`state.covering_umbrella`) and sweeps none of them (`state.move_swarm_subtasks`).
-The drift reconciler (`stop_gate` step 4) is not changed: it works from the
-folder and the run row as before, and an abandoned run is a `done` run to it.
+The drift reconciler (`stop_gate` step 4) works from the folder and the run row,
+and an abandoned run is a `done` run to it.
 
 ### The busy marker is a choice between two failures, not a discipline problem
 
-Until `task-0064` lands, both options are still broken and you should know
-which failure you are buying. `task-0067` and `task-0057` have landed and
-narrowed them - see below:
+Both options carry a failure mode; know which one you are buying:
 
 - **Set `advance.py --busy` and the Stop hook goes quiet.** If the marker
   outlives the reason it was written for - the dispatch returned, the preemption
   resolved, the task closed - the conveyor halts in total silence. Nothing
-  reports it, because the marker's whole job is to suppress the report. This
-  happened twice in one session, and the User noticed both times before the
-  harness did.
+  reports it, because the marker's whole job is to suppress the report.
 - **Leave it unset and the Stop hook nags every turn.** Each nag writes
-  `continuations` (`stop_gate.decide()`, the editing-stage branch - cited by
-  symbol because the line number has already moved once), and the supervisor
-  reads a climb as evidence of a session turning over on a frozen stage.
-  Before `task-0067` the stall branch parked on ANY climb: measured,
-  `stage_climbs` reached 1 inside ninety seconds, eighteen minutes short of the
-  park. That park is gone - a frozen stage with a recent nag is now HEALTHY with
-  no action, and the adjacency reading that parked after two nags was deleted.
-  What remains is the pipeline's own budget: `continuations` reaching
-  `continuation_ceiling` still parks the task `blocked`, about an hour at a nag
-  every two minutes. So the cost of leaving the marker unset is an hour of
-  nagging and then a park, not three minutes of it.
+  `continuations` (`stop_gate.decide()`, the editing-stage branch), and the
+  supervisor reads a climb as evidence of a session turning over on a frozen
+  stage. A frozen stage with a recent nag is HEALTHY with no action. What
+  remains is the pipeline's own budget: `continuations` reaching
+  `continuation_ceiling` parks the task `blocked`.
 
-`task-0018` changed the price of both options. The choice is the same one; what
-each side costs is not.
+**The park is per STAGE.** `continuations` is zeroed on every stage transition
+by `advance.py` and by `approve.py --reject --reason "<why>"`, so the budget is
+per stage, and a task that keeps advancing never accumulates towards the park at
+all.
 
-**The second bullet's park is per STAGE.** `continuations` is zeroed on every
-stage transition by `advance.py` and by `approve.py --reject --reason "<why>"`, so the hour is an
-hour per stage, and a task that keeps advancing never accumulates towards the
-park at all.
+**The reason-repeat backstop is the number to plan against.** The nag text is
+byte-stable for a given task and stage, so the backstop sees the same sentence
+every time and parks the task on the THIRD armed repeat - roughly six minutes at
+a nag every two. On a run at `test` with the gate failed and
+`continuation_ceiling` at 30, stops one and two print the demand, stop three
+parks, and `continuations` never exceeds 4. The practical consequences, in order
+of how likely they are to bite:
 
-**`task-0019` then made that hour theoretical, and this is the number to plan
-against.** The nag text is byte-stable for a given task and stage, so the
-reason-repeat backstop sees the same sentence every time and parks the task on
-the THIRD armed repeat - roughly six minutes at a nag every two, not an hour.
-Measured on a run at `test` with the gate failed and `continuation_ceiling` at
-30: stops one and two printed the demand, stop three parked, and `continuations`
-never exceeded 4. The practical consequences, in order of how likely they are to
-bite:
-
-- **`continuation_ceiling` no longer bites on a stable reason at all.** An
-  operator who tunes that key to buy more patience will see no effect, because
-  the backstop fires first every time. It still governs the case the backstop
-  cannot see: a reason that CHANGES between stops, where the repeat count resets
-  and only the per-stage budget accumulates.
-- **Recovery got more expensive, so the park is not free noise.** The only exit
-  from `blocked` is `approve.py --reject --reason "<why>"`, which returns the task to `implement`
-  (to `plan` when the block happened before the plan approval) and clears
-  `commit_approved`. A park at `review` therefore costs two stages of
+- **`continuation_ceiling` does not bite on a stable reason at all.** Tuning that
+  key to buy more patience has no effect there, because the backstop fires first
+  every time. It still governs the case the backstop cannot see: a reason that
+  CHANGES between stops, where the repeat count resets and only the per-stage
+  budget accumulates.
+- **Recovery is expensive, so the park is not free noise.** The only exit from
+  `blocked` is `approve.py --reject --reason "<why>"`, which returns the task to
+  `implement` (to `plan` when the block happened before the plan approval) and
+  clears `commit_approved`. A park at `review` therefore costs two stages of
   rework; a park at `ready` costs an approval the User had already given. That
-  used to be the price of 30 unanswered nags and is now the price of 3.
+  is the price of 3 unanswered nags.
 - **The bound is on the SENTENCE, not the task.** Answer the instruction, or do
   anything that changes what the hook says, and the budget resets whole. The
   three repeats mean three stops on which the orchestrator was told exactly what
   to do and did not do it.
 
-**The first bullet's blast radius grew, and this is the part to know before
-setting a marker by hand.** A marker used to gate ONE branch, the in-flight
-editing stage. It now short-circuits the Stop hook ahead of everything that
-follows: both documentation-debt demands, the backlog queue and the drift
-reconciler all go quiet while any marker is fresh. A stale marker therefore
-silences four things rather than one. The bound is `state.BUSY_TIMEOUT`, 900
-seconds, after which every one of them speaks again - which is why this is a
-deferral and not the permanent silence of task-0072.
+**A marker's reach is wide; know it before setting one by hand.** A marker
+short-circuits the Stop hook ahead of everything that follows: both
+documentation-debt demands, the backlog queue and the drift reconciler all go
+quiet while any marker is fresh. A stale marker therefore silences four things
+rather than one. The bound is `state.BUSY_TIMEOUT`, 900 seconds, after which
+every one of them speaks again - so a marker is a deferral, not permanent
+silence.
 
-**And the orchestrator is no longer the only writer.** `handoff.py --for`
-writes a marker for the task it scaffolds, so the debt demand stays quiet while
-the agent fills the doc instead of ordering it to do what it is doing.
-`handoff.py --check` drops that marker as soon as the doc validates, so the
-normal path pays seconds rather than the full 900; the full 900 is paid only
-when the scaffold is never filled.
+**The orchestrator is not the only writer.** `handoff.py --for` writes a marker
+for the task it scaffolds, so the debt demand stays quiet while the agent fills
+the doc instead of ordering it to do what it is doing. `handoff.py --check` drops
+that marker as soon as the doc validates, so the normal path pays seconds rather
+than the full 900; the full 900 is paid only when the scaffold is never filled.
 
-**`task-0057` gave the marker an owner, and the file is no longer yours to
-write.** `tools/pipeline/busy.py` is the only code that knows the marker's file
-name and format; `advance.py` (`--busy`/`--idle`, and the bracket around every
-gate), `handoff.py` and the Stop hook all go through it. Three consequences:
+**The marker has an owner, and the file is not yours to write.**
+`tools/pipeline/busy.py` is the only code that knows the marker's file name and
+format; `advance.py` (`--busy`/`--idle`, and the bracket around every gate),
+`handoff.py` and the Stop hook all go through it. Three consequences:
 
 - **The marker names the SESSION, not the writer.** It records `owner_pid`, the
   Claude Code process, read from `CLAUDE_PID` (Claude Code exports it into every
-  command it runs - measured, and it is the `claude.exe` three shells above the
-  script). `advance.py` records nothing of its own, because it exits at once. A
-  marker whose session has exited reads OWNER_GONE and is treated as released
-  however young it is, probed through `supervisor.pid_alive()`. Outside Claude
-  Code there is no `CLAUDE_PID`, so no owner is recorded and only the timeout
-  ends the marker - `--busy` says so in its output. The probe's limit:
+  command it runs; it is the `claude.exe` three shells above the script).
+  `advance.py` records nothing of its own, because it exits at once. A marker
+  whose session has exited reads OWNER_GONE and is treated as released however
+  young it is, probed through `supervisor.pid_alive()`. Outside Claude Code there
+  is no `CLAUDE_PID`, so no owner is recorded and only the timeout ends the
+  marker - `--busy` says so in its output. The probe's limit:
   `supervisor.pid_alive()` reads every "cannot tell" (an OpenProcess failure
   other than 87, a probe exception, and on POSIX a reused pid) as ALIVE, so such
   a marker stays FRESH until its timeout, and only the timeout ends it. On
   Windows a reused pid is caught: the probe is given the marker's start time and
   a process created after it cannot be the owner.
-- **The timeout is a backstop and it is now reported.** When a marker has expired,
+- **The timeout is a backstop, and it is reported.** When a marker has expired,
   lost its owner or is unreadable, the Stop hook's nag for that task ends with a
   sentence saying which, and the `--idle` command that clears it. A stale marker
-  is therefore no longer indistinguishable from no marker. That sentence is
-  byte-stable on purpose: the reason-repeat backstop compares nag text.
+  is therefore distinguishable from no marker. That sentence is byte-stable on
+  purpose: the reason-repeat backstop compares nag text.
 - **One marker covers one task.** `--busy task-0009,task-0010` is refused with
   exit 1, and a hand-written file whose `task` disagrees with its filename is
   ignored. A gate that raises still releases its marker (`busy.hold()`).
 
-What it does NOT change: a marker that outlives its reason inside a live session
-still silences the hook until its timeout, so `--idle` in the same command
-sequence as whatever ended the reason is still the rule below.
+A marker that outlives its reason inside a live session still silences the hook
+until its timeout, so `--idle` in the same command sequence as whatever ended the
+reason is the rule below.
 
 The root is that two watchdogs share one counter with opposite meanings.
 `continuations` is "how often I nagged" to the Stop hook and "the session is
 looping" to the supervisor, and nagging about an idle task is indistinguishable
-from the task looping. `task-0067` did not fix that root - it cannot be fixed
-from that column - it removed the readings that claimed to see a loop in it and
-left the budget reading, which claims only that the budget is spent. Separating a
-loop from a slow worker needs progress evidence from outside `continuations`.
-`task-0073` added it (the gate log, the working tree, the task file), but only to
-tell a hung dispatch from a slow one: the supervisor reports that as HUNG and
-never parks or signals it (`supervisor.py`, HUNG and SLOW VERSUS HUNG, MEASURED). The
-dispatch record is the busy marker, and it counts past its 900s timeout while its
-owner is on record and alive; an expired marker that names no owner and shows no
-progress for `hung_seconds` is STALLED and is reported, since nobody is known to
-be on the run. The supervisor never starts a session of its own: it is bound to
-the session that started it and leaves on the first poll after it exits.
+from the task looping. The supervisor therefore reads only the budget from that
+column, which claims only that the budget is spent. Separating a loop from a slow
+worker needs progress evidence from outside `continuations`: the gate log, the
+working tree and the task file. That evidence only tells a hung dispatch from a
+slow one: the supervisor reports it as HUNG and never parks or signals it (see
+the `supervisor.py` module docstring). The dispatch record is the busy marker,
+and it counts past its 900s timeout while its owner is on record and alive; an
+expired marker that names no owner and shows no progress for `hung_seconds` is
+STALLED and is reported, since nobody is known to be on the run. The supervisor
+never starts a session of its own: it is bound to the session that started it
+and leaves on the first poll after it exits.
 
 **What to do meanwhile:** prefer the nagging. It is noise; the other is a halt,
 and a halt that reports nothing is the only failure mode this pipeline cannot
@@ -514,23 +494,20 @@ carries code whose defect you are fixing, stop it for the duration
 (`supervisor.py --stop`) and say so: a watchdog on known-buggy code can park the
 task that fixes it.
 
-**Known gap, do not paper over it:** `run.db` has no paused state. `blocked` is
-reachable only by exhausting the retry budget, editing `run.db` by hand is
-forbidden, `approve.py --reject --reason "<why>"` moves a task the wrong way (to `implement`), and
-`stop_gate.decide()`'s in-flight branch outranks its drift reconciler, so moving
-the file back to `backlog/` does not quiet the hook either. task-0059 closed
-this gap: pause a preempted run with `approve.py --task task-XXXX --pause
-"<reason>"` and bring it back with `--resume`; a paused run is never driven or
-charged by the Stop hook. Do not silence a preempted run with a busy marker any
-more - a signal you have to lie to is a missing state, and that state now
-exists.
+**Preempted runs.** Pause a preempted run with `approve.py --task task-XXXX
+--pause "<reason>"` and bring it back with `--resume`; a paused run is never
+driven or charged by the Stop hook. Do not silence a preempted run with a busy
+marker - a signal you have to lie to is a missing state. The alternatives do not
+work: `blocked` is reachable only by exhausting the retry budget, editing
+`run.db` by hand is forbidden, `approve.py --reject --reason "<why>"` moves a
+task the wrong way (to `implement`), and `stop_gate.decide()`'s in-flight branch
+outranks its drift reconciler, so moving the file back to `backlog/` does not
+quiet the hook either.
 
 ## Parallel tasks in worktrees
 
-Shipped dark (task-0129 to task-0132, epic-0004; design in
-`.agentry/plans/2026-10-13-task-0126-worktrees.md`). With `worktrees.enabled`
-false or the block absent, everything above this section holds unchanged and
-nothing below fires. With it on, the edit-serialization rule of the previous
+Off by default. With `worktrees.enabled` false or the block absent,
+everything above this section holds and nothing below fires. With it on, the edit-serialization rule of the previous
 section is replaced by isolation: each task edits its own checkout, so two
 tasks can sit in editing stages at once.
 
@@ -586,26 +563,25 @@ because a tree holds its own copy of `.agentry/` that has no plans.
 `max_parallel` N above 1, the Stop hook starts the next ready task when no
 LEGACY run, umbrella or plan-flow run holds `src/` and fewer than N runs hold a
 tree. A run holds its slot while it is in an editing stage, parked at a
-checkpoint, `blocked` or busy; a `paused` run and a finished one hold none. This
-also makes the old promise true that the queue pipelines past a task parked for
-the User. A queued umbrella waits until every slot is free, and while it runs
-nothing else starts; its start text is the unchanged one ("create its branch per
-git-workflow.md"). Doc-scaffold busy markers still silence the hook; markers
-of tree runs only count as slots. With `max_parallel` 1 or the flag off the old
-serial code path runs line for line. `worktree.Doubt` from the slot count (run
+checkpoint, `blocked` or busy; a `paused` run and a finished one hold none. The
+queue pipelines past a task parked for the User. A queued umbrella waits until
+every slot is free, and while it runs nothing else starts; its start text is
+"create its branch per git-workflow.md". Doc-scaffold busy markers still silence the hook; markers
+of tree runs only count as slots. With `max_parallel` 1 or the flag off the
+serial code path runs. `worktree.Doubt` from the slot count (run
 store unreadable) means no free slot: no start, and `approve.py` refuses the
 resume.
 
 **What stays exclusive.** A LEGACY run (registered before the flag, no tree) and
 a swarm umbrella both live in `src/` and exclude every other run in both
-directions. Umbrellas get no worktree; a worktree per umbrella needs zone
-re-rooting and is a follow-up (D3).
+directions. Umbrellas get no worktree: a worktree per umbrella needs zone
+re-rooting.
 
 **Hook behaviour with trees.**
 
 - Review freeze, per tree: a `review` run with a recorded tree freezes only the
   paths inside that tree (`worktree.owner_of`). A review run without one keeps
-  the global freeze of today. The recorded path drives it, not the flag. Doubt
+  the global freeze. The recorded path drives it, not the flag. Doubt
   keeps the freeze: `worktree.Doubt` (unreadable run store, unplaceable path, an
   invalid or unresolvable recorded tree) freezes; only a clean "in no tree" or
   another task's tree skips it.
@@ -633,7 +609,7 @@ re-rooting and is a follow-up (D3).
   and `worktree.py --remove` / `--repair` while the flag is on or a not-done run
   records a tree. `worktree.py --list` and `--sweep` stay open. The orchestrator
   creates and removes trees through `advance.py` and the CLI, not by hand.
-- Confinement (task-0134; flag on, or a not-done run records a tree): a dev or
+- Confinement (flag on, or a not-done run records a tree): a dev or
   docs subagent writes only inside the tree of the task its dispatch prompt
   names (`Task worktree: task-NNNN`, below), read from its own transcript like
   `Swarm zone:`. Another recorded tree, or a repo checkout that is no tree (the
@@ -658,13 +634,12 @@ Worktree: <abs path> (branch <type>/<task>). Begin every Bash call with cd "<abs
 The branch shows `detached` unless its name is a plain work-branch name. Copy
 the guidance line into the prompt unchanged.
 
-**Approval binding (task-0134).** For a tree task the commit approval is bound
+**Approval binding.** For a tree task the commit approval is bound
 to a SHA-256 of the change set against its merge-base, recorded at the commit
 park and re-checked by `approve.py`, at the commit and at merge condition 3. Any
 byte changed after the park (formatting, an untracked file) voids it and the
 diff is shown again, so format before the park and keep commit-message files in
-an ignored directory such as `tmp/`. It is strict because of what was
-measured (M3, 2026-10-13): the Bash cwd does NOT persist between calls, and the
+an ignored directory such as `tmp/`. It is strict because the Bash cwd does NOT persist between calls, and the
 hook payload's cwd follows that reset, not a `cd` made in an earlier call. A
 `cd` inside the SAME command is read from the command text, so every Bash call
 must carry its own `cd "<tree>" &&` (or `git -C <tree>`), and a relative Edit or
@@ -680,8 +655,7 @@ merge first. At the transition into the stage that asks for the commit approval
 branch unmerged), `advance.py` counts trunk commits the tree lacks
 (`git rev-list --count HEAD..<trunk>`). More than 0 sends the run back to `test`
 (action `stale`) with the exact text ``main moved <n> commits: `git merge main`
-in the worktree``, commit approval kept: the User approved the work, not the base
-(D4). The agent syncs inside the tree (commit or stash first), the test and
+in the worktree``, commit approval kept: the User approved the work, not the base. The agent syncs inside the tree (commit or stash first), the test and
 review gates re-run, and the run returns to `ready`. Each send-back is counted
 (`stale_sendbacks`); when the count reaches `retry_budget` the run is parked
 `blocked`. A count that cannot be read counts as fresh here; merge condition 4
@@ -702,7 +676,7 @@ reconciler and idle check only report a merged task's tree or an orphan; removal
 belongs to `advance.py` and `worktree.py --remove`. The task is done either way;
 a tree left in place is reported with the command to retry it.
 
-Windows removal, measured (M2, git 2.51, this host): a clean tree, or one with
+Windows removal: a clean tree, or one with
 ignored `__pycache__/` and `tmp/`, is removed (rc 0). Modified, staged or
 untracked files give rc 128 and delete nothing; a locked tree gives rc 128 and
 deletes nothing; neither is retried, both are reported as left. A native child
@@ -735,9 +709,9 @@ place; `--sweep` will list them.
 Codegraph indexes the trunk (`src/`) only, so a symbol a task has just added in
 its tree is not in the graph until it merges; read the tree with Grep and Read.
 
-**Rollout (task-0132; the flag stays false until the User flips it).**
+**Rollout (the flag stays false until the User flips it).**
 
-1. Merge dark. Release per "Deploying a harness change" (plugin code reaches the
+1. Merge with the flag off. Release per "Deploying a harness change" (plugin code reaches the
    live gates only through a release and `claude plugin update`).
 2. Verify live in a scratch lane with real git and real Windows removal; read
    the output of the full suite, `ruff`, `compileall`, an import smoke of every
@@ -747,11 +721,9 @@ its tree is not in the graph until it merges; read the tree with Grep and Read.
    `python {plugin}/tools/pipeline/artifact_gate.py --task {task} --kind plan`
    and the `ui_evidence.py` call in the test stage to
    `python {plugin}/tools/pipeline/ui_evidence.py --task {task}`. Verify
-   `advance.py` still passes both gates on a legacy run. (The rollout first used
-   `{root}/.claude/tools`, the frozen workspace-root copy; task-0137 replaced it with
-   the `{plugin}` placeholder.)
-4. Flip `enabled` to true only with `src/` on `main`, no LEGACY run in flight,
-   and task-0134 done. Do not enable worktrees before then.
+   `advance.py` still passes both gates on a legacy run.
+4. Flip `enabled` to true only with `src/` on `main`, and no LEGACY run in flight.
+   Do not enable worktrees before then.
 5. Watch the first two tasks end to end (registration, parallel gates, stale
    send-back, merge, removal).
 6. Rollback: `enabled` back to false. Recorded trees keep working until their
@@ -766,17 +738,16 @@ away everything the agent had already read and pays for it again.
 
 Use it when:
 
-- **Your own dispatch was wrong.** The most common case. A reviewer was told to
-  read `git diff main...HEAD` on a branch carrying zero commits, which returns
-  nothing; correcting it mid-flight stopped it reporting "no changes to review".
-- **You measured something that contradicts the agent's premise.** An agent
-  justified a design with "os.kill(pid, 0) kills the process on Windows";
-  measurement showed signal 0 is special-cased and does not. The correction
-  reached it before it had built more prose on the false claim - and its own
-  re-measurement then found a real bug.
-- **You found a lead inside its scope.** A live run surfaced a defect in the
-  stall detector; handing it to the QA agent already auditing that file cost one
-  message instead of a second dispatch.
+- **Your own dispatch was wrong.** The most common case. For example a reviewer
+  told to read `git diff main...HEAD` on a branch carrying zero commits, which
+  returns nothing; a mid-flight correction stops it reporting "no changes to
+  review".
+- **You verified something that contradicts the agent's premise.** For example an
+  agent justifying a design with "os.kill(pid, 0) kills the process on Windows"
+  when signal 0 is special-cased and does not. The correction should reach it
+  before it builds more prose on the false claim.
+- **You found a lead inside its scope.** A defect surfaced in a file a QA agent is
+  already auditing costs one message instead of a second dispatch.
 - **A decision lands mid-flight.** The User decides something the agent was told
   to leave alone. Say plainly that it overrides the earlier instruction.
 
@@ -837,14 +808,14 @@ This project's specifics:
   matches, from `advance.py` and from the Stop hook's drift reconciler alike;
   an unlisted subtask stays. The sweep happens only when the umbrella's run row
   has `commit_approved` set, and a move never overwrites an existing
-  destination file (task-0121).
+  destination file.
 - **Umbrella debt.** Handoff and memory-stamp debt is owed by the umbrella task
   alone. A done subtask whose covering umbrella (an umbrella run row at stage
   `done` with the commit approved, same non-empty `epic:`, the task in its
   recorded `subtasks` list) is itself debt-checked is skipped by `handoff.py` and
   `memory/update.py`, so one handoff doc and one stamp for the umbrella cover all
   of its subtasks and no per-subtask waiver is needed. The umbrella's own debt is
-  still reported. `git_state.task_in_main` now matches the `[task-N]` tag only at
+  still reported. `git_state.task_in_main` matches the `[task-N]` tag only at
   the start of a commit message line: write `[task-N] feat: work`, not
   `feat: work [task-N]`.
 - **State folder.** `.agentry/tasks/swarm/task-<epic>/` holds the board, the
@@ -852,7 +823,7 @@ This project's specifics:
   `.agentry/state/`, because the dev profile is denied every write there.
   SessionStart prints the path of `resume.md` for each in-flight umbrella task
   while the dial is on.
-- **Zones (task-0060).** The board carries a `## Zones` table (`| zone | paths |`;
+- **Zones.** The board carries a `## Zones` table (`| zone | paths |`;
   a zone id like `0060-S2`, paths comma-separated, each an exact repo-relative
   path or a trailing `dir/**`; a mid-path glob, `*.md`, trailing `/`, `..`, an
   absolute path or a bare `**` is rejected). Before the first wave the
@@ -863,8 +834,8 @@ This project's specifics:
   be named exactly in one zone or in none; a zone glob that covers one without
   naming it is refused. Every dispatch prompt then carries a `Swarm zone: <id>`
   line, and `agent_gate.py` reads it from the agent's own transcript file
-  (`<session>/subagents/agent-<agent_id>.jsonl`, line 1; measured on Claude Code
-  2.1.295 in `docs/technical/agent-identity-2.1.295.md`). While a frozen map is in
+  (`<session>/subagents/agent-<agent_id>.jsonl`, line 1; see
+  `docs/technical/agent-identity-2.1.295.md`). While a frozen map is in
   force at `implement` or `test`, a dev-profile agent writes only inside its own
   zone, a zone's own directory (`chmod -R app/a`), `<root>/tmp/**` and the swarm
   state folder `.agentry/tasks/swarm/<map's task>/**`; no zone
@@ -879,7 +850,7 @@ This project's specifics:
   task stay denied. The readonly and docs profiles are not
   zone-gated. Not covered: an
   interpreter one-liner, a script the agent wrote and `npm install` writes, and
-  these writers, which QA verified are allowed across zones: `touch`, `dd of=`,
+  these writers, which are allowed across zones: `touch`, `dd of=`,
   `install`, `rsync`, `curl -o`, `wget -O`, `patch`, `perl -pi`, `awk -i inplace`,
   `ed`, `sed` with a `w` file, `sort -o`, `tar -x`, `unzip -d`, `find -delete` and
   `find -exec`, `git clone`, `git read-tree -u`, `git checkout-index -f -a`,
@@ -888,13 +859,13 @@ This project's specifics:
   --output`. Zones are a
   tripwire against mistakes, not a boundary against a hostile dev agent.
   Agent identity (the `Swarm zone:` line read from the agent's own transcript)
-  was measured only for a headless foreground dispatch. Before wave 1, dispatch
+  is verified only for a headless foreground dispatch. Before wave 1, dispatch
   ONE zoned agent in the background and confirm its zone write succeeds; only
   then launch the wave. To unfreeze a frozen map (a finished or abandoned
   wave, a corrected board), run `python "$AGENTRY_ROOT/tools/pipeline/zones.py"
   --release --task T`. It is orchestrator-only: a dispatched agent cannot
   release the map that binds it.
-- **One agent per zone, one writer for the shared set (task-0060).** The
+- **One agent per zone, one writer for the shared set.** The
   serialization rule above ("one task in an editing stage", relaxed per task
   by worktrees when enabled; an umbrella itself never gets a tree) exists because one
   working tree gives no way to know two agents will not collide. A proven
@@ -903,7 +874,7 @@ This project's specifics:
   for each shared-set file (the zone that names it exactly, or none). Two agents
   given the same `Swarm zone:` line are not detected; the proof covers the map,
   not the assignment, so the orchestrator gives each id to one agent.
-- **A failed zone leaves the others alone (task-0060).** When one zone's agent
+- **A failed zone leaves the others alone.** When one zone's agent
   fails or stops mid-wave, the other zones are untouched: the tree is shared,
   there is no rollback, and sibling work stays. The orchestrator reports which
   zone failed (the deny text and the board name it) and relaunches that agent
@@ -920,7 +891,7 @@ This project's specifics:
   `maxTurns: 150`; read-only agents, the reviewer included, at 100 (set per gate
   profile in `$AGENTRY_ROOT/tools/setup/apply_optimization.py`). Both load only after a
   session restart.
-- **Checkpoints are unchanged.** The commit checkpoint is the User's, the shipped
+- **Checkpoints.** The commit checkpoint is the User's, the shipped
   `approvals_never_granted` withholds the push at every approvals level, and in `solo` mode the local merge
   follows the commit approval (`pipeline-adapter.md`, `approvals_grants`).
 
@@ -953,7 +924,7 @@ on every Edit/Write (debug/dangerous calls surface immediately, review decides).
 
 These hooks read the command text. They are tripwires with one real boundary
 (default-deny on the readonly and docs profiles) and one explicit hole (the dev
-profile). What each layer does and does not cover (task-0116):
+profile). What each layer does and does not cover:
 
 - **File tools (Write, Edit, MultiEdit, NotebookEdit), every profile.**
   `.agentry/state/**`, `.agentry/pipeline.json` and the live harness are refused
@@ -966,7 +937,7 @@ profile). What each layer does and does not cover (task-0116):
   written by a file tool or by an explicit-path Bash command (redirect, `tee`,
   `sed -i`, `cp`, `mv`, `rm`, a glob, an earlier `cd` in the same command).
   Harness edits are made in the `src/` checkout (`src/.claude/...` stays
-  writable, User decision D4) and deployed by the orchestrator.
+  writable) and deployed by the orchestrator.
 - **Any `.git` path, every profile.** A path with a `.git` component (any repo,
   the gitfile, `.git.` and `.GIT` spellings) is refused to file tools and to
   explicit-path Bash writes (including `cd .git && ...`). `.gitignore` and
@@ -988,7 +959,7 @@ profile). What each layer does and does not cover (task-0116):
   agent wrote, `node`, `awk`, `perl`, `dd`, `curl`, `sed`, `tar`, `tee`, `xargs`
   as a wrapper for an unlisted command, and `bash -c` are refused in any spelling.
   An agent that needs a tool gets it by name on its own hook line,
-  `--allow-script NAME` (today: performance-benchmarker `k6,lighthouse,npx`;
+  `--allow-script NAME` (currently: performance-benchmarker `k6,lighthouse,npx`;
   evidence-collector `playwright,npx`; accessibility-auditor
   `axe,lighthouse,pa11y,npx`). A name grants the whole program, so `npx` can
   install and run any package. An unparseable command is denied with its own text.
@@ -1017,7 +988,7 @@ profile). What each layer does and does not cover (task-0116):
   `git config <key> <value>`, so `.git/config` (`core.hooksPath`,
   `core.fsmonitor`, `alias.*`) stays writable through git itself, despite the
   `.git/**` path rule, and its gate stays fail-open on a crash. Both belong to
-  the accepted dev residual (User decision D1(a)).
+  the accepted dev residual.
 
 - **The dev profile.** A dev agent runs code, so `python -c`, `python - <<EOF`, a
   script it wrote, `python -m`, `node -e`, `awk`, `perl` and `dd` can write
@@ -1026,22 +997,21 @@ profile). What each layer does and does not cover (task-0116):
   pins those spellings at exit 0. The `test` exit gate also runs agent-written
   test code as the orchestrator, outside every hook. Dev interpreters are
   therefore an open hole, not a gap awaiting a fix.
-- **No off-box bound.** The User declined GitHub branch protection (D2) and the
+- **No off-box bound.** GitHub branch protection is not used and the
   project stays in `solo` mode. A forged `trunk_push` followed by a push to
   `main` is stopped only by the commit and push approval gates and the
   never-granted list, and detected by the User reading the diff at the commit
   checkpoint.
 - **`npx` and any named program.** `--allow-script npx` lets that agent install
   and run any package from the registry.
-- **readonly and docs git** is default-deny and read-only (FX-3, SEC-A,
-  task-0120). Only the subcommands in `agent_gate.GIT_READ_SUBS` run (`branch`
+- **readonly and docs git** is default-deny and read-only. Only the subcommands in `agent_gate.GIT_READ_SUBS` run (`branch`
   and `stash` in listing form only), and only with allowlisted options; global
   `-c`, `--config-env`, `-p`, `--paginate` and any `NAME=value` prefix
   (`GIT_*`, `PAGER`, `EDITOR`, `VISUAL` included) are refused. `config`, `tag`,
   `checkout`, `archive`, `bundle`, `apply`, `update-ref` and the rest are
   refused as subcommands.
 - **dev git** stays open, but its file-naming options are checked against
-  protected paths (FX-3b, task-0120). `--output`, `--output-directory`,
+  protected paths. `--output`, `--output-directory`,
   `--export-marks`, `config --file`, `-o` of `archive`, `format-patch` and
   `index-pack`, and the file of `bundle create` are resolved like a redirect
   target (`-C` and an earlier `cd` included) and the command is refused when the
@@ -1066,11 +1036,11 @@ profile). What each layer does and does not cover (task-0116):
   `memory.py --out`/`--db` and the git file-naming options above are.
 - **Built-in agents without the frontmatter hook** get only the settings-level
   gate: its Write/Edit deny on the live harness, no Bash allowlist.
-- **Windows 8.3 short names** are not measured on this volume (E: has none); the
-  mechanism was checked on C:, and its test skips here.
-- **Capability cost.** A docs agent can no longer run a generator script it
-  wrote (the pitch-deck skill's `docs/presentations/scripts/generate_pitch.py`);
-  the orchestrator or a dev agent runs it until the User decides on a vetted
+- **Windows 8.3 short names** are resolved only on a volume that has them; on a
+  volume without 8.3 names the mechanism is unexercised and its test skips.
+- **Capability cost.** A docs agent cannot run a generator script it wrote
+  (the pitch-deck skill's `docs/presentations/scripts/generate_pitch.py`); the
+  orchestrator or a dev agent runs it, unless the User approves a vetted
   generator under `$AGENTRY_ROOT/tools`. Also lost to readonly and docs agents:
   - Flags: sort `-o --output --compress-program -T --parallel --files0-from`;
     rg `--pre --pre-glob -z --search-zip --hostname-bin --generate`; find
@@ -1115,8 +1085,8 @@ from the cached copy, so a half-published change cannot switch a gate off.
    files (`.claude/`, `.agentry/`, `CLAUDE.md`) stay per project: carry merged
    changes to each live copy by hand. Rules are read live but `hooks.json` comes
    from the cached plugin: a chunk-count change needs the plugin update first.
-7. Re-run the D4 checks (`docs/technical/plugin-install-2.1.299.md`, "Live switch
-   (D4)"): rules delivered once, a gate fires from the plugin path, a readonly
+7. Re-run the live-switch checks (`docs/technical/plugin-install-2.1.299.md`,
+   "Live switch"): rules delivered once, a gate fires from the plugin path, a readonly
    agent cannot write, `state.py --show` exits 0; and import every hook script
    under `plugin/tools/hooks` and `plugin/tools/pipeline`.
 8. Roll back with `docs/upgrade.md`.

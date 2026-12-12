@@ -38,7 +38,7 @@ claude plugin install agentry@agentry --scope local
 claude plugin list
 ```
 
-`claude plugin list` should show `agentry@agentry` with scope `local` and status `enabled`. Restart Claude Code so the hooks load. No authentication is needed. Without a GitHub SSH key, set `CLAUDE_CODE_PLUGIN_PREFER_HTTPS=1` before the first command. The install was re-checked on Claude Code 2.1.312; pin and rollback were measured on 2.1.299.
+`claude plugin list` should show `agentry@agentry` with scope `local` and status `enabled`. Restart Claude Code so the hooks load. No authentication is needed. Without a GitHub SSH key, set `CLAUDE_CODE_PLUGIN_PREFER_HTTPS=1` before the first command.
 
 The plugin carries the tools, skills and hooks. Agents, rules and the pipeline config live in your project, and a one-time onboarding sets them up:
 

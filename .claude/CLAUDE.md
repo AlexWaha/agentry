@@ -107,9 +107,7 @@ state and gate checks live in deterministic hooks (`$AGENTRY_ROOT/tools/pipeline
 - **Memory chain:** after the handoff doc, the finished task is distilled into
   the memory store and stamped (`tools/memory/update.py`) before the next task
   starts - refused at registration by `advance.py`, and blocking the Stop hook
-  until it is paid. Both of those were written down long before either was
-  true: the memory half was enforced nowhere (task-0066) and the Stop hook's
-  half of both halves ran only when nothing was in flight (task-0072). At the
+  until it is paid. At the
   `auto` level, when the backlog holds a single task, the latest task-tagged
   commit on main must
   be documented first (read it, or generate its handoff doc) so the incoming
@@ -197,9 +195,8 @@ rows (reusable code shapes) and `module` rows (the module map).
   module+lesson, dev/review agents lesson+pattern. The query is NOT the
   dispatch prompt: the `SubagentStart` payload carries only session fields plus
   `hook_event_name`, `agent_id` and `agent_type`, with no prompt text in it at
-  all (task-0081 - which also found that the hook had been printing its block
-  as plain stdout, which this event discards, so retrieval delivered nothing to
-  anybody until then).
+  all. The hook delivers its block through the `hookSpecificOutput` envelope,
+  because plain stdout is discarded on this event.
 - **Record / query by hand:** `python "$AGENTRY_ROOT/tools/memory/memory.py" --record
   --kind lesson --signature <tag> --trigger <when> --what <mistake> --why <cause>
   --fix <rule>`; `--query "<topic>"`, `--export`, `--stats`.
@@ -234,9 +231,7 @@ If `project/` files are missing or empty, the template has not been initialized 
 (the `agentry` plugin, source in `plugin/` of this repository, which hooks and
 skills see as `${CLAUDE_PLUGIN_ROOT}`). The plugin's `session_start` hook exports
 it, together with `CLAUDE_PROJECT_DIR`, into `$CLAUDE_ENV_FILE`, so it is set in
-every Bash call of the main thread and of subagents. Until task-0039 switches the
-live harness to the plugin, `AGENTRY_ROOT` is the workspace root `.claude`, which
-still carries `tools/` and `skills/`. The skill `verify` is the one exception: it
+every Bash call of the main thread and of subagents. The skill `verify` is the one exception: it
 stays in `.claude/skills/verify`. Layout and path resolution:
 `docs/technical/plugin-layout.md`.
 
@@ -359,11 +354,9 @@ The `.claude/` system (rules, agents, skills) must self-improve over time.
 
 The `@rules/` list below is the core set: the rules every context
 gets, main thread included. Claude Code loads them by walking `.claude/rules/`
-at session start (measured on 2.1.269, re-verified on 2.1.296 on 2026-10-13: the
-`instructions` attachment of a fresh session lists every non-excluded rule file
-once, and the `@rules/` lines add no second copy; design record
-`.agentry/plans/2026-09-14-task-0014-rules-split-matrix.md`), and the `@rules/`
-lines name the same files as a live include so the set survives a build without
+at session start (the `instructions` attachment of a fresh session lists every
+non-excluded rule file once, and the `@rules/` lines add no second copy), and the
+`@rules/` lines name the same files as a live include so the set survives a build without
 that walk. The main thread has no frontmatter, so
 `$AGENTRY_ROOT/tools/hooks/inject_rules.py` cannot serve it, and this list is what it
 runs on. A rule that leaves the list is named in `claudeMdExcludes` in
@@ -374,25 +367,24 @@ excluded too. Adding a rule here costs every dispatch its size - except for an
 agent with `omitClaudeMd: true` in its frontmatter, which runs without any
 CLAUDE.md or rules-walk file (nested `CLAUDE.md` files still load when it reads
 one) and so gets this whole list through its own `rules:` key instead; the agents
-that do this, the measured saving and the reasons are in
+that do this, the saving and the reasons are in
 `docs/technical/claude-code-2.1.296-delta.md`, section 5, and
 `test_agent_frontmatter.py` pins that each declares every entry below.
 
 A rule that belongs to one repository rather than to the whole workspace does
 not belong in this list at all - it belongs in that repo's nested `CLAUDE.md`,
-which loads when an agent reads, writes or edits a file inside the repo (Write
-and Edit trigger it since build 2.1.288; before that, Read only). Mechanism, audit
-and measurement: `docs/technical/nested-claude-md.md`. Adding or removing an
+which loads when an agent reads, writes or edits a file inside the repo (Read,
+Write and Edit all trigger it). Mechanism, audit and measurement: `docs/technical/nested-claude-md.md`. Adding or removing an
 entry in the list below means re-running that document's audit table, which is
 the only check that a repo-specific rule has not crept into the core set.
 
-| Rule | Why the main thread needs it (FR-30) |
+| Rule | Why the main thread needs it |
 |---|---|
 | `quality-standard.md` | The orchestrator runs the exit gates, records approvals, commits and merges; the verification discipline, the em-dash ban, the NUL cleanup and the AI-authorship ban bind it directly. |
 | `communication.md` | The checkpoint-must-be-a-card rule, the response-language rule and the subagent report format govern the orchestrator's own turns and what it pays for in every dispatch. |
-| `task-creation.md` | Mandated by FR-30; the orchestrator formalizes the User's ask into task files and runs the cross-layer impact check itself. |
+| `task-creation.md` | The orchestrator formalizes the User's ask into task files and runs the cross-layer impact check itself. |
 | `code-retrieval.md` | 2,114 bytes; the orchestrator answers codebase questions between dispatches, and rule 2 (N-of-N reading of the `.claude` tree) governs how it reads the roster and the task folders. |
-| `self-learning.md` | Mandated by FR-30; the distill-and-stamp loop after every task and lesson capture from agent reports are the orchestrator's and cannot be delegated. |
+| `self-learning.md` | The distill-and-stamp loop after every task and lesson capture from agent reports are the orchestrator's and cannot be delegated. |
 | `pipeline.md` | The stage map the orchestrator drives with `advance.py`, and the context-absorption order it must write into every dispatch prompt; every agent's workflow step 1 cites it too, so core is its cheapest home. |
 
 @rules/quality-standard.md
@@ -407,7 +399,7 @@ the only check that a repo-specific rule has not crept into the core set.
 `$AGENTRY_ROOT/tools/hooks/main_thread_rules.py` prints the two rules below on
 `SessionStart`, which is a main-thread-only channel: its stdout is pushed into
 the opening message list and re-fires on `/compact`, and no subagent ever
-receives it (measured, task-0088). They are therefore NOT in the `@rules/` list
+receives it. They are therefore NOT in the `@rules/` list
 above and ARE named in `claudeMdExcludes` - the orchestrator gets them, every
 agent dispatch saves their size (measure it with `wc -c` on the two files; it
 changes with every edit to either). A rule moved here must be added to
@@ -415,13 +407,12 @@ changes with every edit to either). A rule moved here must be added to
 `RealTreeTest` goes red. The hook delivers in chunks, one `SessionStart` entry
 per `--chunk N` plus a final `--index`: Claude Code persists a hook command's
 stdout to a file and leaves a 2000-char preview once it passes 10,000
-characters (`NEr` in 2.1.269, `PCs` in 2.1.296; exactly 10,000 arrives whole and
-10,001 does not, measured live on 2.1.296), and one entry carrying both files
-was 52,514. Changing a rule's size can change the chunk count, so re-run
+characters (exactly 10,000 arrives whole and 10,001 does not), and one entry
+carrying both files is far over that. Changing a rule's size can change the chunk count, so re-run
 `--index` and re-wire `settings.json` to match - `RealTreeTest` fails on the
 mismatch.
 
-| Rule | Why the main thread needs it (FR-30) |
+| Rule | Why the main thread needs it |
 |---|---|
 | `git-workflow.md` | The orchestrator is the only thread that branches, commits, merges (solo mode) and pushes; the pre-commit gate order, the branch-base check, the push-approval rule and the deploy-actions report are its procedure. |
 | `orchestration.md` | The orchestrator's operating loop itself (hooks, busy marker, force majeure, steering, checkpoint advice); no agent needs any of it. |

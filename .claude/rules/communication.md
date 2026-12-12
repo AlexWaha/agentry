@@ -92,14 +92,14 @@ If an agent needs a decision only the User can make, it says so in its report an
 stops. The Orchestrator then raises the card. An agent that blocks waiting for a
 human has been dispatched wrongly - the question belonged in its prompt.
 
-### Recorded lesson
-
-SIGNATURE: subagent-prompts-reach-the-ceo
-TRIGGER:   dispatching any agent, and any time the User reports being interrupted
-WHAT:      the CEO was repeatedly asked to approve Bash calls made by a dispatched devops-engineer, four times across two sessions, while the Orchestrator reported that it was working autonomously.
-WHY:       agent definitions set no `permissionMode`, so each agent inherited the session mode; when that mode prompts, every agent prompts, and the prompt surfaces in the main conversation behind only a small "from the <agent> agent" label. Separately, `blockReadsOutsideWorkingDirectories` prompts on any path computed at run time - which is every command shaped `cd <root> && <tool> <relative path>` - and no permission mode bypasses it.
-FIX:       set `permissionMode: bypassPermissions` in every agent definition and rely on `agent_gate.py` profiles for enforcement. Never set `blockReadsOutsideWorkingDirectories` in a harness whose agents run commands with run-time paths. When a prompt appears anyway, read its stated reason and scan EVERY settings layer (user, project, local, managed) by parsing each one - do not fix the first file you happen to open, and check that `permissions` appears exactly once per file, since a duplicate key is valid JSON and the last one silently wins.
-DATE:      2026-09-13
+Never set `blockReadsOutsideWorkingDirectories` in a harness whose agents run
+commands with run-time paths: it prompts on any path computed at run time - which
+is every command shaped `cd <root> && <tool> <relative path>` - and no permission
+mode bypasses it. When a prompt appears anyway, read its stated reason and scan
+EVERY settings layer (user, project, local, managed) by parsing each one - do not
+fix the first file you happen to open, and check that `permissions` appears
+exactly once per file, since a duplicate key is valid JSON and the last one
+silently wins.
 
 ## Asking the User (orchestrator)
 
@@ -126,14 +126,11 @@ code, the rules, or a sensible default. A card for a question that was never the
 to answer is as expensive as a missed one, because it teaches them to click through
 without reading.
 
-### Recorded lesson
+If the turn ends with work stopped, the last tool call is `AskUserQuestion`.
+Writing the question in prose instead is the defect, however well the prose is
+written.
 
-SIGNATURE: checkpoint-must-be-a-card
-TRIGGER:   ending a turn while waiting on the User for anything
-WHAT:      parked plan approval and spec approval in plain prose; the CEO had to re-read the whole message to work out that something was expected of him, twice.
-WHY:       chat text has no state - it scrolls, and nothing on screen shows that the pipeline is waiting or on what.
-FIX:       if the turn ends with work stopped, the last tool call is `AskUserQuestion`. Writing the question in prose instead is the defect, however well the prose is written.
-DATE:      2026-09-12
+## Subagent reports
 
 A dispatched agent's final report is context the Orchestrator pays for on every
 dispatch, and it is the single biggest avoidable cost in a long run. Claude Code's

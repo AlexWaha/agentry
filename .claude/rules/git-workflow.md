@@ -25,8 +25,7 @@ coordination. The shape of the project is therefore config, not prose:
 
 The checkpoint list follows from that: `advance.py` drops the push checkpoint in
 `solo` mode (`stage_checkpoints()`), because a checkpoint on a step the mode has
-removed can never be cleared - the first solo task reached `ready` and stopped
-there with the trunk already carrying it. After the commit approval the task
+removed can never be cleared. After the commit approval the task
 goes to the same merge check `pr` mode uses, and the local merge closes it.
 
 `pr` is the default, so a project that never sets the key keeps the
@@ -128,19 +127,18 @@ asks "how do we unblock the epic" and takes the push as a side effect of the
 answer has not asked about the push. One card, one decision, and the push gets
 its own.
 
-SIGNATURE: task-retired-without-a-merge
-TRIGGER:   running advance.py at the `done` stage, for any task whose work shares a branch
-WHAT:      task-0043 was moved to tasks/done/ with "No branch found for this task in any repo - nothing to merge", while its code sat unmerged on another task's branch.
-WHY:       merge detection looks for a branch named after the task (`<type>/task-NNNN`) or a `[task-NNNN]` commit on main. A task whose work deliberately rides on a sibling's branch matches neither, and the absence of a branch is read as "nothing to merge" rather than as "cannot tell".
-FIX:       no branch and no tagged commit means UNKNOWN, not DONE - park and say so. When two tasks share a branch, name the carrying branch in both task files so detection has something to resolve. Never let a task reach `done` on the absence of evidence.
-DATE:      2026-09-13
+Treat push as unconditionally User-gated. When two project documents disagree
+about a safety boundary, follow the stricter one and report the contradiction
+instead of quietly picking.
 
-SIGNATURE: push-always-needs-approval
-TRIGGER:   reaching the push checkpoint, or reading any approvals-level description
-WHAT:      ran with approvals at `auto`, which grants the push, and told the CEO that commit and push would both happen silently. He had to interrupt to say push is always his.
-WHY:       `skills/pipeline/SKILL.md` describes `auto` as granting everything through the push, while `git-workflow.md` forbids pushing without approval. Two project documents disagreed and the orchestrator followed the permissive one.
-FIX:       treat push as unconditionally User-gated. When two project documents disagree about a safety boundary, follow the stricter one and report the contradiction instead of quietly picking.
-DATE:      2026-09-13
+### No evidence of a merge is not done
+
+Merge detection looks for a branch named after the task (`<type>/task-NNNN`) or a
+`[task-NNNN]` commit on `main`. No branch and no tagged commit means UNKNOWN, not
+DONE: park and say so, never read the absence of a branch as "nothing to merge".
+When two tasks share a branch, name the carrying branch in both task files so
+detection has something to resolve. Never let a task reach `done` on the absence
+of evidence.
 
 ### Deterministic checkpoint enforcement
 
@@ -247,10 +245,10 @@ it and the orchestrator never needs it.
   (no `--force`, three tries; the Stop hook only reports a tree, it never removes one). The branch is kept; deleting it follows "Branch
   Deletion" below. A tree that is dirty, locked or held by a running process is left
   in place and reported; `python "$AGENTRY_ROOT/tools/pipeline/worktree.py" --remove --task
-  task-XXXX` retries once it is free. Full rules, the measured Windows behaviour and
+  task-XXXX` retries once it is free. Full rules, the Windows behaviour and
   the CLI: "Parallel tasks in worktrees" in `orchestration.md`.
 
-With the flag off, or for a LEGACY run, the original procedure above applies unchanged.
+With the flag off, or for a LEGACY run, the procedure above applies.
 
 #### FORBIDDEN: branching from a non-`main` branch
 
@@ -260,6 +258,7 @@ With the flag off, or for a LEGACY run, the original procedure above applies unc
 - Branching off a non-`main` base also **switches the pipeline gates off**: the deterministic enforcement hooks (`$AGENTRY_ROOT/tools/pipeline/`) are only guaranteed to run for a branch cut from `main`. Off a side branch, the gate that runs another stack's test + formatter may never engage.
 - If you need another branch's unmerged work, it must reach `main` via **its own PR first**. Then branch fresh from the updated `main`. There is no shortcut.
 - **Verify the base before doing any work:** `git merge-base --is-ancestor origin/main HEAD` must exit `0` (up-to-date `main` is an ancestor of HEAD). If it does not, STOP - you are on the wrong base. Rebase onto `main` or recreate the branch from `main` before continuing.
+- **Before any green claim, run EVERY touched stack's gates** and read the real passing output: a non-`main` base can predate the pipeline hooks, so the gate that runs another stack's test + formatter may never engage.
 
 ### Branch Naming
 
@@ -615,14 +614,3 @@ Each branch corresponds to a task in the task management system:
 | Rules | `.claude/rules/` |
 
 Workspace root only - never in a subdirectory's `.claude/` or in the user-global `~/.claude/`.
-
----
-
-## Lessons (recorded)
-
-SIGNATURE: branch-base-must-be-main
-TRIGGER:   starting any task / creating any branch / before any commit or push
-WHAT:      branched off an unmerged side branch, inherited its "NOT VERIFIED" backend code, ran only the frontend gates, self-certified green, and pushed - the backend pipeline then failed.
-WHY:       a non-`main` base carried unverified/unmerged code AND predated the pipeline hooks, so the deterministic gate that runs the backend test + formatter was never engaged; "green" was asserted from a subset of gates.
-FIX:       branch ONLY from up-to-date `main` (verify `git merge-base --is-ancestor origin/main HEAD`); before any green claim run EVERY touched stack's gates and read the real passing output; never build on top of an unmerged branch.
-DATE:      2026-06-23
