@@ -90,13 +90,6 @@ const CASES: Case[] = [
     query: "kind=module&limit=20&offset=20&q=x",
   },
   {
-    name: "handoffs: fractional and text pages are page 1",
-    url: "/handoffs?page=1.5",
-    search: {},
-    api: "/api/v1/handoffs",
-    query: "limit=25&offset=0",
-  },
-  {
     name: "board: object epic and a superseded value other than 1",
     url: "/board?epic=%7B%7D&superseded=2",
     search: {},
@@ -173,7 +166,7 @@ describe("invalid URLs through the real router", () => {
 });
 
 describe("paths the router does not know", () => {
-  it.each(["/nope", "/tasks/task-0104/extra", "/handoffs/a/b", "/tasks/task-0104/", "/TASKS", "/tasks//", "/%2e%2e/etc/passwd", "/?x=1#frag"])(
+  it.each(["/nope", "/tasks/task-0104/extra", "/memory/a/b", "/tasks/task-0104/", "/TASKS", "/tasks//", "/%2e%2e/etc/passwd", "/?x=1#frag"])(
     "%s keeps the shell and shows a page",
     async (path) => {
       await renderApp(path);

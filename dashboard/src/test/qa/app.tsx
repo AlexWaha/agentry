@@ -12,8 +12,6 @@ import epicsFixture from "@/test/fixtures/pipeline/epics.json";
 import eventsFixture from "@/test/fixtures/pipeline/events.json";
 import taskDetailFixture from "@/test/fixtures/pipeline/task-detail.json";
 import tasksFixture from "@/test/fixtures/pipeline/tasks-list.json";
-import handoffFixture from "@/test/fixtures/harness/handoff.json";
-import handoffsFixture from "@/test/fixtures/harness/handoffs.json";
 import harnessFixture from "@/test/fixtures/harness/harness.json";
 import statusFixture from "@/test/fixtures/shell/status.json";
 import runsFixture from "@/test/fixtures/shell/runs.json";
@@ -46,8 +44,6 @@ export const DEFAULT_ROUTES: Record<string, MockHandler> = {
   "/api/v1/codegraph": fromFixture(codegraphFixture),
   "/api/v1/codegraph/root/graph": ok(codeGraph, codeGraphMeta),
   "/api/v1/harness": fromFixture(harnessFixture),
-  "/api/v1/handoffs": fromFixture(handoffsFixture),
-  "/api/v1/handoffs/task-0107": fromFixture(handoffFixture),
 };
 
 export interface QaApp extends RenderResult {

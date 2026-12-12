@@ -1,4 +1,4 @@
-"""The 15 /api/v1 routes of the dashboard server on sandbox projects.
+"""The 13 /api/v1 routes of the dashboard server on sandbox projects.
 
 Each class builds a project with the real harness writers (dashboard_sandbox), starts server.py as a
 child process on it and asks it over HTTP, the way the SPA does.
@@ -39,9 +39,9 @@ TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 ROUTES = ("/api/v1/status", "/api/v1/runs", "/api/v1/tasks", "/api/v1/tasks/task-0106",
           "/api/v1/epics", "/api/v1/events", "/api/v1/metrics", "/api/v1/memory",
           "/api/v1/memory/stats", "/api/v1/graphs/memory", "/api/v1/codegraph",
-          "/api/v1/harness", "/api/v1/handoffs", "/api/v1/handoffs/task-0106")
-PAGED = ("/api/v1/tasks", "/api/v1/events", "/api/v1/memory", "/api/v1/handoffs")
-ALL_15 = (*ROUTES, "/api/v1/codegraph/root/graph")
+          "/api/v1/harness")
+PAGED = ("/api/v1/tasks", "/api/v1/events", "/api/v1/memory")
+ALL_ROUTES = (*ROUTES, "/api/v1/codegraph/root/graph")
 
 
 def event_rows(count: int, *, base_minute: int = 0) -> list[dict]:
@@ -96,14 +96,13 @@ class ServerCase(unittest.TestCase):
 
 
 def run_readers(project: Path) -> dict:
-    """What the Stop hook's two debt readers say about a COPY of `project`."""
+    """What the Stop hook's memory debt reader says about a COPY of `project`."""
     copy = tmproot.mkdtemp("dash_readers_")
     try:
         shutil.copytree(project, copy / "p")
         paths = [str(TOOLS_DIR / "memory"), str(TOOLS_DIR / "pipeline")]
-        code = (f"import json, sys\nsys.path[:0] = {paths!r}\nimport handoff, update\n"
-                "print(json.dumps({'handoffs': handoff.uncovered_done_tasks(), "
-                "'memory': update.unstamped_done_tasks()}))\n")
+        code = (f"import json, sys\nsys.path[:0] = {paths!r}\nimport update\n"
+                "print(json.dumps({'memory': update.unstamped_done_tasks()}))\n")
         env = {**os.environ, "CLAUDE_PROJECT_DIR": str(copy / "p")}
         env.pop("PIPELINE_LANE", None)
         done = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True,
@@ -124,7 +123,7 @@ class SmallProjectTest(ServerCase):
     # --- B. conventions -------------------------------------------------------------
 
     def test_every_route_answers_200_with_the_envelope(self):
-        for path in ALL_15[:-1]:
+        for path in ALL_ROUTES[:-1]:
             with self.subTest(path=path):
                 status, head, body = self.api(path)
                 self.assertEqual(200, status)
@@ -139,7 +138,7 @@ class SmallProjectTest(ServerCase):
         self.assertError("/api/v1/codegraph/root/graph", 404, "not_found")
 
     def test_every_verb_but_get_is_405_read_only_with_an_allow_header(self):
-        for path in ALL_15:
+        for path in ALL_ROUTES:
             for method in ("POST", "PUT", "PATCH", "DELETE"):
                 with self.subTest(path=path, method=method):
                     status, head, body = self.server.request(method, path, body=b"{}")
@@ -163,11 +162,10 @@ class SmallProjectTest(ServerCase):
 
     def test_well_formed_ids_that_do_not_exist_are_404(self):
         self.assertError("/api/v1/tasks/task-9999", 404, "not_found")
-        self.assertError("/api/v1/handoffs/task-9999", 404, "not_found")
 
     def test_malformed_ids_are_422_naming_the_field(self):
-        for path in ("/api/v1/tasks/nope", "/api/v1/tasks/task-1", "/api/v1/handoffs/..%2Fx",
-                     "/api/v1/handoffs/task-0106x"):
+        for path in ("/api/v1/tasks/nope", "/api/v1/tasks/task-1", "/api/v1/tasks/..%2Fx",
+                     "/api/v1/tasks/task-0106x"):
             with self.subTest(path=path):
                 self.assertError(path, 422, "validation_failed", "id")
 
@@ -181,7 +179,6 @@ class SmallProjectTest(ServerCase):
                                "limit=0", "limit=501", "offset=-1", "offset=abc"],
             "/api/v1/metrics": ["days=0", "days=91", "days=abc", "since=yesterday", "since=2026-02-30"],
             "/api/v1/memory": ["kind=bogus", "retired=bogus", "limit=0", "limit=201", "offset=-1"],
-            "/api/v1/handoffs": ["limit=0", "limit=201", "offset=abc"],
             "/api/v1/codegraph/root/graph": ["level=bogus", "limit=9", "limit=401"],
         }
         for path, queries in cases.items():
@@ -202,7 +199,7 @@ class SmallProjectTest(ServerCase):
         self.assertEqual(200, self.api("/api/v1/status?whatever=1")[0])
 
     def test_every_timestamp_field_is_iso_utc_with_z_and_no_text_field_is_null(self):
-        nullable = {"needs_you", "supervisor", "run", "handoff", "memory_stamped_at", "lead_time_s",
+        nullable = {"needs_you", "supervisor", "run", "memory_stamped_at", "lead_time_s",
                     "timeout"}
         stamps = {"at", "since", "created", "updated", "completed", "seen", "last_sync", "stamped_at"}
         seen = set()
@@ -220,7 +217,7 @@ class SmallProjectTest(ServerCase):
                 seen.add(key)
                 self.assertRegex(value, TIMESTAMP, key)
 
-        for path in ALL_15[:-1]:
+        for path in ALL_ROUTES[:-1]:
             walk(self.data(path)["data"])
         self.assertTrue({"at", "since", "created", "updated", "seen"} <= seen, seen)
 
@@ -246,10 +243,8 @@ class SmallProjectTest(ServerCase):
     def test_debt_is_what_the_stop_hook_readers_return(self):
         data = self.data("/api/v1/status")["data"]
         expected = run_readers(self.root)
-        self.assertEqual(expected["handoffs"], data["debt"]["handoffs"])
+        self.assertEqual({"memory"}, set(data["debt"]))
         self.assertEqual(expected["memory"], data["debt"]["memory"])
-        # task-0109 is abandoned: nothing merged, so no handoff is owed for it
-        self.assertEqual(["task-0107", "task-0108"], [d["task"] for d in data["debt"]["handoffs"]])
 
     def test_runs_of_every_lane_newest_first_then_by_task(self):
         runs = self.data("/api/v1/runs")["data"]
@@ -390,7 +385,7 @@ class SmallProjectTest(ServerCase):
 
     # --- C. task detail -----------------------------------------------------------------
 
-    def test_a_task_with_a_run_events_handoff_and_stamp(self):
+    def test_a_task_with_a_run_events_and_stamp(self):
         task = self.data("/api/v1/tasks/task-0106")["data"]
         self.assertEqual("Zeta done", task["title"])
         self.assertEqual("done", task["folder"])
@@ -406,25 +401,22 @@ class SmallProjectTest(ServerCase):
         self.assertEqual(sorted(ids), ids)
         self.assertTrue({"registered", "gate", "merged"} <= {e["kind"] for e in task["events"]})
         self.assertFalse(task["events_truncated"])
-        self.assertEqual({"valid": True, "problems": []}, task["handoff"])
         self.assertEqual("2026-10-15T09:30:00Z", task["memory_stamped_at"])
         self.assertEqual([{"id": "task-0104", "title": "Delta in flight", "folder": "active"}],
                          task["dependents"])
 
-    def test_a_done_task_without_a_run_has_run_null_and_an_invalid_handoff(self):
+    def test_a_done_task_without_a_run_has_run_null(self):
         task = self.data("/api/v1/tasks/task-0107")["data"]
         self.assertIsNone(task["run"])
         self.assertEqual([], task["stages"])
         self.assertEqual(1, task["rejections"])
-        self.assertFalse(task["handoff"]["valid"])
-        self.assertIn("missing section '## Gotchas and lessons'", task["handoff"]["problems"])
         self.assertIsNone(task["memory_stamped_at"])
         self.assertEqual([e["kind"] for e in task["events"]], ["rejected"])
 
     def test_a_backlog_task_without_history(self):
         task = self.data("/api/v1/tasks/task-0101")["data"]
-        self.assertEqual(("backlog", [], None, None), (task["folder"], task["events"], task["handoff"],
-                                                       task["memory_stamped_at"]))
+        self.assertEqual(("backlog", [], None), (task["folder"], task["events"],
+                                                 task["memory_stamped_at"]))
 
     def test_the_detail_run_is_found_in_any_lane(self):
         task = self.data("/api/v1/tasks/task-0102")["data"]
@@ -439,28 +431,18 @@ class SmallProjectTest(ServerCase):
         self.assertEqual([("task-0101", "backlog"), ("task-0103", "backlog"), ("task-0104", "active"),
                           ("task-0106", "done")], [(t["id"], t["folder"]) for t in epics[0]["tasks"]])
 
-    # --- E. harness on the sandbox, handoffs -------------------------------------------
+    # --- E. harness on the sandbox -------------------------------------------
 
     def test_a_sandbox_without_a_claude_folder_has_an_empty_inventory(self):
         data = self.data("/api/v1/harness")["data"]
         self.assertEqual(([], []), (data["agents"], data["rules"]))
         self.assertEqual("directory", data["plugin"]["install"])
 
-    def test_handoffs_are_listed_newest_first_with_validity(self):
-        body = self.data("/api/v1/handoffs")
-        self.assertEqual([("task-0107", False), ("task-0106", True)],
-                         [(h["task"], h["valid"]) for h in body["data"]])
-        self.assertEqual({"total": 2, "limit": 25, "offset": 0}, body["meta"])
-        first = body["data"][0]
-        self.assertEqual(("A handoff", "senior-backend-dev", "2026-10-15"),
-                         (first["title"], first["author"], first["date"]))
-        self.assertGreater(first["bytes"], 500)
-
     # --- A. read-only: the stores can be renamed after use ---------------------------------
 
     def test_no_store_stays_open_after_a_request(self):
         state_dir = self.root / ".agentry" / "state"
-        for path in ALL_15[:-1]:
+        for path in ALL_ROUTES[:-1]:
             self.api(path)
         for store in (state_dir / "events.db", state_dir / "run.db", state_dir / "run.fix.db",
                       self.root / ".agentry" / "memory" / "memory.db"):
@@ -496,9 +478,6 @@ class EventsAndPagingTest(ServerCase):
         for i in range(30):
             sb.write_task(root, ("backlog", "active", "done")[i % 3], f"task-{200 + i:04d}",
                           title=f"Paging task {i}", type=("feature", "bugfix")[i % 2])
-        for i in range(60):
-            sb.write_handoff(root, f"task-{1000 + i}", valid=i % 4 != 0,
-                             date=f"2026-0{i // 28 + 1}-{i % 28 + 1:02d}")
         sb.seed(root, {"lessons": [
             {"signature": f"paging-lesson-{i:02d}", "trigger": "t", "what": "paging words", "why": "w",
              "fix": "f", "area": f"area-{i % 3}", "agent": ("alpha", "beta")[i % 2],
@@ -549,7 +528,6 @@ class EventsAndPagingTest(ServerCase):
                           "kinds": sorted(events.KINDS)}, self.data("/api/v1/events")["meta"])
         self.assertEqual(25, self.data("/api/v1/tasks")["meta"]["limit"])
         self.assertEqual(20, self.data("/api/v1/memory")["meta"]["limit"])
-        self.assertEqual(25, self.data("/api/v1/handoffs")["meta"]["limit"])
         self.assertEqual({"total": 45, "limit": 7, "offset": 3},
                          self.data("/api/v1/memory?limit=7&offset=3")["meta"])
 
@@ -581,80 +559,12 @@ class EventsAndPagingTest(ServerCase):
         self.walk("/api/v1/tasks", lambda r: r["id"], 500)
         self.walk("/api/v1/events", lambda r: r["id"], 500)
         self.walk("/api/v1/memory", lambda r: r["id"], 200)
-        self.walk("/api/v1/handoffs", lambda r: r["task"], 200)
 
     def test_a_filtered_total_is_the_filtered_count(self):
         self.assertEqual(15, self.data("/api/v1/tasks?type=bugfix")["meta"]["total"])
         self.assertEqual(10, self.data("/api/v1/tasks?folder=done")["meta"]["total"])
         self.assertEqual(23, self.data("/api/v1/memory?agent=alpha")["meta"]["total"])
         self.assertEqual(15, self.data("/api/v1/memory?area=area-0")["meta"]["total"])
-
-    def test_handoffs_paging_and_validity(self):
-        pages = [self.data(f"/api/v1/handoffs?limit=25&offset={o}") for o in (0, 25, 50)]
-        self.assertEqual([25, 25, 10], [len(p["data"]) for p in pages])
-        self.assertTrue(all(p["meta"]["total"] == 60 for p in pages))
-        every = [h["task"] for p in pages for h in p["data"]]
-        self.assertEqual([f"task-{1000 + i}" for i in range(59, -1, -1)], every)
-        self.assertEqual(1, len(self.data("/api/v1/handoffs?limit=1")["data"]))
-        invalid = [h["task"] for p in pages for h in p["data"] if not h["valid"]]
-        self.assertEqual(15, len(invalid))
-        self.assertIn("task-1000", invalid)
-
-    def test_the_handoff_reader_returns_the_same_problems_as_the_validator(self):
-        for task, valid in (("task-1000", False), ("task-1001", True)):
-            with self.subTest(task=task):
-                doc = self.data(f"/api/v1/handoffs/{task}")["data"]
-                paths = [str(TOOLS_DIR / "memory"), str(TOOLS_DIR / "pipeline")]
-                code = (f"import json, sys\nsys.path[:0] = {paths!r}\nimport handoff\n"
-                        f"path = handoff.handoff_path({task!r})\n"
-                        f"print(json.dumps(handoff.validate_handoff(path, {task!r})))\n")
-                env = {**os.environ, "CLAUDE_PROJECT_DIR": str(self.root)}
-                done = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True,
-                                      text=True, timeout=60, check=True)
-                self.assertEqual(json.loads(done.stdout), doc["problems"])
-                self.assertEqual(valid, doc["valid"])
-                self.assertEqual(valid, doc["problems"] == [])
-
-
-class HandoffChainOrderTest(unittest.TestCase):
-    """views_harness.chain is chain_docs with a cache; the two must never disagree on the order."""
-
-    def test_the_order_equals_the_harness_chain_docs_order(self):
-        folder = tmproot.sandbox(self, "dash_chain_")
-        specs = [("task-0001", "2026-01-01"), ("task-0002", "2026-01-03"), ("task-0003", "2026-01-03"),
-                 ("task-0004", ""), ("task-0005", '"2026-02-01"'), ("task-0006", "2026-01-03"),
-                 ("task-0007", "")]
-        for index, (task, date) in enumerate(specs):
-            path = folder / f"{task}.md"
-            path.write_bytes(f"---\ntask: {task}\ndate: {date}\n---\nbody\n".encode())
-            os.utime(path, (1_700_000_000 + (index * 37) % 5, 1_700_000_000 + (index * 37) % 5))
-        (folder / "notes.md").write_text("not a handoff", encoding="utf-8")
-        import handoff
-        expected = [p.name for p in handoff.chain_docs(folder)]
-        self.assertEqual(expected, [p.name for p, _ in views_harness.chain(folder)])
-        self.assertEqual(7, len(expected))
-
-    def test_a_missing_folder_is_an_empty_chain(self):
-        self.assertEqual([], views_harness.chain(tmproot.sandbox(self, "dash_chain_") / "nope"))
-
-
-class HandoffReaderTest(ServerCase):
-
-    @classmethod
-    def build(cls, root: Path) -> None:
-        sb.make_project(root)
-        sb.write_handoff(root, "task-0001", body_extra="\n<script>alert(1)</script>\n<img src=x onerror=y>\n")
-
-    def test_html_in_a_document_is_returned_verbatim_as_data(self):
-        status, head, raw = self.server.get("/api/v1/handoffs/task-0001")
-        self.assertEqual(200, status)
-        self.assertTrue(head["Content-Type"].startswith("application/json"))
-        doc = json.loads(raw)["data"]
-        self.assertIn("<script>alert(1)</script>", doc["body"])
-        self.assertIn("<img src=x onerror=y>", doc["body"])
-        self.assertTrue(doc["body"].startswith("\n# Handoff: task-0001"))
-        self.assertEqual("task-0001", doc["task"])
-
 
 # --------------------------------------------------------------------------- task detail caps
 
@@ -1354,7 +1264,7 @@ class EmptyProjectTest(ServerCase):
         (root / ".agentry").mkdir()
 
     def test_every_route_is_200_and_zeroed(self):
-        for path in ALL_15[:-1]:
+        for path in ALL_ROUTES[:-1]:
             if path.endswith(("task-0106",)):
                 continue
             with self.subTest(path=path):
@@ -1365,11 +1275,10 @@ class EmptyProjectTest(ServerCase):
                     self.assertEqual([], body["data"])
         status = self.data("/api/v1/status")["data"]
         self.assertEqual(({"backlog": 0, "active": 0, "done": 0, "hidden_superseded": 0},
-                          {"handoffs": [], "memory": []}), (status["counts"], status["debt"]))
+                          {"memory": []}), (status["counts"], status["debt"]))
 
     def test_id_routes_are_404(self):
         self.assertError("/api/v1/tasks/task-0001", 404, "not_found")
-        self.assertError("/api/v1/handoffs/task-0001", 404, "not_found")
         self.assertError("/api/v1/codegraph/root/graph", 404, "not_found")
 
     def test_the_empty_event_store_is_zeros(self):
@@ -1387,7 +1296,7 @@ class EmptyProjectTest(ServerCase):
         self.assertEqual({"nodes": [], "edges": []}, self.data("/api/v1/graphs/memory")["data"])
 
     def test_nothing_was_created_by_asking(self):
-        for path in ALL_15[:-1]:
+        for path in ALL_ROUTES[:-1]:
             self.api(path)
         self.assertEqual([], sorted(p.name for p in (self.root / ".agentry").iterdir()))
 

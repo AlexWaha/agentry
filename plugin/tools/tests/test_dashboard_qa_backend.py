@@ -1,10 +1,9 @@
 """Unit-level edge-case checks of the dashboard server and the harness modules it shares.
 
 Most pin boundary behaviour (boundary-safe truncation, the date normaliser, the lane regex, the
-plugin manifest path) so a later edit cannot loosen it. Four cover failure paths that must not
+plugin manifest path) so a later edit cannot loosen it. Three cover failure paths that must not
 escape:
 
-  * handoff.uncovered_done_tasks() keeps busy markers after an internal error         (core)
   * ws.decode_message() turns RecursionError on deeply nested JSON into a protocol error (realtime)
   * stores.scan_tasks() skips a task file that vanishes between listing and stat      (core)
   * stores.scan_tasks() does not cache a task whose file could not be read            (core)
@@ -26,83 +25,9 @@ TOOLS_DIR = TESTS_DIR.parent
 for _dir in (TOOLS_DIR / "memory", TOOLS_DIR / "pipeline", TOOLS_DIR / "dashboard", TESTS_DIR):
     sys.path.insert(0, str(_dir))
 
-import busy
-import handoff
-import state
 import stores
 import tmproot
 import ws
-
-WAIVER = "---\ntask: {task}\nwaived: true\nreason: swept with its umbrella\n---\n"
-
-
-class HandoffMarkerReleaseTest(unittest.TestCase):
-    """uncovered_done_tasks() is owed() plus the marker release, and an internal
-    error inside the check is fail-open WITHOUT side effects."""
-
-    TASK = "task-9002"
-
-    def setUp(self):
-        self.root = tmproot.sandbox(self, "dash_qa_marker_").resolve()
-        tasks = self.root / ".agentry" / "tasks"
-        self.dirs = {name: tasks / name for name in ("backlog", "active", "done")}
-        self.handoffs = tasks / "handoffs"
-        for folder in (*self.dirs.values(), self.handoffs, self.root / ".agentry" / "state"):
-            folder.mkdir(parents=True)
-        for target, name, value in (
-            (state, "ROOT", self.root),
-            (state, "TASK_DIRS", self.dirs),
-            (state, "STATE_DIR", self.root / ".agentry" / "state"),
-            (state, "DB_PATH", self.root / ".agentry" / "state" / "run.db"),
-        ):
-            patcher = unittest.mock.patch.object(target, name, value)
-            patcher.start()
-            self.addCleanup(patcher.stop)
-        patcher = unittest.mock.patch.object(
-            handoff, "cfg", side_effect=lambda: {"enabled": True, "baseline": ""}
-        )
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        (self.dirs["done"] / f"{self.TASK}.md").write_text("---\nid: 1\n---\nbody\n", encoding="utf-8")
-
-    def write_valid_document(self) -> None:
-        (self.handoffs / f"{self.TASK}.md").write_text(WAIVER.format(task=self.TASK), encoding="utf-8")
-
-    def test_the_marker_of_a_task_whose_document_now_validates_is_released(self):
-        self.write_valid_document()
-        busy.acquire(self.TASK, "handoff")
-        self.assertEqual([], handoff.uncovered_done_tasks())
-        self.assertEqual(busy.ABSENT, busy.read(self.TASK).status)
-
-    def test_owed_alone_never_touches_a_marker(self):
-        self.write_valid_document()
-        busy.acquire(self.TASK, "handoff")
-        self.assertEqual([], handoff.owed())
-        self.assertEqual(busy.FRESH, busy.read(self.TASK).status)
-
-    def test_the_marker_of_a_task_still_owed_is_kept(self):
-        busy.acquire(self.TASK, "handoff")
-        self.assertEqual([self.TASK], [d["task"] for d in handoff.uncovered_done_tasks()])
-        self.assertEqual(busy.FRESH, busy.read(self.TASK).status)
-
-    def test_the_marker_of_a_live_gate_is_never_released(self):
-        self.write_valid_document()
-        busy.acquire(self.TASK, "implement")
-        handoff.uncovered_done_tasks()
-        self.assertEqual(busy.FRESH, busy.read(self.TASK).status)
-
-    def test_an_internal_error_fails_open_and_leaves_every_marker_in_place(self):
-        """handoff.uncovered_done_tasks(): owed() swallows the error and returns [], and the
-        wrapper must not then call drop_scaffold_markers(set()), which would release the marker
-        of a document nobody validated. The error returns [] with the marker kept."""
-        busy.acquire(self.TASK, "handoff")
-        with unittest.mock.patch.object(handoff, "covered_required", side_effect=RuntimeError("boom")):
-            self.assertEqual([], handoff.uncovered_done_tasks())
-        self.assertEqual(
-            busy.FRESH,
-            busy.read(self.TASK).status,
-            "an error while scanning released a marker whose document was never validated",
-        )
 
 
 class WsDecodeMessageTest(unittest.TestCase):

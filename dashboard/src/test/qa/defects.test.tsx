@@ -25,7 +25,7 @@ const TASKS = pagedHandler(manyTasks("done", 120, 1), { meta: TASK_META });
 /* ---------- navigation and error pages ---------- */
 
 describe("a malformed URL does not take the shell down", () => {
-  it.each(["/tasks/%E0%A4%A", "/handoffs/%", "/%"])("%s keeps the sidebar and shows a page", async (path) => {
+  it.each(["/tasks/%E0%A4%A", "/memory/%", "/%"])("%s keeps the sidebar and shows a page", async (path) => {
     await renderApp(path);
     await settle(150);
 
@@ -42,14 +42,6 @@ describe("an id the API refuses is an unknown id", () => {
     await settle(150);
 
     expect(screen.getByRole("heading", { name: "Task not found" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
-  });
-
-  it("a handoff id that is not task-NNNN shows the handoff not-found page, not a Retry button", async () => {
-    await renderApp("/handoffs/not-a-task", { routes: { "/api/v1/handoffs/not-a-task": invalid } });
-    await settle(150);
-
-    expect(screen.getByRole("heading", { name: "Handoff not found" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });
 });
@@ -211,8 +203,8 @@ describe("markdown inline parsing is linear in the text", () => {
   });
 });
 
-describe("long values in the Harness, Handoffs and markdown wrap", () => {
-  it.each(["/harness", "/harness?tab=skills", "/handoffs", "/handoffs/task-0107"])("%s", async (page) => {
+describe("long values in the Harness and markdown wrap", () => {
+  it.each(["/harness", "/harness?tab=skills"])("%s", async (page) => {
     await renderApp(page, { routes: LONG_ROUTES });
     await settle(250);
 

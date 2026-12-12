@@ -28,8 +28,6 @@ const PAGES = [
   "/harness?tab=skills",
   "/harness?tab=hooks",
   "/harness?tab=plugin",
-  "/handoffs",
-  "/handoffs/task-0107",
   "/nope",
 ];
 
@@ -117,9 +115,9 @@ describe("axe on states the page tests leave closed", () => {
   });
 
   it("an error state on every list page", async () => {
-    for (const page of ["/tasks", "/activity", "/memory", "/handoffs"]) {
+    for (const page of ["/tasks", "/activity", "/memory"]) {
       const { unmount } = await renderApp(page, {
-        routes: { "/api/v1/tasks": { status: 500, body: { message: "boom", code: "internal" } }, "/api/v1/events": { status: 500, body: { message: "boom", code: "internal" } }, "/api/v1/memory": { status: 500, body: { message: "boom", code: "internal" } }, "/api/v1/handoffs": { status: 500, body: { message: "boom", code: "internal" } } },
+        routes: { "/api/v1/tasks": { status: 500, body: { message: "boom", code: "internal" } }, "/api/v1/events": { status: 500, body: { message: "boom", code: "internal" } }, "/api/v1/memory": { status: 500, body: { message: "boom", code: "internal" } } },
       });
       await settle(250);
 
@@ -168,7 +166,7 @@ describe("tab bars", () => {
 });
 
 describe("status is never conveyed by colour alone", () => {
-  it.each(["/", "/needs", "/board", "/tasks", "/tasks/task-0104", "/activity", "/handoffs"])("%s: every status chip carries text", async (page) => {
+  it.each(["/", "/needs", "/board", "/tasks", "/tasks/task-0104", "/activity"])("%s: every status chip carries text", async (page) => {
     await renderApp(page);
     await settle(250);
 

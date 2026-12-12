@@ -36,7 +36,7 @@ OPEN_MAPS = frozenset({"kinds", "by_agent", "by_area", "detail"})
 
 # Fields the spec types as nullable (`X | null`), by key name anywhere in a body.
 NULLABLE = frozenset({
-    "needs_you", "supervisor", "run", "handoff", "memory_stamped_at", "lead_time_s", "timeout",
+    "needs_you", "supervisor", "run", "memory_stamped_at", "lead_time_s", "timeout",
 })
 
 REQUIRED_BODY_KEYS = {"data"}

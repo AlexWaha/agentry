@@ -6,7 +6,7 @@ import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 
 /*
- * Safe markdown for task files and handoff documents. Builds React elements only, so every piece of
+ * Safe markdown for task files. Builds React elements only, so every piece of
  * text is escaped by React; there is no HTML injection path anywhere in this file. Raw HTML in the source
  * stays visible as text, and a link target is kept only when it parses as http, https or a relative path.
  * Supported: headings, paragraphs, ordered and unordered lists (one nesting level), task-list checkboxes,

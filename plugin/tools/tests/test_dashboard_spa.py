@@ -22,11 +22,11 @@ DIST = TESTS_DIR.parent / "dashboard" / "dist"
 ROUTES_TS = REPO / "dashboard" / "src" / "config" / "routes.ts"
 
 NO_TOKEN = {"Authorization": None}
-EXPECTED_ROUTE_COUNT = 12
+EXPECTED_ROUTE_COUNT = 10
 
 
 def route_patterns() -> list[str]:
-    """The twelve route patterns declared in ROUTES, in order."""
+    """The ten route patterns declared in ROUTES, in order."""
     text = ROUTES_TS.read_text(encoding="utf-8")
     block = text[text.index("export const ROUTES"):text.index("} as const")]
     return re.findall(r':\s*"(/[^"]*)"', block)
@@ -45,7 +45,7 @@ class SpaFallbackTest(unittest.TestCase):
         cls.addClassCleanup(cls.server.stop)
         cls.index = (DIST / "index.html").read_bytes()
 
-    def test_there_are_twelve_routes(self):
+    def test_there_are_ten_routes(self):
         self.assertEqual(len(route_patterns()), EXPECTED_ROUTE_COUNT)
 
     def test_every_app_route_returns_index_html(self):
@@ -58,7 +58,7 @@ class SpaFallbackTest(unittest.TestCase):
                 self.assertEqual(body, self.index)
 
     def test_deep_and_unknown_paths_without_an_extension_also_fall_back(self):
-        paths = ("/nope", "/tasks/task-0001/extra", "/handoffs/task-0001?tab=x", "/memory?tab=stats&page=2")
+        paths = ("/nope", "/tasks/task-0001/extra", "/tasks/task-0001?tab=x", "/memory?tab=stats&page=2")
         for path in paths:
             with self.subTest(path=path):
                 status, _head, body = self.server.get(path, NO_TOKEN)

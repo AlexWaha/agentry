@@ -125,7 +125,6 @@ export interface TaskDetail extends TaskSummary {
   gate_runs: number;
   gate_failures: number;
   rejections: number;
-  handoff: { valid: boolean; problems: string[] } | null;
   memory_stamped_at: string | null;
 }
 
@@ -331,20 +330,6 @@ export interface Harness {
   hooks: HarnessHook[];
 }
 
-export interface Handoff {
-  task: string;
-  title: string;
-  author: string;
-  date: string;
-  bytes: number;
-  valid: boolean;
-}
-
-export interface HandoffDoc extends Handoff {
-  body: string;
-  problems: string[];
-}
-
 export interface DebtItem {
   task: string;
   reason: string;
@@ -367,7 +352,7 @@ export interface Status {
   lanes: Lane[];
   worktrees: { enabled: boolean; max_parallel: number };
   supervisor: { state: string; runs: number };
-  debt: { handoffs: DebtItem[]; memory: DebtItem[] };
+  debt: { memory: DebtItem[] };
   counts: { backlog: number; active: number; done: number; hidden_superseded: number };
 }
 
@@ -385,7 +370,7 @@ export interface ErrorBody {
 }
 
 /** A name in an `invalidate` message. */
-export type Topic = "runs" | "status" | "tasks" | "memory" | "handoffs" | "harness" | "codegraph";
+export type Topic = "runs" | "status" | "tasks" | "memory" | "harness" | "codegraph";
 
 export interface HelloMessage {
   type: "hello";

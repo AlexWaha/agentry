@@ -22,7 +22,6 @@ const pipeline: Record<string, string> = {
   "overview.events.empty.title": "No events yet.",
   "overview.events.empty.body": "The journal is empty.",
   "overview.debt.title": "Debt",
-  "overview.debt.handoffs": "Handoffs owed: {count}",
   "overview.debt.memory": "Memory reviews owed: {count}",
 
   "needs.title": "Needs you",

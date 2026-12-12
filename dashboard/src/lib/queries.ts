@@ -4,7 +4,6 @@ import {
   queryKeys,
   type EventsParams,
   type GraphParams,
-  type HandoffsParams,
   type MemoryParams,
   type MetricsParams,
   type RunsParams,
@@ -18,8 +17,6 @@ import type {
   EventsMeta,
   Graph,
   GraphMeta,
-  Handoff,
-  HandoffDoc,
   Harness,
   MemoryRow,
   MemoryStats,
@@ -121,17 +118,4 @@ export const harnessQuery = () =>
   queryOptions({
     queryKey: queryKeys.harness(),
     queryFn: ({ signal }) => unwrap(apiGet<Harness>("/harness", undefined, { signal })),
-  });
-
-export const handoffsQuery = (params?: HandoffsParams) =>
-  queryOptions({
-    queryKey: queryKeys.handoffs(params),
-    queryFn: ({ signal }) => apiGet<Handoff[], PageMeta>("/handoffs", { ...params }, { signal }),
-    placeholderData: keepPreviousData,
-  });
-
-export const handoffQuery = (id: string) =>
-  queryOptions({
-    queryKey: queryKeys.handoff(id),
-    queryFn: ({ signal }) => unwrap(apiGet<HandoffDoc>(`/handoffs/${encodeURIComponent(id)}`, undefined, { signal })),
   });

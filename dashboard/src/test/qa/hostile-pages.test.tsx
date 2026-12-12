@@ -4,8 +4,6 @@ import { describe, expect, it } from "vitest";
 import { fromFixture } from "@/test/fixtures/pipeline/builders";
 import activityEvents from "@/test/fixtures/activity/events.json";
 import metricsFixture from "@/test/fixtures/activity/metrics.json";
-import handoffFixture from "@/test/fixtures/harness/handoff.json";
-import handoffsFixture from "@/test/fixtures/harness/handoffs.json";
 import harnessFixture from "@/test/fixtures/harness/harness.json";
 import codegraphFixture from "@/test/fixtures/memory/codegraph.json";
 import lessonsFixture from "@/test/fixtures/memory/lessons.json";
@@ -63,8 +61,6 @@ const ROUTES: Record<string, MockHandler> = {
   "/api/v1/graphs/memory": serve(memoryGraphFixture),
   "/api/v1/codegraph": serve(codegraphFixture),
   "/api/v1/harness": serve(harnessFixture),
-  "/api/v1/handoffs": serve(handoffsFixture),
-  "/api/v1/handoffs/task-0107": serve(handoffFixture),
 };
 
 const PAGES = [
@@ -85,8 +81,6 @@ const PAGES = [
   "/harness?tab=skills",
   "/harness?tab=hooks",
   "/harness?tab=plugin",
-  "/handoffs",
-  "/handoffs/task-0107",
 ];
 
 describe("hostile text from the API renders as text on every page", () => {

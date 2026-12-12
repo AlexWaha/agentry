@@ -39,7 +39,6 @@ const shell: Record<string, string> = {
   "shell.nav.memory": "Memory",
   "shell.nav.graphs": "Graphs",
   "shell.nav.harness": "Harness",
-  "shell.nav.handoffs": "Handoffs",
   "shell.nav.notFound": "Not found",
   "shell.nav.needsCount": "{count} waiting for you",
 

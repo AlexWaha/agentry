@@ -48,8 +48,7 @@ WAIT = 5.0
 # ---------------------------------------------------------------- kit
 def make_project(root: Path, wal: bool = True) -> Path:
     """A minimal project: the state and task folders and an empty events.db."""
-    for part in ("state", "memory", "tasks/backlog", "tasks/active", "tasks/done", "tasks/epics",
-                 "tasks/handoffs"):
+    for part in ("state", "memory", "tasks/backlog", "tasks/active", "tasks/done", "tasks/epics"):
         (root / ".agentry" / part).mkdir(parents=True, exist_ok=True)
     (root / ".claude" / "agents").mkdir(parents=True, exist_ok=True)
     (root / ".claude" / "rules").mkdir(parents=True, exist_ok=True)

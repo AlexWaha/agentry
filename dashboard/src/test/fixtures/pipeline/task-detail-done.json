@@ -88,12 +88,6 @@
       "gate_runs": 1,
       "gate_failures": 0,
       "rejections": 1,
-      "handoff": {
-        "valid": false,
-        "problems": [
-          "missing section '## Gotchas and lessons'"
-        ]
-      },
       "memory_stamped_at": null
     }
   }

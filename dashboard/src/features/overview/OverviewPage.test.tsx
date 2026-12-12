@@ -49,8 +49,7 @@ describe("OverviewPage", () => {
     expect(within(screen.getByRole("list", { name: "Latest events" })).getAllByRole("listitem")).toHaveLength(5);
     expect(api.callsTo("/api/v1/events")[0].url.search).toBe("?limit=5");
 
-    expect(screen.getByRole("link", { name: "Handoffs owed: 1" })).toHaveAttribute("href", "/handoffs");
-    expect(screen.getByRole("link", { name: "Memory reviews owed: 1" })).toHaveAttribute("href", "/handoffs");
+    expect(screen.getByRole("link", { name: "Memory reviews owed: 1" })).toHaveAttribute("href", "/harness");
     expect(screen.getByRole("link", { name: "Open the list" })).toHaveAttribute("href", "/needs");
     expect(screen.getByRole("link", { name: "task-0001" })).toHaveAttribute("href", "/tasks/task-0001");
     expect(screen.getAllByRole("link", { name: "task-0104" })[0]).toHaveAttribute("href", "/tasks/task-0104");

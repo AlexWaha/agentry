@@ -45,11 +45,6 @@ export type MemoryParams = {
   offset?: number;
 };
 
-export type HandoffsParams = {
-  limit?: number;
-  offset?: number;
-};
-
 export type GraphParams = {
   level?: "module" | "file";
   limit?: number;
@@ -89,6 +84,4 @@ export const queryKeys = {
   codegraph: () => ["codegraph"] as const,
   codegraphGraph: (key: string, params?: GraphParams) => ["codegraphGraph", key, cleanParams(params)] as const,
   harness: () => ["harness"] as const,
-  handoffs: (params?: HandoffsParams) => ["handoffs", cleanParams(params)] as const,
-  handoff: (id: string) => ["handoff", id] as const,
 };

@@ -77,7 +77,6 @@ function RuntimeBody({ status }: { status: Status }) {
         </Field>
       </dl>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
-        <DebtList title={t("harness.runtime.debt.handoffs", { count: status.debt.handoffs.length })} items={status.debt.handoffs} />
         <DebtList title={t("harness.runtime.debt.memory", { count: status.debt.memory.length })} items={status.debt.memory} />
       </div>
     </Card>

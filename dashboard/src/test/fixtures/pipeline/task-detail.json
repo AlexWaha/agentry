@@ -242,7 +242,6 @@
       "gate_runs": 2,
       "gate_failures": 1,
       "rejections": 1,
-      "handoff": null,
       "memory_stamped_at": null
     }
   }

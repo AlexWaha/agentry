@@ -131,10 +131,7 @@ function OverviewData({ status, runs: allRuns, events }: { status: Status; runs:
       <section className="mt-6">
         <SectionHead title={t("overview.debt.title")} />
         <Card className="flex flex-wrap gap-x-6 gap-y-2 px-4 py-3.5">
-          <Link to={ROUTES.handoffs} className="text-foreground underline underline-offset-2">
-            {t("overview.debt.handoffs", { count: debt.handoffs.length })}
-          </Link>
-          <Link to={ROUTES.handoffs} className="text-foreground underline underline-offset-2">
+          <Link to={ROUTES.harness} className="text-foreground underline underline-offset-2">
             {t("overview.debt.memory", { count: debt.memory.length })}
           </Link>
         </Card>

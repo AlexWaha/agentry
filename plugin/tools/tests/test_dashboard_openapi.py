@@ -392,7 +392,7 @@ class LiveResponseTest(SpecCase):
             with self.subTest(route=template, query=query):
                 self.assertConforms(template, query)
 
-    def test_tasks_without_a_run_or_handoff_validate(self):
+    def test_tasks_without_a_run_validate(self):
         for task in ("task-0101", "task-0102", "task-0104", "task-0107"):
             with self.subTest(task=task):
                 status, _, body = self.server.get(f"/api/v1/tasks/{task}")

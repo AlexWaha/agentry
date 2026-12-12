@@ -10,8 +10,6 @@ export const ROUTES = {
   memory: "/memory",
   graphs: "/graphs",
   harness: "/harness",
-  handoffs: "/handoffs",
-  handoff: "/handoffs/$taskId",
 } as const;
 
 export type PageId = keyof typeof ROUTES;
@@ -20,4 +18,3 @@ export const PAGE_IDS = Object.keys(ROUTES) as PageId[];
 
 /** Concrete paths for plain hrefs and navigation; the id is percent-encoded once. */
 export const taskPath = (id: string): string => `/tasks/${encodeURIComponent(id)}`;
-export const handoffPath = (id: string): string => `/handoffs/${encodeURIComponent(id)}`;
