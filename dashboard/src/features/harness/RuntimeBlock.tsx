@@ -76,9 +76,7 @@ function RuntimeBody({ status }: { status: Status }) {
           {t("harness.runtime.supervisorValue", { state: status.supervisor.state, runs: status.supervisor.runs })}
         </Field>
       </dl>
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
-        <DebtList title={t("harness.runtime.debt.memory", { count: status.debt.memory.length })} items={status.debt.memory} />
-      </div>
+      <DebtList title={t("harness.runtime.debt.memory", { count: status.debt.memory.length })} items={status.debt.memory} />
     </Card>
   );
 }

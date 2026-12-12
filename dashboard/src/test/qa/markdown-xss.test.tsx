@@ -139,7 +139,7 @@ describe("safeLink", () => {
   );
 });
 
-describe("hostile text in the pages that render markdown", () => {
+describe("hostile text in the page that renders markdown", () => {
   const PAYLOAD = "<img src=x onerror=alert(1)> <script>alert(2)</script>\n\n[x](javascript:alert(3))";
 
   it("a task body", async () => {
