@@ -24,6 +24,7 @@ CLI:
     python approve.py --task task-NNNN --gate plan
     python approve.py --task task-NNNN --reject --reason "diff touches an unrelated file"
     python approve.py --task task-NNNN --pause "User force majeure: task-NNNN first"
+    python approve.py --task task-NNNN --pause "User is leaving" --dirty
     python approve.py --task task-NNNN --resume
     python approve.py --task task-NNNN --abandon --reason "User dropped the work"
     python approve.py --trunk-push [--remote NAME]
@@ -129,7 +130,7 @@ def _git(repo: Path, *args: str) -> tuple[int, str]:
     return proc.returncode, proc.stdout
 
 
-def assess_pause(task: str) -> tuple[str, str]:
+def assess_pause(task: str, dirty: bool = False) -> tuple[str, str]:
     """(kind, problem) for setting `task` aside.
 
     `problem` is non-empty when the pause must be refused: uncommitted work in a
@@ -138,6 +139,11 @@ def assess_pause(task: str) -> tuple[str, str]:
     when the task's branch already carries commits beyond the trunk, and
     PAUSE_CLEAN when it carries none - the two cases a later reader must be able
     to tell apart ("nothing to commit" versus "forgot to commit").
+
+    With `dirty` the roles of the tree swap: uncommitted work is what the caller
+    asked to record, so it is accepted and the kind is state.PAUSE_DIRTY, while a
+    tree with no uncommitted work is the refusal (the record would say something
+    false; a plain pause fits). An unreadable git state is a refusal either way.
 
     A task that lives in a worktree is read THERE. Its tree being MISSING or
     INVALID is a refusal, never a fall back to `src/`: the clean `src/` checkout
@@ -153,11 +159,14 @@ def assess_pause(task: str) -> tuple[str, str]:
         if code != 0:
             return "", (f"the git state of {repo} could not be read, so it cannot be shown "
                         f"that {task} has no uncommitted work")
-        dirty = [path for path in (line[3:].split(" -> ")[-1].strip('"')
-                                   for line in out.splitlines() if line.strip())
-                 if not path.replace("\\", "/").startswith(BOOKKEEPING_PREFIX)]
-        if dirty:
-            shown = ", ".join(dirty[:5]) + (f" (+{len(dirty) - 5} more)" if len(dirty) > 5 else "")
+        changed = [path for path in (line[3:].split(" -> ")[-1].strip('"')
+                                     for line in out.splitlines() if line.strip())
+                   if not path.replace("\\", "/").startswith(BOOKKEEPING_PREFIX)]
+        if changed and dirty:
+            kind = state.PAUSE_DIRTY
+            continue
+        if changed:
+            shown = ", ".join(changed[:5]) + (f" (+{len(changed) - 5} more)" if len(changed) > 5 else "")
             return "", (f"{task} has uncommitted work in {repo}: {shown}. Commit it first - "
                         f"force-majeure step 1 in rules/orchestration.md (the User's declaration "
                         f"is the commit approval: approve.py --task {task} --gate commit) - then "
@@ -169,18 +178,23 @@ def assess_pause(task: str) -> tuple[str, str]:
         if code != 0 or not count.strip().isdigit():
             return "", (f"the commits of {ref} in {repo} could not be counted, so the pause "
                         f"record could not say whether {task} has any")
-        if int(count) > 0:
+        if int(count) > 0 and kind != state.PAUSE_DIRTY:
             kind = PAUSE_COMMITTED
+    if dirty and kind != state.PAUSE_DIRTY:
+        return "", (f"{task} has no uncommitted work, so a dirty pause would record something "
+                    f"false. Pause it without --dirty: approve.py --task {task} --pause "
+                    f"\"<why>\".")
     return kind, ""
 
 
-def pause_run(conn, run: dict, reason: str) -> tuple[str, str]:
+def pause_run(conn, run: dict, reason: str, dirty: bool = False) -> tuple[str, str]:
     """Set a run aside. (message, "") on success, ("", error) on refusal.
 
     Touches stage_status and the three pause columns only: `stage`, `retries`,
     `continuations` and every approval flag are left exactly as they are, so a
     task paused after its commit checkpoint is not asked to re-earn it and one
-    paused before it does not look approved."""
+    paused before it does not look approved. `dirty` is the pause for a tree that
+    holds uncommitted work (see assess_pause); the edits stay where they are."""
     task = run["task"]
     reason = clean_reason(reason)
     if not reason:
@@ -190,12 +204,18 @@ def pause_run(conn, run: dict, reason: str) -> tuple[str, str]:
     if state.is_paused(run):
         return "", (f"{task} is already paused ({run.get('pause_kind')}: "
                     f"{run.get('pause_reason')}).")
-    kind, problem = assess_pause(task)
+    kind, problem = assess_pause(task, dirty)
     if problem:
         return "", problem
     state.set_fields(conn, task, stage_status=state.ST_PAUSED,
                      paused_status=run["stage_status"] or state.ST_IN_PROGRESS,
                      pause_reason=reason, pause_kind=kind)
+    stop_gate.clear_stop_repeats()
+    if kind == state.PAUSE_DIRTY:
+        return (f"{task} paused at '{run['stage']}' with uncommitted work: the edits, the stage, "
+                f"the retries and the approvals are untouched. It is no longer driven but it "
+                f"still holds the working tree, so nothing else starts on top of it. "
+                f"Resume: approve.py --task {task} --resume."), ""
     detail = ("it has no commits and no edits - nothing was written yet" if kind == PAUSE_CLEAN
               else "its branch carries commits and the tree is clean")
     return (f"{task} paused at '{run['stage']}': {detail}. It is no longer driven and does "
@@ -223,6 +243,8 @@ def resume_run(conn, run: dict) -> tuple[str, str]:
         try:
             rows = worktree.live()
             used = stop_gate.slots_in_use(slots)
+            if in_tree and run.get("pause_kind") == state.PAUSE_DIRTY:
+                used -= 1  # its own tree is already counted; resuming takes nothing more
         except Exception:
             return "", (f"the task slots could not be read, so {task} was not resumed. "
                         f"Retry once the run store is readable.")
@@ -247,8 +269,16 @@ def resume_run(conn, run: dict) -> tuple[str, str]:
             # checkout a legacy run takes; with one slot, every task is.
             if slots > 1 and other.get("worktree"):
                 continue
-            if (other["task"] != task and other["stage"] != "done"
-                    and not state.is_paused(other)
+            if other["task"] == task or other["stage"] == "done":
+                continue
+            # A run paused dirty has its edits in the checkout at whatever stage it sits
+            # (stop_gate.holds_tree), and it is paused already, so the way out is to
+            # resume or abandon it.
+            if other.get("pause_kind") == state.PAUSE_DIRTY and state.is_paused(other):
+                return "", (f"{other['task']} is paused with uncommitted work in the checkout "
+                            f"('{other['stage']}'). Resume or abandon {other['task']} first, "
+                            f"then resume {task}.")
+            if (not state.is_paused(other)
                     and other["stage"] in state.editing_stages(pipeline, state.run_pipeline(other))):
                 return "", (f"{other['task']} holds an editing stage ('{other['stage']}'), and at "
                             f"most one task may. Finish or pause {other['task']} first, then "
@@ -266,6 +296,7 @@ def resume_run(conn, run: dict) -> tuple[str, str]:
             stale["approved_tree"] = ""
     state.set_fields(conn, task, stage_status=restored, paused_status="", pause_reason="",
                      pause_kind="", **stale)
+    stop_gate.clear_stop_repeats()
     note = (f" Cleared {', '.join(stale)}: it was recorded before the checkpoint, so the "
             f"finished work needs its own approval." if stale else "")
     return (f"{task} resumed at '{run['stage']}' (status {restored}); retries and "
@@ -383,6 +414,10 @@ def main() -> int:
     parser.add_argument("--pause", metavar="REASON",
                         help="set the task aside (User force majeure): refused while it has "
                              "uncommitted work; records REASON and whether it had commits")
+    parser.add_argument("--dirty", action="store_true",
+                        help="with --pause: the User is leaving and the tree holds uncommitted "
+                             "work; the run is set aside with its edits, stage and approvals "
+                             "untouched, and still holds the working tree. Refused on a clean tree")
     parser.add_argument("--resume", action="store_true",
                         help="bring a paused task back at the stage it was paused at")
     parser.add_argument("--abandon", action="store_true",
@@ -401,9 +436,10 @@ def main() -> int:
         print(json.dumps({"error": "need --task task-XXXX (or --trunk-push)"}))
         return 2
 
-    if args.abandon and (args.reject or args.gate or args.pause is not None or args.resume):
+    if args.abandon and (args.reject or args.gate or args.pause is not None or args.resume
+                         or args.dirty):
         print(json.dumps({"error": "--abandon stands alone: combine it with none of --gate, "
-                                   "--reject, --pause, --resume"}))
+                                   "--reject, --pause, --dirty, --resume"}))
         return 2
 
     conn = state.connect()
@@ -429,6 +465,11 @@ def main() -> int:
         print(json.dumps({"ok": True, "message": msg, "run": run}, indent=2))
         return 0
 
+    if args.dirty and args.pause is None:
+        conn.close()
+        print(json.dumps({"error": "--dirty goes with --pause \"<why>\" and nothing else"}))
+        return 2
+
     if args.pause is not None or args.resume:
         if args.reject or args.gate or (args.pause is not None and args.resume):
             conn.close()
@@ -436,7 +477,7 @@ def main() -> int:
                                        "with each other, --gate nor --reject"}))
             return 2
         msg, err = (resume_run(conn, run) if args.resume
-                    else pause_run(conn, run, args.pause))
+                    else pause_run(conn, run, args.pause, args.dirty))
         if err:
             conn.close()
             print(json.dumps({"error": err}))

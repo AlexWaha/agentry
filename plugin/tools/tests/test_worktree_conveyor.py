@@ -343,11 +343,14 @@ class DispatchLineTest(unittest.TestCase):
 
     def test_the_line_goes_before_the_busy_marker_note(self):
         reason = self.nag(tree_run(stage="implement"), marker_note=" (marker note)")
-        self.assertTrue(reason.endswith(f"{self.NAME} (marker note)"), reason)
+        leaving = stop_gate.leaving_note(tree_run(stage="implement")["task"])
+        self.assertTrue(reason.endswith(f"{self.NAME} (marker note){leaving}"), reason)
 
     def test_a_run_without_a_tree_gets_the_nag_without_the_worktree_line(self):
         plain = self.nag(run(stage="implement"), lines={})
-        self.assertTrue(plain.endswith("Do not ask the user whether to continue."), plain)
+        leaving = stop_gate.leaving_note(run(stage="implement")["task"])
+        self.assertTrue(plain.endswith(f"Do not ask the user whether to continue.{leaving}"),
+                        plain)
 
     def test_the_nag_is_byte_stable_between_stops(self):
         row = tree_run(stage="implement")
@@ -357,7 +360,9 @@ class DispatchLineTest(unittest.TestCase):
         with contract(n=2, used=1), \
                 unittest.mock.patch.object(worktree, "dispatch_line", side_effect=RuntimeError):
             reason = reason_of(decide([tree_run(stage="implement")]))
-        self.assertTrue(reason.endswith("Do not ask the user whether to continue."), reason)
+        leaving = stop_gate.leaving_note(tree_run(stage="implement")["task"])
+        self.assertTrue(reason.endswith(f"Do not ask the user whether to continue.{leaving}"),
+                        reason)
 
 
 class ReconcileTest(unittest.TestCase):

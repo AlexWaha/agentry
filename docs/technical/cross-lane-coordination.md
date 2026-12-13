@@ -231,7 +231,9 @@ The lane does this:
    `python "$AGENTRY_ROOT/tools/pipeline/approve.py" --task <id> --pause "<reason>"`.
    The pause is refused while the tree has uncommitted work, which keeps it
    from hiding a dirty tree. A paused run holds nothing and is left alone by the
-   Stop hook. `--resume` restores the stage when the file is free.
+   Stop hook, except a run paused with `--dirty` (the User is leaving, edits left
+   in the tree): that one holds the tree like a blocked run. `--resume` restores
+   the stage when the file is free.
 4. **Reports a blocker to the User** when pausing is not enough, for example when
    the other lane's task is itself blocked and will not release the file. The
    lane does not take the file over.
@@ -252,7 +254,8 @@ The rule that survives lanes:
 Within one lane the Stop hook enforces it. `stop_gate.decide()` computes
 `occupied` from the lane's own run store. A run counts as occupying the tree
 when it is in an editing stage, at a checkpoint stage, awaiting the human,
-blocked, or stranded; a paused run is excluded. While any run occupies, the
+blocked, or stranded; a paused run is excluded, except one paused with
+`--dirty`, which holds the tree like a blocked run. While any run occupies, the
 hook offers no new backlog task.
 
 Across lanes the hook cannot enforce it, because each lane reads only its own

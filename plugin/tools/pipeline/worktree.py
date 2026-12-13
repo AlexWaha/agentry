@@ -190,7 +190,7 @@ def root_dir(repo_key: str = "") -> Path | None:
 
 # --- the run row -------------------------------------------------------------------
 
-_COLUMNS = "task, type, stage, stage_status, awaiting_human, umbrella, worktree"
+_COLUMNS = "task, type, stage, stage_status, awaiting_human, umbrella, worktree, pause_kind"
 
 
 def _rows(where: str = "", params: tuple = ()) -> list[dict] | None:
@@ -423,6 +423,7 @@ def in_checkout(path, cwd: str = "") -> bool:
 
 def live() -> list[dict]:
     """One dict per in-flight run (not done, not paused, not abandoned), by task id.
+    A run paused dirty is in flight: its uncommitted edits sit in its tree.
     A row whose recorded tree is invalid is listed with status INVALID. Raises Doubt
     when the store cannot be read: an empty list would read as "nothing in flight"."""
     rows = _need_rows()
@@ -430,8 +431,10 @@ def live() -> list[dict]:
     try:
         rels = _repo_rels()
         for row in sorted(rows, key=lambda r: str(r["task"])):
-            if (row.get("stage") or "") == "done" or row.get("stage_status") in (
-                    state.ST_PAUSED, state.ST_ABANDONED):
+            if (row.get("stage") or "") == "done" or row.get("stage_status") == state.ST_ABANDONED:
+                continue
+            if (row.get("stage_status") == state.ST_PAUSED
+                    and row.get("pause_kind") != state.PAUSE_DIRTY):
                 continue
             rel = str(row.get("worktree") or "")
             out.append({
@@ -448,7 +451,8 @@ def live() -> list[dict]:
 
 def slots_used() -> int:
     """Worktrees held by in-flight, non-umbrella runs. A parked or blocked run keeps
-    its slot; a paused one gives it up. Raises Doubt (from live) for an unreadable
+    its slot; a paused one gives it up, except one paused dirty, whose tree holds
+    uncommitted edits. Raises Doubt (from live) for an unreadable
     store: 0 would read as "every slot is free"."""
     return len([r for r in live() if r["worktree"] and not r["umbrella"]])
 

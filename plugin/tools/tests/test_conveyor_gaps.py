@@ -37,7 +37,7 @@ import sys
 import time
 import unittest
 import unittest.mock
-from contextlib import contextmanager, redirect_stdout
+from contextlib import ExitStack, contextmanager, redirect_stdout
 from pathlib import Path
 
 PIPELINE_DIR = Path(__file__).resolve().parents[1] / "pipeline"
@@ -60,6 +60,10 @@ import update as memory_update
 
 # The stock build flow, as a literal: these tests must keep asserting against a
 # known stage list even when .agentry/pipeline.json is edited.
+# The project's own state directory. block() counts repeats in a file there, so a
+# helper that runs decide() with this directory in place would write real state.
+REAL_STATE_DIR = state.STATE_DIR
+
 BUILD_PIPELINE = {
     "retry_budget": 3,
     "pipelines": {"build": {"stages": [
@@ -117,6 +121,10 @@ def decide_output_with(runs: list[dict], backlog=("task-0002",), pipeline=None,
     so each call behaves as a first stop. DebtNagBoundTest turns it on with
     STATE_DIR pointed at a sandbox, and owns the bound.
 
+    The reason-repeat count (stop-repeat.json) is the other file decide() writes:
+    unless the caller has already pointed state.STATE_DIR at a sandbox, a temporary
+    one is used for the call, so no test here touches the project's own state.
+
     approvals.granted is mocked True by default, so every checkpoint reads as
     granted and the level is not under test. Pass `level` to run the REAL
     approvals.granted against that level instead."""
@@ -132,7 +140,13 @@ def decide_output_with(runs: list[dict], backlog=("task-0002",), pipeline=None,
         unittest.mock.patch.object(stop_gate, "clear_debt_nags"))
     for p in nag_patches:
         p.start()
-    with unittest.mock.patch.object(stop_gate.mode, "conveyor_runs", return_value=True), \
+    sandbox = ExitStack()
+    if state.STATE_DIR == REAL_STATE_DIR:
+        tmp = tmproot.mkdtemp("decide_state_")
+        sandbox.callback(tmproot.rmtree, tmp)
+        sandbox.enter_context(unittest.mock.patch.object(state, "STATE_DIR", tmp))
+    with sandbox, \
+            unittest.mock.patch.object(stop_gate.mode, "conveyor_runs", return_value=True), \
             unittest.mock.patch.object(stop_gate.state, "connect", return_value=_FakeConn()), \
             unittest.mock.patch.object(stop_gate.state, "all_runs", return_value=runs), \
             unittest.mock.patch.object(stop_gate.state, "load_pipeline",
@@ -476,6 +490,53 @@ class StopHookActiveBackstopTest(unittest.TestCase):
         self.assertIsNone(self.stop(self.looping_run()))   # the stop is released
         self.assertEqual(["task-0001"], [c.args[1] for c in self.parked()])
 
+    def stop_unarmed(self, runs, **kw) -> str | None:
+        """A stop that is the first of its turn: the payload says stop_hook_active false."""
+        with unittest.mock.patch.object(stop_gate, "STOP_HOOK_ACTIVE", False):
+            return self.stop(runs, **kw)
+
+    def test_the_first_stop_of_a_turn_counts_so_the_third_identical_nag_parks_the_run(self):
+        # A turn's first stop is unarmed and a real loop starts with it, so
+        # unarmed, armed, armed is three identical nags and must park on the third.
+        self.assertIn("task-0001", self.stop_unarmed(self.looping_run()))
+        self.assertIn("task-0001", self.stop(self.looping_run()))
+        self.assertEqual([], self.parked())
+
+        self.assertIsNone(self.stop(self.looping_run()))
+        self.assertEqual(["task-0001"], [c.args[1] for c in self.parked()])
+
+    def test_a_human_turn_between_nags_does_not_buy_the_run_another_nag(self):
+        # Unarmed, armed, unarmed (the User typed), armed: the same sentence four
+        # times. The unarmed stops are uttered whatever the count and never trip,
+        # but they are counted, so the fourth stop is the park.
+        self.assertIsNotNone(self.stop_unarmed(self.looping_run()))
+        self.assertIsNotNone(self.stop(self.looping_run()))
+        self.assertIsNotNone(self.stop_unarmed(self.looping_run()))
+        self.assertEqual([], self.parked())
+
+        self.assertIsNone(self.stop(self.looping_run()))
+        self.assertEqual(["task-0001"], [c.args[1] for c in self.parked()])
+
+    def test_an_unarmed_stop_is_uttered_even_when_the_count_is_past_the_ceiling(self):
+        for _ in range(2):
+            self.stop(self.looping_run())
+        reason = self.stop_unarmed(self.looping_run())
+        self.assertIn("task-0001", reason)
+        self.assertEqual([], self.parked())
+
+    def test_an_escalation_with_no_run_to_park_still_lands_after_unarmed_stops(self):
+        # Count 3 reached on an UNARMED stop: the next armed stop must still
+        # escalate, once, rather than read a count past the ceiling as "done".
+        queue = {"backlog": ("task-0002",)}
+        self.assertIn("Start the next ready task", self.stop_unarmed([], **queue))
+        self.assertIn("Start the next ready task", self.stop([], **queue))
+        self.assertIn("Start the next ready task", self.stop_unarmed([], **queue))
+
+        escalation = self.stop([], **queue)
+        self.assertIn("no run to park", escalation)
+        self.assertIsNone(self.stop([], **queue))
+        self.assertIsNone(self.stop([], **queue))
+
     def test_the_park_is_surfaced_rather_than_silent(self):
         # Parking a run
         # and saying nothing halts the conveyor with no channel reporting it. The
@@ -638,13 +699,12 @@ class StopHookActiveBackstopTest(unittest.TestCase):
 
     def test_a_disarmed_flag_leaves_the_loop_unbounded(self):
         # With the flag discarded, STOP_HOOK_ACTIVE is effectively always False:
-        # the same reason repeats with nothing counting and nothing parked.
+        # the same reason repeats and nothing is ever parked.
         with unittest.mock.patch.object(stop_gate, "STOP_HOOK_ACTIVE", False):
             for i in range(12):
                 with self.subTest(stop=i):
                     self.assertIsNotNone(self.stop(self.looping_run()))
             self.assertEqual([], self.parked())
-            self.assertFalse((self.tmp / stop_gate.STOP_REPEAT_FILE).is_file())
 
         # Armed, the identical sequence terminates.
         for _ in range(3):
@@ -862,6 +922,9 @@ class StaleMarkerIsNamedInTheNagTest(unittest.TestCase):
         for name, (runs, pipeline) in cases.items():
             with self.subTest(site=name):
                 reason = decide_with(runs, pipeline=pipeline, marker_note=self.NOTE)
+                if name in ("gate failed", "stage in progress"):
+                    # An editing-stage nag closes with the exit for a leaving User.
+                    reason = reason.removesuffix(stop_gate.leaving_note(runs[0]["task"]))
                 self.assertTrue(reason.endswith(self.NOTE), reason)
 
     def test_no_note_no_added_text(self):
@@ -2214,10 +2277,10 @@ class CrossMechanismInteractionTest(unittest.TestCase):
     UnlistedStageIsDrivenTest never arm stop_hook_active. So a run that is
     genuinely being charged for real work, while ALSO tripping the backstop on
     a stable reason, needs pinning: a healthy task must not be parked at
-    continuations=4, nowhere near the ceiling of 30, because the backstop counts CONSECUTIVE ARMED
-    stops and charge() counts every stop whether armed or not. One unarmed
-    stop (a human just spoke) plus three armed ones reproduces it: the
-    backstop trips on its third armed repeat while the budget has spent four."""
+    continuations=3, nowhere near the ceiling of 30, because the backstop counts
+    CONSECUTIVE blocks of one sentence and charge() counts every stop. One
+    unarmed stop (the first of a turn) plus two armed ones reproduces it: the
+    backstop trips on the third block while the budget has spent three."""
 
     def setUp(self):
         self.tmp = tmproot.sandbox(self, "crossmech")
@@ -2248,20 +2311,20 @@ class CrossMechanismInteractionTest(unittest.TestCase):
 
     def test_a_low_continuation_editing_run_is_still_parked_by_the_backstop(self):
         r = run(stage="implement", continuations=0)
-        reasons, calls = self._sequence(r, [False, True, True, True])
+        reasons, calls = self._sequence(r, [False, True, True])
 
-        # Three stops speak the same demand; the fourth parks in silence and
+        # Two stops speak the same demand; the third parks in silence and
         # is surfaced on the NEXT stop instead (StopHookActiveBackstopTest
         # already owns that surfacing - this class is only about the numbers
         # that lead up to it).
-        for reason in reasons[:3]:
+        for reason in reasons[:2]:
             self.assertIn("task-0001 is at stage 'implement'", reason)
-        self.assertIsNone(reasons[3])
+        self.assertIsNone(reasons[2])
 
         self.assertEqual(1, len(self._parks(calls)))
         cont_writes = [c.kwargs["continuations"] for c in calls.call_args_list
                       if "continuations" in c.kwargs]
-        self.assertEqual([1, 2, 3, 4], cont_writes)
+        self.assertEqual([1, 2, 3], cont_writes)
         self.assertLess(cont_writes[-1], 30)  # nowhere near continuation_ceiling
 
     def test_the_ready_checkpoint_branch_parks_the_same_way(self):
@@ -2269,11 +2332,11 @@ class CrossMechanismInteractionTest(unittest.TestCase):
         # backstop - the approval already given is not what trips it.
         r = run(stage="ready", awaiting_human="commit", commit_approved=1,
                continuations=0)
-        reasons, calls = self._sequence(r, [False, True, True, True])
+        reasons, calls = self._sequence(r, [False, True, True])
 
-        for reason in reasons[:3]:
+        for reason in reasons[:2]:
             self.assertIn("checkpoint approved", reason)
-        self.assertIsNone(reasons[3])
+        self.assertIsNone(reasons[2])
 
         parks = self._parks(calls)
         self.assertEqual(1, len(parks))
@@ -2285,29 +2348,29 @@ class CrossMechanismInteractionTest(unittest.TestCase):
 
     def test_a_plan_pipeline_editing_stage_is_parked_the_same_way(self):
         r = plan_run(stage="draft", continuations=0)
-        reasons, calls = self._sequence(r, [False, True, True, True],
+        reasons, calls = self._sequence(r, [False, True, True],
                                         pipeline=PLAN_PIPELINE)
 
-        for reason in reasons[:3]:
+        for reason in reasons[:2]:
             self.assertIn("task-0001 is at stage 'draft'", reason)
-        self.assertIsNone(reasons[3])
+        self.assertIsNone(reasons[2])
 
         self.assertEqual(1, len(self._parks(calls)))
         cont_writes = [c.kwargs["continuations"] for c in calls.call_args_list
                       if "continuations" in c.kwargs]
-        self.assertEqual([1, 2, 3, 4], cont_writes)
+        self.assertEqual([1, 2, 3], cont_writes)
 
     def test_an_unlisted_stage_run_is_parked_the_same_way(self):
         # The twelfth branch: charged through the same charge() door
         # as the other five run-bearing sites, so it is just as reachable by
         # the backstop as the branches that predate it.
         r = plan_run(stage="draft", continuations=0)
-        reasons, calls = self._sequence(r, [False, True, True, True],
+        reasons, calls = self._sequence(r, [False, True, True],
                                         pipeline=PLAN_PIPELINE_UNSET)
 
-        for reason in reasons[:3]:
+        for reason in reasons[:2]:
             self.assertIn("editing_stages does not list", reason)
-        self.assertIsNone(reasons[3])
+        self.assertIsNone(reasons[2])
         self.assertEqual(1, len(self._parks(calls)))
 
 
