@@ -112,6 +112,10 @@ ST_BLOCKED = "blocked"
 # not driven, not holding the working tree. `stage` is left where it was and the
 # prior stage_status is kept in `paused_status`, so resume restores it exactly.
 ST_PAUSED = "paused"
+# `pause_kind` of a run set aside while its working tree holds uncommitted work.
+# Unlike the other kinds, such a run still owns its checkout. Readers compare for
+# equality, so any other stored value (empty, unknown) counts as not dirty.
+PAUSE_DIRTY = "dirty"
 # Dropped on the User's decision: `stage` is `done` although nothing
 # merged, and `abandon_reason` carries why. Set only by approve.py --abandon.
 ST_ABANDONED = "abandoned"
@@ -588,7 +592,7 @@ def create_run(conn: sqlite3.Connection, task: str, task_type: str, stage: str,
 
 def is_paused(run: dict | None) -> bool:
     """True for a run set aside by the pause command. A paused run is not driven
-    and does not hold the working tree."""
+    and, unless its pause_kind is PAUSE_DIRTY, does not hold the working tree."""
     return (run or {}).get("stage_status") == ST_PAUSED
 
 
@@ -989,6 +993,11 @@ def _resume_text(conn: sqlite3.Connection) -> str:
                         f"{r.get('pause_reason') or 'no reason recorded'})" for r in paused)
         lines.append(f"PAUSED by the User, do not drive: {who}. Resume only when the User says: "
                      f"python \"$AGENTRY_ROOT/tools/pipeline/approve.py\" --task <task> --resume.")
+        left = [r["task"] for r in paused if r.get("pause_kind") == PAUSE_DIRTY]
+        if left:
+            lines.append(f"The working tree of {', '.join(left)} carries uncommitted work "
+                         f"(paused dirty): it is resumable as it stands, so do not clean, reset "
+                         f"or switch branches over it.")
     return "\n".join(lines)
 
 

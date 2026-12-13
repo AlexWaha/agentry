@@ -29,6 +29,7 @@ sys.path.insert(0, str(PIPELINE_DIR))
 sys.path.insert(0, str(TESTS_DIR))
 
 import advance
+import agent_gate
 import approve
 import git_state
 import pretool_gate
@@ -345,6 +346,221 @@ class StopHookIgnoresAPausedRunTest(unittest.TestCase):
                 unittest.mock.patch.object(state, "set_fields", set_fields):
             self.assertIsNone(stop_gate.park_looping_run(f"{TASK} keeps being repeated"))
         set_fields.assert_not_called()
+
+
+class DirtyPauseTest(PauseHarness):
+    """The exit for a User who is leaving while the tree holds uncommitted work."""
+
+    def leave_edits(self) -> None:
+        (self.repo / "half_done.txt").write_text("not committed", encoding="utf-8")
+
+    def test_a_dirty_pause_sets_the_run_aside_and_leaves_the_edits_and_flags_alone(self):
+        self.register(stage="implement", retries=1, continuations=2, commit_approved=1)
+        self.leave_edits()
+        code, out = self.cli("--task", TASK, "--pause", "User is leaving", "--dirty")
+        self.assertEqual(code, 0, out)
+        row = self.row()
+        self.assertEqual(row["stage_status"], state.ST_PAUSED)
+        self.assertEqual(row["stage"], "implement")
+        self.assertEqual(row["pause_kind"], state.PAUSE_DIRTY)
+        self.assertEqual(row["pause_reason"], "User is leaving")
+        self.assertEqual(row["paused_status"], state.ST_IN_PROGRESS)
+        self.assertEqual((row["retries"], row["continuations"], row["commit_approved"]), (1, 2, 1))
+        self.assertTrue((self.repo / "half_done.txt").is_file())
+        self.assertIn("uncommitted work", out["message"])
+
+    def test_resume_brings_a_dirty_pause_back_with_the_edits_in_place(self):
+        self.register(stage="test", stage_status=state.ST_GATE_FAILED, retries=2, continuations=5)
+        self.leave_edits()
+        self.cli("--task", TASK, "--pause", "User is leaving", "--dirty")
+        code, out = self.cli("--task", TASK, "--resume")
+        self.assertEqual(code, 0, out)
+        row = self.row()
+        self.assertEqual((row["stage"], row["stage_status"]), ("test", state.ST_GATE_FAILED))
+        self.assertEqual((row["retries"], row["continuations"]), (2, 5))
+        self.assertEqual((row["paused_status"], row["pause_reason"], row["pause_kind"]),
+                         ("", "", ""))
+        self.assertTrue((self.repo / "half_done.txt").is_file())
+
+    def test_resume_clears_no_approval_on_a_run_paused_at_a_checkpoint(self):
+        self.register(stage="ready", awaiting_human="commit", commit_approved=1)
+        self.leave_edits()
+        self.cli("--task", TASK, "--pause", "User is leaving", "--dirty")
+        self.assertEqual(self.row()["commit_approved"], 1)
+        self.cli("--task", TASK, "--resume")
+        row = self.row()
+        self.assertEqual((row["commit_approved"], row["awaiting_human"]), (1, "commit"))
+
+    def test_a_dirty_pause_on_a_clean_tree_is_refused_and_names_the_plain_pause(self):
+        self.register()
+        code, out = self.cli("--task", TASK, "--pause", "User is leaving", "--dirty")
+        self.assertEqual(code, 2)
+        self.assertIn("no uncommitted work", out["error"])
+        self.assertIn("--pause", out["error"])
+        self.assertEqual(self.row()["stage_status"], state.ST_IN_PROGRESS)
+
+    def test_a_dirty_pause_is_refused_when_git_cannot_be_read(self):
+        self.register()
+        not_a_repo = tmproot.sandbox(self, "pause_nogit_")
+        with unittest.mock.patch.object(git_state, "repos_for_task", return_value=[not_a_repo]):
+            code, out = self.cli("--task", TASK, "--pause", "User is leaving", "--dirty")
+        self.assertEqual(code, 2)
+        self.assertIn("could not be read", out["error"])
+
+    def test_a_dirty_pause_needs_a_reason_and_the_pause_flag(self):
+        self.register()
+        self.leave_edits()
+        code, out = self.cli("--task", TASK, "--pause", "  ", "--dirty")
+        self.assertEqual(code, 2)
+        self.assertIn("reason", out["error"])
+        code, out = self.cli("--task", TASK, "--dirty")
+        self.assertEqual(code, 2)
+        self.assertIn("--dirty", out["error"])
+        self.assertEqual(self.row()["stage_status"], state.ST_IN_PROGRESS)
+
+    def test_abandon_does_not_combine_with_dirty(self):
+        self.register()
+        code, out = self.cli("--task", TASK, "--abandon", "--reason", "dropped", "--dirty")
+        self.assertEqual(code, 2)
+        self.assertIn("--abandon stands alone", out["error"])
+        self.assertEqual(self.row()["stage_status"], state.ST_IN_PROGRESS)
+
+    def test_pause_and_resume_forget_the_repeat_count_of_the_nags_before_them(self):
+        self.register()
+        repeat = state.STATE_DIR / stop_gate.STOP_REPEAT_FILE
+        repeat.write_text(json.dumps({"reason": "nag", "count": 2}), encoding="utf-8")
+        self.leave_edits()
+        self.cli("--task", TASK, "--pause", "User is leaving", "--dirty")
+        self.assertFalse(repeat.exists())
+        repeat.write_text(json.dumps({"reason": "nag", "count": 2}), encoding="utf-8")
+        self.cli("--task", TASK, "--resume")
+        self.assertFalse(repeat.exists())
+
+    def test_a_refused_pause_leaves_the_repeat_count_alone(self):
+        self.register()
+        repeat = state.STATE_DIR / stop_gate.STOP_REPEAT_FILE
+        repeat.write_text(json.dumps({"reason": "nag", "count": 2}), encoding="utf-8")
+        code, _ = self.cli("--task", TASK, "--pause", "User is leaving", "--dirty")
+        self.assertEqual(code, 2)
+        self.assertTrue(repeat.exists())
+
+    def test_a_plain_pause_still_refuses_uncommitted_work(self):
+        self.register()
+        self.leave_edits()
+        code, out = self.cli("--task", TASK, "--pause", "preempted")
+        self.assertEqual(code, 2)
+        self.assertIn("uncommitted work", out["error"])
+
+    def test_session_start_reports_the_run_as_paused_resumable_and_dirty(self):
+        self.register()
+        self.leave_edits()
+        self.cli("--task", TASK, "--pause", "User is leaving", "--dirty")
+        conn = state.connect()
+        try:
+            text = state._resume_text(conn)
+        finally:
+            conn.close()
+        self.assertIn("PAUSED by the User, do not drive", text)
+        self.assertIn(TASK, text)
+        self.assertIn("uncommitted work", text)
+        self.assertIn("--resume", text)
+
+
+class DirtyPauseStopHookTest(unittest.TestCase):
+
+    def dirty(self, **kw) -> dict:
+        return run(task=TASK, stage="implement", status=state.ST_PAUSED,
+                   pause_kind=state.PAUSE_DIRTY, **kw)
+
+    def test_the_stop_is_allowed_with_nothing_said(self):
+        self.assertIsNone(decide_output_with([self.dirty()], backlog=()))
+
+    def test_the_run_is_not_charged_a_continuation(self):
+        set_fields = unittest.mock.MagicMock()
+        out = decide_output_with([self.dirty(continuations=7)], backlog=(), set_fields=set_fields)
+        self.assertIsNone(out)
+        set_fields.assert_not_called()
+
+    def test_the_next_task_is_not_offered_on_top_of_the_uncommitted_edits(self):
+        self.assertIsNone(decide_output_with([self.dirty()], backlog=(URGENT,)))
+
+    def test_a_pause_kind_that_is_not_dirty_does_not_hold_the_tree(self):
+        for kind in ("", "unknown", "DIRTY"):
+            with self.subTest(kind=kind):
+                paused = run(task=TASK, stage="implement", status=state.ST_PAUSED, pause_kind=kind)
+                out = decide_output_with([paused], backlog=(URGENT,))
+                self.assertIn(f"Start the next ready task {URGENT}", out["reason"])
+
+    def test_a_plain_pause_still_offers_the_next_task(self):
+        clean = run(task=TASK, stage="implement", status=state.ST_PAUSED, pause_kind="clean")
+        out = decide_output_with([clean], backlog=(URGENT,))
+        self.assertIn(f"Start the next ready task {URGENT}", out["reason"])
+
+class DirtyPauseHoldsTheCheckoutTest(PauseHarness):
+
+    def test_a_second_paused_run_does_not_resume_on_top_of_a_dirty_paused_one_at_any_stage(self):
+        (self.repo / "half_done.txt").write_text("not committed", encoding="utf-8")
+        for stage in ("implement", "ready"):
+            with self.subTest(stage=stage):
+                self.register(task=URGENT, stage=stage)
+                self.cli("--task", URGENT, "--pause", "User is leaving", "--dirty")
+                self.register(task=TASK, stage="implement", stage_status=state.ST_PAUSED,
+                              paused_status=state.ST_IN_PROGRESS, pause_kind="clean",
+                              pause_reason="preempted")
+                code, out = self.cli("--task", TASK, "--resume")
+                self.assertEqual(code, 2)
+                self.assertIn(f"Resume or abandon {URGENT}", out["error"])
+                self.assertEqual(self.row()["stage_status"], state.ST_PAUSED)
+                conn = state.connect()
+                try:
+                    conn.execute("DELETE FROM runs")
+                    conn.commit()
+                finally:
+                    conn.close()
+
+
+class EditingNagNamesTheExitTest(unittest.TestCase):
+
+    EXIT = (f'python "$AGENTRY_ROOT/tools/pipeline/approve.py" --task {TASK} '
+            f'--pause "<why>" --dirty')
+
+    def test_the_editing_stage_nag_names_the_exit_for_a_user_who_is_leaving(self):
+        reason = decide_output_with([run(task=TASK, stage="implement")], backlog=())["reason"]
+        self.assertIn(f"If the User has said they are leaving, run: {self.EXIT}", reason)
+
+    def test_the_gate_failed_nag_names_it_too(self):
+        reason = decide_output_with(
+            [run(task=TASK, stage="test", status=state.ST_GATE_FAILED)], backlog=())["reason"]
+        self.assertIn(f"If the User has said they are leaving, run: {self.EXIT}", reason)
+
+    def test_the_sentence_is_byte_stable_across_stops(self):
+        first = decide_output_with([run(task=TASK, stage="implement")], backlog=())["reason"]
+        second = decide_output_with([run(task=TASK, stage="implement", continuations=9)],
+                                    backlog=())["reason"]
+        self.assertEqual(first, second)
+
+    def test_an_approved_checkpoint_nag_does_not_offer_it(self):
+        reason = decide_output_with(
+            [run(task=TASK, stage="ready", awaiting_human="commit", commit_approved=1)],
+            backlog=())["reason"]
+        self.assertNotIn("--dirty", reason)
+
+
+class SubagentsDeniedTheDirtyPauseTest(unittest.TestCase):
+
+    COMMAND = (f'python "$AGENTRY_ROOT/tools/pipeline/approve.py" --task {TASK} '
+               f'--pause "User is leaving" --dirty')
+
+    def test_every_agent_profile_denies_it(self):
+        handlers = {"dev": agent_gate.handle_dev, "readonly": agent_gate.handle_readonly,
+                    "docs": agent_gate.handle_docs}
+        for profile, handler in handlers.items():
+            with self.subTest(profile=profile):
+                err = io.StringIO()
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                    code = handler("Bash", {"command": self.COMMAND})
+                self.assertEqual(2, code)
+                self.assertIn("approve.py is orchestrator-only", err.getvalue())
 
 
 class ParkedDefinitionsTest(unittest.TestCase):

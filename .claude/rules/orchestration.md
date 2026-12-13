@@ -302,8 +302,8 @@ paused. The sequence above is still the procedure when (a) no slot is free
 LEGACY run or an umbrella, which hold `src/` and are exclusive, or (c) the flag
 is off. In case (a) pause one tree task the usual way (step 2; the step 1 commit
 is made inside its tree) - a paused run frees its slot, a parked or blocked one
-does not. Resuming a tree task is refused while every slot is in use
-(`approve.py --resume`); resuming a LEGACY run ignores tree rivals.
+does not, and a run paused with `--dirty` keeps its slot too. Resuming a tree task
+is refused while every slot is in use (`approve.py --resume`); resuming a LEGACY run ignores tree rivals.
 
 If the preempted task has NO commits and no edits - nothing was written yet -
 step 1 is skipped, and that is the only case where it may be. Say so explicitly
@@ -377,10 +377,16 @@ all.
 
 **The reason-repeat backstop is the number to plan against.** The nag text is
 byte-stable for a given task and stage, so the backstop sees the same sentence
-every time and parks the task on the THIRD armed repeat - roughly six minutes at
-a nag every two. On a run at `test` with the gate failed and
+every time and parks the task on the THIRD consecutive block of that sentence -
+roughly six minutes at a nag every two. Every block counts, including the first
+stop of a turn (the one with `stop_hook_active` false), but only an armed stop can
+trip: a User message in the middle of the run makes the next stop unarmed, so that
+stop is printed and counted but cannot park, and the park lands on the next armed one.
+On a run at `test` with the gate failed and
 `continuation_ceiling` at 30, stops one and two print the demand, stop three
-parks, and `continuations` never exceeds 4. The practical consequences, in order
+parks, and `continuations` never exceeds 3. A User message in between adds one
+unarmed stop, so the park lands on the fourth stop with `continuations` at 4. The
+practical consequences, in order
 of how likely they are to bite:
 
 - **`continuation_ceiling` does not bite on a stable reason at all.** Tuning that
@@ -426,10 +432,12 @@ and the Stop hook go through it. Three consequences:
   Windows a reused pid is caught: the probe is given the marker's start time and
   a process created after it cannot be the owner.
 - **The timeout is a backstop, and it is reported.** When a marker has expired,
-  lost its owner or is unreadable, the Stop hook's nag for that task ends with a
-  sentence saying which, and the `--idle` command that clears it. A stale marker
-  is therefore distinguishable from no marker. That sentence is byte-stable on
-  purpose: the reason-repeat backstop compares nag text.
+  lost its owner or is unreadable, the Stop hook's nag for that task carries a
+  sentence saying which, and the `--idle` command that clears it. On an
+  editing-stage nag it is followed by the exit sentence for a leaving User,
+  which is always last. A stale marker is therefore distinguishable from no
+  marker. That sentence is byte-stable on purpose: the reason-repeat backstop
+  compares nag text.
 - **One marker covers one task.** `--busy task-0009,task-0010` is refused with
   exit 1, and a hand-written file whose `task` disagrees with its filename is
   ignored. A gate that raises still releases its marker (`busy.hold()`).
@@ -472,6 +480,23 @@ work: `blocked` is reachable only by exhausting the retry budget, editing
 task the wrong way (to `implement`), and `stop_gate.decide()`'s in-flight branch
 outranks its drift reconciler, so moving the file back to `backlog/` does not
 quiet the hook either.
+
+**The User is leaving while the tree holds uncommitted work.** A plain `--pause`
+is refused there, and the Stop hook would nag the orchestrator to keep working
+against the User's word. Once the User has said they are leaving, run `approve.py
+--task task-XXXX --pause "<why>" --dirty`. It records a pause of kind `dirty`:
+stage, retries, approvals and the edits are untouched, the reason goes to the
+journal, and the stop is let through. A dirty run is not driven, but it still holds
+the checkout (a tree run keeps its slot), so the queue is not offered on top of it
+and no other paused run resumes beside it; the way out is to resume or abandon it.
+The quiet lasts until `--resume`, not until a new session, and pausing or resuming
+forgets the repeat count, so nags from before are not charged after. It is refused on a tree with no uncommitted work (use the plain
+pause) and for subagents, like all of `approve.py`. The next SessionStart reports
+the run as paused, resumable and carrying uncommitted work; `approve.py --task
+task-XXXX --resume` brings it back as it was. The editing-stage nag ends with this
+command, byte-stable, for the User who has said they are leaving. `--dirty` is for
+the User leaving, never for preempting: force majeure still commits first (step 1
+above) and then pauses the plain way. An unknown `pause_kind` counts as not dirty.
 
 ## Parallel tasks in worktrees
 
@@ -532,7 +557,10 @@ because a tree holds its own copy of `.agentry/` that has no plans.
 `max_parallel` N above 1, the Stop hook starts the next ready task when no
 LEGACY run, umbrella or plan-flow run holds `src/` and fewer than N runs hold a
 tree. A run holds its slot while it is in an editing stage, parked at a
-checkpoint, `blocked` or busy; a `paused` run and a finished one hold none. The
+checkpoint, `blocked` or busy; a `paused` run and a finished one hold none, except
+a run paused with `--dirty`, whose uncommitted edits sit in its tree: it keeps its
+slot, so the hook starts nothing over it and resuming another run is refused while
+it fills the last one. The
 queue pipelines past a task parked for the User. A queued umbrella waits until
 every slot is free, and while it runs nothing else starts; its start text is
 "create its branch per git-workflow.md". A busy marker of a task with no live run

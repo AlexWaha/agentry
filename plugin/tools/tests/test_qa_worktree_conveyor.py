@@ -207,6 +207,20 @@ class SlotTableTest(StopCase):
         self.queue(NEXT)
         self.assertEqual(START, self.kind())
 
+    def test_a_dirty_paused_tree_run_keeps_its_slot_and_nothing_starts_over_it(self):
+        self.tree(TASK, **PAUSED, pause_kind=state.PAUSE_DIRTY)
+        self.tree(OTHER, **self.parked(OTHER))
+        self.queue(NEXT)
+        self.assertEqual(2, worktree.slots_used())
+        self.assertEqual(RELEASE, self.kind())
+
+    def test_a_paused_tree_run_of_an_unknown_kind_gives_its_slot_up(self):
+        self.tree(TASK, **PAUSED, pause_kind="unknown")
+        self.tree(OTHER, **self.parked(OTHER))
+        self.queue(NEXT)
+        self.assertEqual(1, worktree.slots_used())
+        self.assertEqual(START, self.kind())
+
     def test_a_blocked_tree_run_keeps_its_slot(self):
         self.tree(TASK, stage_status=state.ST_BLOCKED, awaiting_human="blocked")
         self.tree(OTHER, **self.parked(OTHER))
@@ -550,6 +564,21 @@ class ResumeTest(StopCase):
         self.assertIn(f"all 2 task slots are in use ({OTHER}, {THIRD})", error)
         self.assertEqual(state.ST_PAUSED, self.row(TASK)["stage_status"])
 
+    def test_a_dirty_paused_neighbour_keeps_its_slot_so_the_resume_is_refused(self):
+        self.tree(TASK, **PAUSED)
+        self.tree(OTHER)
+        self.tree(THIRD, **PAUSED, pause_kind=state.PAUSE_DIRTY)
+        message, error = self.resume(TASK)
+        self.assertEqual("", message)
+        self.assertIn(f"all 2 task slots are in use ({OTHER}, {THIRD})", error)
+
+    def test_a_dirty_paused_run_resumes_into_its_own_slot(self):
+        self.tree(TASK, **PAUSED, pause_kind=state.PAUSE_DIRTY)
+        self.tree(OTHER)
+        message, error = self.resume(TASK)
+        self.assertEqual("", error)
+        self.assertIn(f"{TASK} resumed", message)
+
     def test_a_parked_run_holds_a_slot_against_a_resume(self):
         self.tree(TASK, **PAUSED)
         self.tree(OTHER, **self.parked(OTHER))
@@ -770,7 +799,10 @@ class DispatchLineTest(StopCase):
                 stage = fields.pop("stage")
                 self.sql("UPDATE runs SET stage = ? WHERE task = ?", stage, TASK)
                 self.set_fields(TASK, **fields)
-                self.assertTrue(self.reason().endswith(f" {line}"), label)
+                reason = self.reason()
+                if label != "commit approved":
+                    reason = reason.removesuffix(stop_gate.leaving_note(TASK))
+                self.assertTrue(reason.endswith(f" {line}"), label)
 
     def set_fields(self, task, **fields):
         conn = state.connect()
@@ -784,7 +816,8 @@ class DispatchLineTest(StopCase):
         self.assertEqual(
             f"{TASK} is at stage 'implement'. Finish the stage work (dispatch the owning "
             f"subagent if needed), then run: python \"$AGENTRY_ROOT/tools/pipeline/advance.py\" "
-            f"--task {TASK}. Do not ask the user whether to continue.", self.reason())
+            f"--task {TASK}. Do not ask the user whether to continue."
+            f"{stop_gate.leaving_note(TASK)}", self.reason())
 
     def test_the_nag_is_byte_stable_across_stops_time_and_continuation_counts(self):
         self.tree(TASK)
@@ -811,7 +844,7 @@ class DispatchLineTest(StopCase):
     def test_the_reason_repeat_backstop_parks_a_tree_run_after_the_ceiling(self):
         self.tree(TASK)
         kinds = [kind_of(self.stop(active=i > 0)) for i in range(6)]
-        self.assertEqual([NAG, NAG, NAG, RELEASE, SURFACE, SILENT], kinds)
+        self.assertEqual([NAG, NAG, RELEASE, SURFACE, SILENT, SILENT], kinds)
         row = self.row()
         self.assertEqual(state.ST_BLOCKED, row["stage_status"])
         self.assertEqual("blocked", row["awaiting_human"])
@@ -933,7 +966,8 @@ class FailClosedAndEdgesTest(StopCase):
         self.assertEqual(
             f"{TASK} is at stage 'implement'. Finish the stage work (dispatch the owning "
             f"subagent if needed), then run: python \"$AGENTRY_ROOT/tools/pipeline/advance.py\" "
-            f"--task {TASK}. Do not ask the user whether to continue.", reason)
+            f"--task {TASK}. Do not ask the user whether to continue."
+            f"{stop_gate.leaving_note(TASK)}", reason)
 
     def test_a_legacy_run_does_not_resume_beside_another_legacy_editing_run_with_slots_on(self):
         self.legacy(TASK, **PAUSED)

@@ -50,8 +50,13 @@ CONSECUTIVE BLOCKS CARRYING THE SAME REASON and stops repeating itself at
 `stop_hook_repeat_ceiling`, whatever branch produced them. It catches the
 repeats no per-branch budget can see - a site bounded by an argument rather
 than by a counter, a budget zeroed faster than it is spent, and a twelfth
-branch nobody classified. It is armed only while the harness's own
-`stop_hook_active` flag says this hook is already inside a stop loop.
+branch nobody classified. It counts every block, and it can trip only while the
+harness's own `stop_hook_active` flag says this hook is already inside a stop loop.
+
+The way out for a User who is leaving while a run holds uncommitted work is a
+pause of kind `dirty` (approve.py --pause "<why>" --dirty). That run stays out of
+the drive branch like any paused run, but it still holds the working tree, so the
+queue is not offered on top of it. The editing-stage nag names that command.
 
 Fail-open: any error allows the stop (never trap the user in a loop).
 
@@ -345,7 +350,13 @@ def stop_repeats(reason: str) -> int:
     Both halves of that guard are needed and the second one is easy to forget:
     without the isinstance check a file holding `[1, 2, 3]` or `42` parses fine,
     then raises AttributeError on .get() into the outer handler. Valid JSON of the
-    wrong shape is just an absent file."""
+    wrong shape is just an absent file.
+
+    Every block is counted, the unarmed first stop of a turn included: a real
+    loop starts with that stop, so a run nagged three times in a row counts
+    three. Whether a count may TRIP is
+    block()'s question; this only counts. A `tripped` mark (repeat_tripped) rides
+    along with the count for as long as the reason stays the same."""
     try:
         state.STATE_DIR.mkdir(parents=True, exist_ok=True)
         p = state.STATE_DIR / STOP_REPEAT_FILE
@@ -357,11 +368,42 @@ def stop_repeats(reason: str) -> int:
                 prev = {}
             if not isinstance(prev, dict):
                 prev = {}
-        n = int(prev.get("count", 0)) + 1 if prev.get("reason") == reason else 1
-        p.write_text(json.dumps({"reason": reason, "count": n}), encoding="utf-8")
+        same = prev.get("reason") == reason
+        n = int(prev.get("count", 0)) + 1 if same else 1
+        p.write_text(json.dumps({"reason": reason, "count": n,
+                                 "tripped": same and bool(prev.get("tripped"))}),
+                     encoding="utf-8")
         return n
     except Exception:
         return 1
+
+
+def clear_stop_repeats() -> None:
+    """Forget the reason-repeat count. A run that is set aside or brought back starts
+    its next stretch of nags from nothing, so nags from before are not charged to it.
+    Fail-open: an absent or locked file leaves the count as it is."""
+    try:
+        (state.STATE_DIR / STOP_REPEAT_FILE).unlink()
+    except OSError:
+        pass
+
+
+def repeat_tripped(reason: str, mark: bool = False) -> bool:
+    """Whether the trip for this exact reason has already been spoken. With
+    `mark`, record it as spoken instead. Read right after stop_repeats(reason),
+    so the file holds this reason. Fail-open: an unreadable file is "not
+    spoken", which speaks again rather than going quiet."""
+    try:
+        p = state.STATE_DIR / STOP_REPEAT_FILE
+        data = json.loads(p.read_text(encoding="utf-8"))
+        if data.get("reason") != reason:
+            return False
+        if mark:
+            p.write_text(json.dumps({**data, "tripped": True}), encoding="utf-8")
+            return True
+        return bool(data.get("tripped"))
+    except Exception:
+        return False
 
 
 def park_looping_run(reason: str) -> str | None:
@@ -392,10 +434,7 @@ def park_looping_run(reason: str) -> str | None:
         # tripped value, and this hook stays mute about that instruction until
         # the turn ends and the flag disarms. Bounded either way, but a state
         # nobody can see should not outlive the thing it described.
-        try:
-            (state.STATE_DIR / STOP_REPEAT_FILE).unlink()
-        except OSError:
-            pass
+        clear_stop_repeats()
         return task
     except Exception:
         return None
@@ -414,14 +453,15 @@ def block(reason: str, human: str, event: str | None = None) -> int:
     `stop_hook_active` - the harness telling us this invocation is a re-entry
     after a block earlier in the same turn. False means the turn has not looped
     yet (a human just spoke, or the previous block was answered), and the demand
-    gets said out loud whatever its history, without even being counted. That is
-    deliberate twice over: it guarantees every demand is uttered at least once
-    per turn, so the backstop can defer a report but never permanently swallow
-    one - and it keeps the counter file untouched on the ordinary first-nudge
-    stop, which is most of them.
+    gets said out loud whatever its history. It is counted all the same, so that
+    the first stop of a turn is one of the repeats, but it can never trip. That is
+    deliberate: it guarantees every demand is uttered at least once per turn, so
+    the backstop can defer a report but never permanently swallow one.
 
     The count reaching the ceiling - by then the same sentence has been printed
-    twice and changed nothing.
+    twice and changed nothing, so the third consecutive block of one sentence is
+    the park when it is an armed one. After an unarmed stop that carried the
+    count to the ceiling, the next armed stop trips it.
 
     What happens on the trip is the whole safety argument, and it is never
     "return allow() and hope". If the reason names a live run, that run is
@@ -436,18 +476,16 @@ def block(reason: str, human: str, event: str | None = None) -> int:
     caller must supply one: that is how the "every block says what the User owes"
     rule is structural too. The two outcomes of the trip speak to the human as
     well, because they are the moments a run is handed to the User."""
-    if not STOP_HOOK_ACTIVE:
-        return emit(reason, human, event)
     try:
         n = stop_repeats(reason)
         ceiling = int(state.load_pipeline().get(
             "stop_hook_repeat_ceiling", STOP_REPEAT_CEILING_DEFAULT))
     except Exception:
         return emit(reason, human, event)
-    if ceiling < 1 or n < ceiling:
+    if not STOP_HOOK_ACTIVE or ceiling < 1 or n < ceiling:
         return emit(reason, human, event)
-    if n > ceiling:
-        return allow()  # parked or escalated on the trip stop; the User owns it
+    if repeat_tripped(reason):
+        return allow()  # escalated on the trip stop; the User owns it
     task = park_looping_run(reason)
     if task:
         # Step 2 surfaces it to the model on the next stop, but the next stop may
@@ -456,6 +494,7 @@ def block(reason: str, human: str, event: str | None = None) -> int:
             f"{task} was parked BLOCKED: the same instruction was repeated {n} times "
             f"and nothing changed. Decision owed by you: fix the blocker and let the "
             f"agent re-run it, or send the task back to its first stage.", "blocked")
+    repeat_tripped(reason, mark=True)
     return emit(
         f"The same instruction has now been repeated {n} times with nothing changing, and "
         f"there is no run to park. Stop re-attempting it and raise it with the User now "
@@ -632,6 +671,17 @@ def busy_marker_note(task: str) -> str:
     return ""
 
 
+def leaving_note(task: str) -> str:
+    """The sentence a nag on an editing-stage run ends with: the one command that
+    lets the stop through when the User has said they are leaving. Without it the
+    nag is the only text the orchestrator sees, and it says to keep working.
+
+    BYTE-STABLE for a given task, for the same reason as busy_marker_note()."""
+    return (f" If the User has said they are leaving, run: python "
+            f"\"$AGENTRY_ROOT/tools/pipeline/approve.py\" --task {task} "
+            f"--pause \"<why>\" --dirty")
+
+
 def any_busy_marker_fresh() -> bool:
     """True when ANY task has a fresh busy marker.
 
@@ -755,17 +805,20 @@ def stranded(r: dict, pipeline: dict) -> bool:
 def holds_tree(r: dict, pipeline: dict) -> bool:
     """True when this run owns the checkout it works in: an editing or checkpoint
     stage, a run awaiting a human, a BLOCKED run (it keeps its dirty tree) or a
-    stranded one. A paused run owns nothing. decide() step 3 explains each clause;
-    this is that test, lifted out so the parallel branch can ask the same question
-    of the runs that DO share `src/`."""
+    stranded one. A paused run owns nothing, except one paused dirty: its
+    uncommitted edits are still in the checkout. decide() step 3 explains each
+    clause; this is that test, lifted out so the parallel branch can ask the same
+    question of the runs that DO share `src/`."""
+    if state.is_paused(r):
+        return r.get("pause_kind") == state.PAUSE_DIRTY
     which = state.run_pipeline(r)
-    return bool(not state.is_paused(r) and (
+    return bool(
         r["stage"] in state.editing_stages(pipeline, which)
         or r["stage"] in state.checkpoint_stages(pipeline, which)
         or r["awaiting_human"]
         or (r["stage"] != "done" and r["stage_status"] == state.ST_BLOCKED)
         or stranded(r, pipeline)
-    ))
+    )
 
 
 def memory_debt() -> list:
@@ -1224,7 +1277,7 @@ def decide() -> int:
             # editing_stages. This branch's sentence is "finish the stage work",
             # and the work of a checkpoint stage is a human's approval, so the
             # demand is addressed to nobody - and a byte-stable
-            # sentence parks the run on the third armed repeat, which at a
+            # sentence parks the run on the third consecutive block, which at a
             # checkpoint costs an approval that was already given. The free-slot
             # test below has the other half: a stage that stops being nagged must
             # still hold the tree, or the queue takes it from under the human.
@@ -1252,7 +1305,8 @@ def decide() -> int:
                         f"{r['task']} stage '{stage}' gate FAILED. Fix the cause, then re-run: "
                         f"python \"$AGENTRY_ROOT/tools/pipeline/advance.py\" --task {r['task']}. "
                         f"Do not ask the user."
-                        f"{state._dispatch_note(r['task'])}{busy_marker_note(r['task'])}",
+                        f"{state._dispatch_note(r['task'])}{busy_marker_note(r['task'])}"
+                        f"{leaving_note(r['task'])}",
                         f"{r['task']} failed the exit gate of stage '{stage}'. The agent is "
                         f"fixing it and re-running; nothing is owed by you unless the retries "
                         f"run out.", "gate-failure")
@@ -1260,7 +1314,8 @@ def decide() -> int:
                     f"{r['task']} is at stage '{stage}'. Finish the stage work (dispatch the owning "
                     f"subagent if needed), then run: python \"$AGENTRY_ROOT/tools/pipeline/advance.py\" "
                     f"--task {r['task']}. Do not ask the user whether to continue."
-                    f"{state._dispatch_note(r['task'])}{busy_marker_note(r['task'])}",
+                    f"{state._dispatch_note(r['task'])}{busy_marker_note(r['task'])}"
+                    f"{leaving_note(r['task'])}",
                     f"{r['task']} is at stage '{stage}' and the agent is still working on it. "
                     f"Nothing is owed by you.")
             # A LIVE RUN ON A STAGE ITS OWN FLOW DEFINES AND editing_stages DOES
@@ -1382,7 +1437,10 @@ def decide() -> int:
         # while uncommitted work exists, so its tree is clean and its commits sit
         # on its own branch. It is therefore left out of this test whole, whatever
         # stage it was set aside at. This is the paused half of the pair whose
-        # other half is the `continue` at the top of the step 2 loop.
+        # other half is the `continue` at the top of the step 2 loop. The one
+        # exception is a run paused DIRTY (`--pause "<why>" --dirty`): it is not
+        # driven, but its uncommitted edits sit in the checkout, so holds_tree()
+        # keeps it in this test and the queue is not offered on top of them.
         # PARALLEL (slots above 1): a run that lives in its own worktree holds a
         # slot, not the checkout, so it is left out of the tree test above and
         # counted against `max_parallel` instead - a parked, blocked or busy one
