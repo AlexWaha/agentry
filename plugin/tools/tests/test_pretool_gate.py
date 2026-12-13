@@ -954,6 +954,32 @@ class ParserTotalityFuzzTest(unittest.TestCase):
                 with self.subTest(command=command):
                     self.assertNotEqual("", agent_gate.bash_mutates(command))
 
+    def test_the_orchestrator_reader_still_refuses_a_writer_after_the_noise(self):
+        for noise in self.NOISE:
+            command = f"echo {noise}\nrm -rf src"
+            with self.subTest(command=command):
+                self.assertNotEqual("", pretool_gate.orch_unplaced_write(command))
+
+    def test_no_shared_reader_raises_on_any_quote_newline_heredoc_combination(self):
+        readers = (
+            lambda c: agent_gate.walk_segments(c),
+            lambda c: agent_gate.walk_segments(c, strict=True),
+            lambda c: list(agent_gate.write_operands(c, paths_only=True)),
+            lambda c: list(agent_gate.trunk_write_operands(c, git=False)),
+            lambda c: list(agent_gate.orch_write_operands(c)),
+        )
+        tails = ("", " && git push origin main", "\nrm -rf src", " > out.txt",
+                 "; cd - && rm x", "; popd; (cd a; rm b) | xargs rm", "\n$CMD x; find . -exec rm {} +")
+        for noise in self.NOISE:
+            for tail in tails:
+                command = f"echo {noise}{tail}"
+                for n, reader in enumerate(readers):
+                    with self.subTest(command=command, reader=n):
+                        try:
+                            reader(command)
+                        except Exception as exc:  # catching everything IS the test
+                            self.fail(f"shared reader {n} raised {exc!r} on {command!r}")
+
 
 class SubstitutionDepthTest(unittest.TestCase):
     """Exceeding MAX_SHELL_DEPTH must not be an ALLOW, and a `$(` must not cost a
