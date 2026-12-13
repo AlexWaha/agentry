@@ -1056,15 +1056,23 @@ profile). What each layer does and does not cover:
     writing commands; `zones.py --prove` and `--release` for every subagent.
 - **Swarm zones** (see "Swarm mode") bind the dev profile only, and inherit the
   interpreter and `npm install` holes above.
-- **The orchestrator gate's shell writers.** `orch_unplaced_write` judges the
-  operands of `cp`, `mv`, `rm`, `ln`, `mkdir`, `chmod`, `touch`, `install`, `dd of=`,
-  `find -delete` and the like where each one resolves, after a `cd` before it.
-  Still blind: (1) a directory change it does not track (`popd`, `cd -`, a bare
-  `cd`, `cd ~`, the end of a subshell); (2) writers it does not read (`xargs
-  <writer>`, `find -exec` and `-fprint`, rsync, `tar -x -C`, unzip, `curl -o`,
-  `sort -o`, robocopy, xcopy, `cmd /c copy`, PowerShell, `$cmd` as argv0);
-  (3) git calls that rewrite the working tree; (4) a redirect target, which
-  resolves against the project root and not against the `cd` in front of it.
+- **The orchestrator gate's shell writers.** `orch_unplaced` judges the
+  operands of the shell writers it reads (`cp`, `mv`, `rm`, `ln`, `mkdir`, `chmod`,
+  `touch`, `install`, `dd of=`, `find -delete -exec -fprint`, rsync, tar, unzip,
+  `curl -o`, `wget`, `sort -o`, robocopy, xcopy, the `cmd /c` builtins, the git
+  calls that rewrite the working tree) and every redirect or `tee` target, each
+  where it resolves: in the directory of its own command, after the `cd` before
+  it. What no text places is refused: a relative operand after `popd`, `cd -`, a
+  bare `cd`, `cd ~` or a `cd` onto an expansion, `xargs <writer>` without `-t`,
+  `$cmd` as argv0, `find -exec sh`, PowerShell text that names a writer. Still
+  open: (1) interpreter-written files (`python -c`, a script, awk, perl, node,
+  `powershell -File`); (2) a `cd` before `&`, `|` or `|&` runs in a subshell but
+  is kept (`cd app | cat; rm x`), and a nested shell body is judged from the
+  payload cwd, not from the `cd` in front of it; (3) `orch_allowed_path` accepts any absolute
+  path that holds `/docs/`, `/.claude/` or `/.agentry/` as a component, so
+  `<root>/app/docs/x.py` passes; (4) a redirect glued to a word (`echo x>>a`) is
+  placed against every directory its command visits, which can refuse a write
+  that follows a `cd`.
 
 ### Deploying a harness change (the GitHub release flow)
 

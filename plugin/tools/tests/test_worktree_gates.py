@@ -1127,9 +1127,24 @@ class TrunkWriterTest(WorkspaceCase):
                         f"git -C {s} apply x.patch", f"git -C {s} am x.mbox",
                         f"git -C {s} clean -fd", f"git -C {s} rm app/main.py",
                         f"git -C {s} mv app/main.py app/other.py", f"git -C {s} stash pop",
-                        f"git -C {s} stash apply"):
+                        f"git -C {s} stash apply", f"git -C {s} stash", f"git -C {s} stash -u",
+                        f"git -C {s} reset --hard", f"git -C {s} checkout .",
+                        f"git -C {s} checkout main app/main.py"):
             with self.subTest(command=command):
                 self.refused(command)
+
+    def test_only_the_exact_nul_cleanup_find_is_exempt_from_the_freeze(self):
+        for command in ("find . -iname nul -delete", "find . -name nul -delete",
+                        "find . -type f -iname nul -delete"):
+            with self.subTest(command=command):
+                code, err = self.bash(command, self.src, orch=False)
+                self.assertEqual(0, code, err)
+        for command in ("find . -delete -iname nul", "find . -iname nul -delete -print",
+                        "find . -iname nul -o -name main.py -delete",
+                        "find . -iname nul -delete -o -name main.py -delete",
+                        "find . -iname 'nul*' -delete"):
+            with self.subTest(command=command):
+                self.refused(command, self.src)
 
     def test_the_trunk_is_placed_by_cd_cwd_and_nested_bodies(self):
         self.refused(f"cd {self.s} && touch app/x")

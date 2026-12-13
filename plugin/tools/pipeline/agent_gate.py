@@ -142,6 +142,23 @@ MUTATING_BASH = [
     r"\bapt(-get)?\s+(install|remove)\b",
 ]
 
+# The writers only the orchestrator gate and the trunk freeze judge, spelled as text for
+# the same single case: a command the tokeniser cannot read. `bash_mutates` does not know
+# them, so without this net `touch app/x # don't` would pass where `touch app/x` is refused.
+UNTOKENISED_WRITER_BASH = [
+    r"\btouch\s",
+    r"\brmdir\s",
+    r"\bunlink\s",
+    r"\binstall\s",
+    r"\bdd\s[^;|&]*\bof=",
+    r"\bfind\s[^;|&]*\s-(?:delete|exec|execdir|ok|okdir|fprint0?|fprintf|fls)\b",
+    r"\bgit\s[^;|&]*\s(?:rm|mv)\s",
+    r"\b(?:rsync|robocopy|xcopy|unzip|wget|curl)\s",
+    r"\bsort\s[^;|&]*\s(?:-\w*o|--output)",
+    r"\btar\s+-{0,2}\w*[xcru]",
+    r"\b(?:powershell|pwsh)(?:\.exe)?\s",
+]
+
 # These checks ask pretool_gate whether the script is actually INVOKED
 # (argv0, or the script argument of an interpreter), not whether its name
 # appears in the command text: a dev agent's read-only
@@ -707,6 +724,17 @@ def mutating_command(segment: list) -> str:
     return ""
 
 
+def raw_pattern_hit(command: str, patterns: list) -> str:
+    """The text of the first of `patterns` found in `command` (heredoc bodies removed,
+    whitespace folded), else ''."""
+    low = " ".join(pretool_gate.strip_heredocs(command).split())
+    for pattern in patterns:
+        m = re.search(pattern, low, re.IGNORECASE)
+        if m:
+            return m.group(0).strip()
+    return ""
+
+
 def bash_mutates(command: str, _depth: int = 0) -> str:
     """Return the matched mutating fragment, or '' if the command is read-only."""
     hit = git_mutates(command)
@@ -715,11 +743,9 @@ def bash_mutates(command: str, _depth: int = 0) -> str:
     segments = pretool_gate.command_segments(command)
     if segments is None:
         # Fail-closed fallback: text shlex cannot tokenise is matched against the raw patterns.
-        low = " ".join(pretool_gate.strip_heredocs(command).split())
-        for pattern in MUTATING_BASH:
-            m = re.search(pattern, low, re.IGNORECASE)
-            if m:
-                return m.group(0).strip()
+        hit = raw_pattern_hit(command, MUTATING_BASH)
+        if hit:
+            return hit
     else:
         for segment in segments:
             hit = mutating_command(segment)
@@ -881,28 +907,61 @@ def flatten_substitutions(command: str) -> str:
     return "".join(out)
 
 
-def walk_segments(command: str, cwd: str = "", expand_project_dir: bool = False) -> list | None:
+def walk_segments(command: str, cwd: str = "", expand_project_dir: bool = False,
+                  strict: bool = False) -> list | None:
     """[(simple command tokens, directory it runs in)], in order, None when the
     text cannot be tokenised. A `cd DIR` / `pushd DIR` moves the directory for every
     later command, so `cd .agentry && sed -i s/a/b/ pipeline.json` is judged on the
     file it writes. A subshell cd is applied too: more denies, never fewer.
     `expand_project_dir` reads a leading $CLAUDE_PROJECT_DIR in the target as the
-    project root (the caller refuses a command that assigns the variable)."""
-    segments = pretool_gate.command_segments(command)
-    if segments is None:
+    project root (the caller refuses a command that assigns the variable).
+
+    `strict` is for the caller that must not guess (the orchestrator gate): a
+    subshell's `cd` ends with it, and a directory the text does not give - `popd`,
+    `cd -`, a bare `cd`, `cd ~`, a `cd` onto an expansion or a glob, `pushd +1` -
+    leaves the later commands UNPLACED: their directory is None until an absolute `cd`
+    names one again."""
+    pairs = pretool_gate.segments_with_separators(command)
+    if pairs is None:
         return None
-    cur, out = base_dir(cwd), []
-    for seg in segments:
+    spans = pairs.subshells if strict else []
+    cur, out, saved = base_dir(cwd), [], {}
+    for n, (_, seg) in enumerate(pairs):
+        for span in spans:
+            if span[0] == n:
+                saved[span] = cur
         out.append((seg, cur))
         i = pretool_gate.argv0_index(seg)
-        if i is not None and base_name(seg[i]) in ("cd", "pushd"):
-            target = next((t for t in seg[i + 1:] if not t.startswith("-")), "")
-            if expand_project_dir:
-                target = expand_roots(target)
-            target = pretool_gate.msys_to_win(target)
-            if target and not target.startswith("~"):
-                cur = os.path.normpath(os.path.join(cur, target))
+        if i is not None and base_name(seg[i]) in ("cd", "pushd", "popd"):
+            if strict:
+                cur = strict_cd(cur, base_name(seg[i]), seg[i + 1:])
+            elif base_name(seg[i]) != "popd":
+                target = next((t for t in seg[i + 1:] if not t.startswith("-")), "")
+                if expand_project_dir:
+                    target = expand_roots(target)
+                target = pretool_gate.msys_to_win(target)
+                if target and not target.startswith("~"):
+                    cur = os.path.normpath(os.path.join(cur, target))
+        for span in sorted((sp for sp in spans if sp[1] == n), reverse=True):
+            cur = saved[span]
     return out
+
+
+STACK_INDEX_RE = re.compile(r"^[+-]\d+$")
+
+
+def strict_cd(cur: str | None, name: str, args: list) -> str | None:
+    """The directory after one `cd` / `pushd` / `popd` of a strict walk, None when the text
+    does not say which it is."""
+    words = [t for t in args if t == "-" or not t.startswith("-") or STACK_INDEX_RE.match(t)]
+    target = words[0] if words else ""
+    if (name == "popd" or not target or target == "-" or STACK_INDEX_RE.match(target)
+            or pretool_gate.ORCH_EXPANSION_RE.search(target) or GLOB_RE.search(target)):
+        return None
+    target = pretool_gate.msys_to_win(target)
+    if cur is None and not os.path.isabs(target):
+        return None
+    return os.path.normpath(os.path.join(cur or "", target))
 
 
 def strip_quotes(tok: str) -> str:
@@ -1077,14 +1136,44 @@ def trunk_command_targets(name: str, args: list) -> list:
     return []
 
 
+CHECKOUT_VALUE_OPTIONS = frozenset({"-b", "-B", "--orphan", "--conflict", "--pathspec-from-file"})
+RESET_TREE_OPTIONS = ("--hard", "--merge", "--keep")
+
+
+def checkout_paths(args: list) -> list | None:
+    """The paths a `git checkout` restores, [] when it names none (the whole tree), None when it
+    switches or creates a branch and touches no path: `checkout main`, `checkout -b name`.
+    `checkout .`, `checkout <ref> <path>` and `checkout -- <path>` restore paths."""
+    if "--" in args:
+        return args[args.index("--") + 1:]
+    if any(is_long_option_prefix(t.partition("=")[0], "--orphan") if t.startswith("--")
+           else ("b" in t[1:] or "B" in t[1:])
+           for t in args if t.startswith("-") and t != "-"):
+        return None
+    operands = option_operands(args, CHECKOUT_VALUE_OPTIONS)
+    patch = any(t in ("-p", "--patch", "--ours", "--theirs") for t in args)
+    if patch or len(operands) > 1:
+        return operands if patch else operands[1:]
+    if operands and (operands[0] == "." or operands[0].startswith(("./", "../", "/"))):
+        return operands
+    return None
+
+
 def git_writes_tree(sub: str, args: list) -> bool:
     """Whether `git SUB ARGS` rewrites working-tree files: restore, apply, am, clean, rm,
-    mv, `checkout -- paths` and `stash pop|apply`, except the read-only forms."""
+    mv, `checkout` of paths (not of a branch), `reset --hard`, `stash` (push, pop, apply),
+    except the read-only forms."""
     if sub in TRUNK_GIT_WRITERS:
         return not any(tok in TRUNK_GIT_READ_FORMS.get(sub, ()) for tok in args)
     if sub == "checkout":
-        return "--" in args
-    return sub == "stash" and bool(args) and args[0].lower() in ("pop", "apply")
+        return checkout_paths(args) is not None
+    if sub == "reset":
+        return any(is_long_option_prefix(t.partition("=")[0], o)
+                   for t in args if t.startswith("--") for o in RESET_TREE_OPTIONS)
+    if sub == "stash":
+        first = args[0].lower() if args else ""
+        return first in ("pop", "apply", "push", "save") or first.startswith("-") or not first
+    return False
 
 
 def trunk_write_operands(command: str, cwd: str = "", _depth: int = 0, git: bool = True):
@@ -1105,6 +1194,384 @@ def trunk_write_operands(command: str, cwd: str = "", _depth: int = 0, git: bool
     if _depth < pretool_gate.MAX_SHELL_DEPTH:
         for body in pretool_gate.nested_command_bodies(command):
             yield from trunk_write_operands(body, cwd, _depth + 1, git)
+
+
+# --- The orchestrator's shell writers --------------------------------------
+# The main thread may write only under its bookkeeping allowlist, so its gate reads every
+# writer the shared readers know (write_operands, trunk_write_operands) and the ones only it
+# judges: the destination of rsync, tar, unzip, curl, wget, sort -o, robocopy, xcopy and the
+# cmd builtins, what `find -exec` and `-fprint` write, the paths of the git calls that rewrite
+# the working tree, and the places no text can give (an argv0 or an operand list built at run
+# time, a directory the walk lost). orch_write_operands() walks with the strict cd tracking
+# of walk_segments and leaves the shared readers as they are.
+RSYNC_VALUE_OPTIONS = frozenset({
+    "-e", "-f", "-T", "-B", "-M", "--exclude", "--include", "--exclude-from", "--include-from",
+    "--filter", "--rsh", "--files-from", "--backup-dir", "--partial-dir", "--temp-dir",
+    "--compare-dest", "--copy-dest", "--link-dest", "--log-file", "--out-format", "--bwlimit",
+    "--chmod", "--chown", "--usermap", "--groupmap", "--port", "--timeout", "--address",
+    "--password-file", "--max-size", "--min-size", "--suffix", "--block-size",
+    "--modify-window", "--compress-level", "--skip-compress", "--info", "--debug"})
+POWERSHELL_RE = re.compile(r"^(?:.*[\\/])?(?:powershell|pwsh)(?:\.exe)?$", re.IGNORECASE)
+# A PowerShell command text that writes, removes, copies or moves something: the cmdlets,
+# their short aliases, the .NET file writers and a redirect. What it names cannot be placed.
+POWERSHELL_WRITER_RE = re.compile(
+    r"(?<![\w-])(?:set-content|add-content|out-file|new-item|remove-item|copy-item|move-item"
+    r"|rename-item|clear-content|set-itemproperty|tee-object|export-\w+|expand-archive"
+    r"|compress-archive|start-bitstransfer|invoke-webrequest|invoke-restmethod|sc|ac|ni|ri|rni|cpi"
+    r"|mi|del|erase|rd|rm|rmdir|md|mkdir|mv|cp|copy|move|ren|tee|writeall\w+|appendall\w+)(?![\w-])"
+    r"|\[io\.file\]|>", re.IGNORECASE)
+CMD_ALL_OPERANDS = frozenset({"move", "del", "erase", "ren", "rename", "md", "rd"})
+CMD_MKDIR = frozenset({"md"})
+CMD_OPTION_RE = re.compile(r"^/[A-Za-z?]+(?::.*)?$")
+WIN_LOG_RE = re.compile(r"^/(?:log|unilog)\+?:(.+)$", re.IGNORECASE)
+GIT_TREE_VALUE_OPTIONS = {"restore": frozenset({"-s", "--source", "--pathspec-from-file"}),
+                          "clean": frozenset({"-e", "--exclude"})}
+
+
+class Dir(str):
+    """A path a writer names as the DESTINATION directory (or the directory it creates):
+    `cp a docs` and `mkdir docs` put the file in `docs/`, so the orchestrator gate judges
+    it as `docs/<name>`. A bare root is no destination for `rm`, `mv` as a source and the
+    other writers, which are never wrapped."""
+
+
+def option_values(args: list, short: str, long: tuple) -> list:
+    """Every value the options `-X VALUE`, `-XVALUE`, `--name VALUE` and `--name=VALUE`
+    give, for the letters of `short` and the long names of `long` (any unambiguous
+    abbreviation counts, as for getopt)."""
+    out, n = [], 0
+    while n < len(args):
+        tok, n = args[n], n + 1
+        if tok == "--":
+            break
+        if tok.startswith("--"):
+            name, eq, value = tok.partition("=")
+            if any(is_long_option_prefix(name, o) for o in long):
+                if eq:
+                    out.append(value)
+                elif n < len(args):
+                    out.append(args[n])
+                    n += 1
+        elif tok.startswith("-") and len(tok) > 1:
+            for k, ch in enumerate(tok[1:], 1):
+                if ch in short:
+                    if tok[k + 1:]:
+                        out.append(tok[k + 1:])
+                    elif n < len(args):
+                        out.append(args[n])
+                        n += 1
+                    break
+    return out
+
+
+def cluster_letters(args: list) -> str:
+    """The letters of every short-option cluster of `args`, each cut at the first letter that
+    takes a value (a value glued behind it is no option)."""
+    out = ""
+    for tok in args:
+        if tok.startswith("-") and not tok.startswith("--"):
+            body = tok[1:]
+            cut = min((body.find(c) for c in "fCdo" if c in body), default=len(body))
+            out += body[:cut]
+    return out
+
+
+def rsync_targets(args: list) -> list:
+    """The destination of an rsync: its last operand."""
+    return [Dir(t) for t in option_operands(args, RSYNC_VALUE_OPTIONS)[-1:]]
+
+
+def tar_targets(args: list) -> list:
+    """What a tar writes: the directory it extracts into (`-C`, else the current one) or the
+    archive file it creates, appends to or updates."""
+    old = args[0] if args and not args[0].startswith("-") else ""
+    letters = old + cluster_letters(args)
+    rest = [t for t in args[1 if old else 0:] if not t.startswith("-")]
+    files = option_values(args, "f", ("--file",))
+    dirs = option_values(args, "C", ("--directory",))
+    for letter, word in zip([c for c in old if c in "fC"], rest):
+        (files if letter == "f" else dirs).append(word)
+    dirs = [Dir(d) for d in dirs]
+    longs = [t.partition("=")[0] for t in args if t.startswith("--")]
+    extract = "x" in letters or any(is_long_option_prefix(t, o)
+                                    for t in longs for o in ("--extract", "--get"))
+    create = any(c in letters for c in "cru") or any(
+        is_long_option_prefix(t, o) for t in longs for o in ("--create", "--append", "--update"))
+    if extract:
+        return dirs or [Dir(".")]
+    return [f for f in files if f != "-"] if create else []
+
+
+def unzip_targets(args: list) -> list:
+    """The directory an unzip extracts into (`-d`, else the current one); a listing or a test
+    (`-l`, `-t`, `-v`, `-p`, `-Z`) writes nothing."""
+    if any(c in "ltvpZ" for c in cluster_letters(args)):
+        return []
+    return [Dir(d) for d in option_values(args, "d", ()) or ["."]]
+
+
+def curl_targets(args: list) -> list:
+    """The files a curl writes (`-o`, `-D`, `-c` and their long forms) or, for `-O`, the
+    directory it saves into."""
+    outdirs = option_values(args, "", ("--output-dir",))
+    files = [f for f in option_values(args, "oDc", ("--output", "--dump-header", "--cookie-jar",
+                                                    "--trace", "--trace-ascii")) if f != "-"]
+    remote = any(t in ("--remote-name", "--remote-name-all") or (
+        t.startswith("-") and not t.startswith("--") and "O" in t[1:]) for t in args)
+    if not outdirs:
+        return files + ([Dir(".")] if remote else [])
+    joined = [os.path.join(d, f) for d in outdirs for f in files]
+    return joined + ([Dir(d) for d in outdirs] if remote or not files else [])
+
+
+def wget_targets(args: list) -> list:
+    """The files and directory a wget writes: `-O`, `-o`, `-a`, `-P`; with none of them it saves
+    into the current directory."""
+    if any(t in ("--version", "--help", "-V", "-h", "--spider") for t in args):
+        return []
+    files = option_values(args, "Ooa", ("--output-document", "--output-file", "--append-output"))
+    prefixes = option_values(args, "P", ("--directory-prefix",))
+    if not (files or prefixes):
+        return [Dir(".")]
+    return [f for f in files if f != "-"] + [Dir(d) for d in prefixes]
+
+
+def sort_targets(args: list) -> list:
+    """The file `sort -o FILE` writes."""
+    return option_values(args, "o", ("--output",))
+
+
+def windows_copy_targets(name: str, args: list) -> list:
+    """The destination of robocopy and xcopy: the second of the leading operands, in front of
+    the first `/option`; robocopy's `/LOG:file` is a file it writes."""
+    lead = []
+    for tok in args:
+        if CMD_OPTION_RE.match(tok):
+            break
+        lead.append(tok)
+    logs = [m.group(1) for m in (WIN_LOG_RE.match(t) for t in args) if m]
+    lead = [Dir(t) for t in lead[1:2]] if len(lead) > 1 else [Dir(".")] if name == "xcopy" else []
+    return lead + logs
+
+
+def cmd_builtin_targets(name: str, args: list) -> list:
+    """The paths a cmd.exe builtin run through `cmd /c` writes: `copy` its last operand, the
+    others every operand."""
+    operands = [t for t in args if not CMD_OPTION_RE.match(t)]
+    last = [Dir(t) for t in operands[-1:]]
+    if name == "copy":
+        return last
+    return operands[:-1] + last if name == "move" else operands
+
+
+EXTERNAL_WRITERS = {"rsync": rsync_targets, "tar": tar_targets, "unzip": unzip_targets,
+                    "curl": curl_targets, "wget": wget_targets, "sort": sort_targets}
+WINDOWS_COPIERS = ("robocopy", "xcopy")
+CMD_BUILTINS = CMD_ALL_OPERANDS | {"copy"}
+EXEC_SHELLS = ("sh", "bash", "zsh", "dash", "ksh")
+
+
+def orch_find_targets(args: list, cur: str | None) -> tuple:
+    """(paths, unplaced) a `find` writes. A `-delete` or an `-exec` of a writer rewrites what
+    lies under its start points, so those are judged (the exact NUL cleanup is exempt, see
+    is_nul_cleanup); the files of `-fprint*` and `-fls`, and the operands of an exec'd writer
+    (what holds `{}` lies under the start points), are judged where they resolve. An exec'd
+    shell cannot be read and is unplaced."""
+    starts = []
+    for tok in args:
+        if tok.startswith("-") or tok in ("(", ")", "!", ","):
+            break
+        starts.append(tok)
+    tests = args[len(starts):]
+    paths, unplaced, rewrites, n = [], [], False, 0
+    while n < len(tests):
+        tok, n = tests[n], n + 1
+        if tok in ("-fprint", "-fprint0", "-fprintf", "-fls") and n < len(tests):
+            paths.append(tests[n])
+        elif tok == "-delete":
+            rewrites = True
+        elif tok in FIND_EXEC_ACTIONS:
+            command = []
+            while n < len(tests) and tests[n].strip() not in (";", "+"):
+                command.append(tests[n])
+                n += 1
+            if command and base_name(command[0]) in EXEC_SHELLS:
+                unplaced.append(f"find {tok} {command[0]}")
+            elif command:
+                found = list(segment_hits(command, cur))
+                rewrites = rewrites or bool(found)
+                unplaced.extend(t for t, where, _, _ in found if where is None)
+                paths.extend(t for t, where, _, _ in found if where is not None and "{}" not in t)
+    if rewrites and not is_nul_cleanup(tests):
+        paths.extend(Dir(t) for t in starts or ["."])
+    return paths, unplaced
+
+
+def git_index_only(sub: str, args: list) -> bool:
+    """Whether `git rm --cached` or `git restore --staged` (without `--worktree`) is the call:
+    it changes the index and leaves the working tree alone."""
+    if sub not in ("rm", "restore"):
+        return False
+    staged = worktree = False
+    flags = args[:args.index("--")] if "--" in args else args
+    n = 0
+    while n < len(flags):
+        tok, n = flags[n], n + 1
+        name = tok.partition("=")[0]
+        if tok.startswith("--"):
+            staged = staged or is_long_option_prefix(name, "--staged" if sub == "restore" else "--cached")
+            worktree = worktree or (sub == "restore" and is_long_option_prefix(name, "--worktree"))
+            if sub == "restore" and is_long_option_prefix(name, "--source") and "=" not in tok:
+                n += 1
+        elif tok.startswith("-") and len(tok) > 1 and sub == "restore":
+            for k, ch in enumerate(tok[1:], 1):
+                if ch == "s":
+                    n += 0 if tok[k + 1:] else 1
+                    break
+                staged = staged or ch == "S"
+                worktree = worktree or ch == "W"
+    return staged and not worktree
+
+
+def git_tree_paths(sub: str, args: list) -> list:
+    """The pathspecs a git call that rewrites the working tree names, `.` when it names none
+    or cannot be read (`apply`, `am`, `stash pop`)."""
+    if sub == "checkout":
+        paths = checkout_paths(args) or []
+    elif sub == "stash":
+        paths = args[args.index("--") + 1:] if "--" in args else []
+    elif sub in ("restore", "clean", "rm", "mv"):
+        paths = option_operands(args, GIT_TREE_VALUE_OPTIONS.get(sub, frozenset()))
+    else:
+        paths = []
+    return paths or ["."]
+
+
+def destinations(name: str, operands: list, args: list) -> list:
+    """`operands` of a `mv`, `ln` or `install` with the destination marked as a Dir: the
+    `-t` directory, else the last operand. The other operands are sources and stay plain."""
+    into = target_directory(args)
+    last = operands[-1:]
+    return [Dir(t) if (t in into if into else (t in last and len(operands) > 1)) else t
+            for t in operands]
+
+
+def segment_hits(seg: list, cur: str | None):
+    """Yield (operand, directories it resolves against, writer, destination) for what ONE
+    simple command writes; directories is None for a write no text places, destination is
+    True for a path the writer may name as a bare directory (see Dir)."""
+    i = pretool_gate.argv0_index(seg)
+    if i is None:
+        return
+    argv0 = seg[i]
+    if pretool_gate.ORCH_EXPANSION_RE.search(argv0):
+        yield argv0, None, "argv0", False
+        return
+    name, args = base_name(argv0), real_arguments(seg[i + 1:])
+    dirs = [cur]
+    hits, writer = [], False
+    mutating = mutating_command(seg)
+    if mutating in PATH_WRITERS:
+        writer = True
+        if name == "cp":
+            operands = [Dir(t) for t in target_directory(args) or destination_operand(args)]
+        elif name == "mkdir":
+            operands = [Dir(t) for t in path_operands(mutating, args)]
+        elif name in ("mv", "ln"):
+            operands = destinations(name, path_operands(mutating, args), args)
+        else:
+            operands = path_operands(mutating, args)
+        hits = [(tok, dirs, mutating, isinstance(tok, Dir)) for tok in operands]
+    elif name == "find":
+        paths, unplaced = orch_find_targets(args, cur)
+        writer = bool(paths or unplaced)
+        hits = ([(tok, dirs, "find", isinstance(tok, Dir)) for tok in paths]
+                + [(tok, None, "find", False) for tok in unplaced])
+    elif name in TRUNK_ONLY_WRITERS:
+        writer = True
+        targets = trunk_command_targets(name, args)
+        if name == "install":
+            targets = [Dir(t) for t in targets]
+        hits = [(tok, dirs, name, isinstance(tok, Dir)) for tok in targets]
+    elif name in EXTERNAL_WRITERS:
+        targets = EXTERNAL_WRITERS[name](args)
+        writer = bool(targets)
+        hits = [(tok, dirs, name, isinstance(tok, Dir)) for tok in targets]
+    elif name in WINDOWS_COPIERS:
+        writer = True
+        hits = [(tok, dirs, name, isinstance(tok, Dir)) for tok in windows_copy_targets(name, args)]
+    elif name in CMD_BUILTINS:
+        writer = True
+        hits = [(tok, dirs, name, isinstance(tok, Dir) or name in CMD_MKDIR)
+                for tok in cmd_builtin_targets(name, args)]
+    elif POWERSHELL_RE.match(argv0) and POWERSHELL_WRITER_RE.search(" ".join(args)):
+        hits = [(argv0, None, name, False)]
+    if writer and any(base_name(t) == "xargs" for t in seg[:i]) and not target_directory(args):
+        yield "xargs " + name, None, name, False
+    for sub, gargs, opts in pretool_gate.git_calls_in(seg):
+        if not git_writes_tree(sub, gargs) or git_index_only(sub, gargs):
+            continue
+        try:
+            place = None if cur is None else pretool_gate.place_of(opts, cur)
+        except pretool_gate.Unplaceable as exc:
+            yield str(exc), None, "git " + sub, False
+            continue
+        for tok in git_tree_paths(sub, gargs):
+            yield tok, (None if tok.startswith(":") else [place]), "git " + sub, False
+    yield from hits
+
+
+def segment_redirects(seg: list) -> list:
+    """The file each write redirect of ONE simple command names, read off its tokens (`>f`,
+    `> f`, `2>>f`, `&>f`); a descriptor dup (`2>&1`), the discard sink and a stdin redirect
+    name no file. A redirect glued behind a word (`x>f`) is not found here."""
+    out, n = [], 0
+    while n < len(seg):
+        tok, n = seg[n], n + 1
+        m = REDIRECT_TOKEN_RE.match(tok)
+        if not m or ">" not in m.group(0):
+            continue
+        op, target = m.group(0), tok[m.end():]
+        if not target and BARE_REDIRECT_RE.match(tok):
+            target, n = (seg[n] if n < len(seg) else ""), n + 1
+        target = target.replace(pretool_gate.GLUED_CLOSE, "").rstrip(")`")
+        if target and not (op.endswith("&") and pretool_gate.DUP_TARGET_RE.fullmatch(target)) \
+                and target.lower() not in pretool_gate.DISCARD_TARGETS:
+            out.append(target)
+    return out
+
+
+def orch_write_operands(command: str, cwd: str = "", _depth: int = 0):
+    """Yield (operand, directories it may resolve against, writer, destination) for every path
+    `command` writes that the orchestrator gate judges: a redirect (writer "redirect"), every
+    writer segment_hits() reads, nested shell bodies included. The walk reads the command with
+    its substitutions flattened (flatten_substitutions): the bodies are judged on their own, as
+    nested bodies, and what is left is the command around them. A redirect resolves against the
+    directory of the command it sits in when the tokens show every one of its spellings;
+    otherwise it resolves against every directory the command visits. Directories is None for
+    a write no text places (an argv0 or an operand list built at run time, `find -exec` of a
+    shell, a PowerShell writer); a list may hold None, the directory a `cd` the walk lost
+    leaves."""
+    walked = (walk_segments(flatten_substitutions(command), cwd, strict=True)
+              or walk_segments(command, cwd, strict=True) or [])
+    everywhere = list(dict.fromkeys([base_dir(cwd)] + [d for _, d in walked]))
+    located = {}
+    for seg, cur in walked:
+        for target in segment_redirects(seg):
+            located.setdefault(target, []).append(cur)
+    fragments = [pretool_gate.redirect_target(frag).strip("'\"")
+                 for frag in pretool_gate.redirect_write_fragments(command, _depth, nested=False)]
+    for target in fragments:
+        # a redirect the tokens do not show (glued to a word) must not borrow the directory of
+        # a spaced one with the same target: unless every spelling was found, it is anywhere
+        found = located.get(target, [])
+        yield target, (found if len(found) == fragments.count(target) else everywhere), \
+            "redirect", False
+    for seg, cur in walked:
+        yield from segment_hits(seg, cur)
+    if _depth < pretool_gate.MAX_SHELL_DEPTH:
+        for body in pretool_gate.nested_command_bodies(command):
+            yield from orch_write_operands(body, cwd, _depth + 1)
 
 
 def writes_protected_state(command: str, _depth: int = 0, cwd: str = "") -> str:

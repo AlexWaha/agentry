@@ -752,6 +752,123 @@ class OrchestratorShellWriterTest(unittest.TestCase):
         "cp a NUL",
         "rm -f .git/config",
         "rm -f src/.git/hooks/pre-commit",
+        # a bare directory is judged as the directory it is, and only the allowlisted trees
+        "cp a app/",
+        "cp a .claudex/",
+        "cp a docsx",
+        # a directory change the walk cannot follow leaves the later writer unplaced
+        "pushd docs; popd; rm app/x.py",
+        "cd docs && cd - && rm app/x.py",
+        "cd docs && cd && rm app/x.py",
+        "cd docs && cd ~ && rm app/x.py",
+        "cd docs && cd $WHERE && rm app/x.py",
+        "cd docs && cd ../* && rm app/x.py",
+        "pushd docs && pushd +1 && rm app/x.py",
+        "cd docs && popd && touch app/x.py",
+        # the end of a subshell restores the directory
+        "(cd docs); rm app/x.py",
+        "(cd docs && true); touch app/x.py",
+        "(cd docs; cd ..); rm app/x.py",
+        # writers whose operands arrive at run time or are not read by the shared walk
+        "echo a | xargs rm",
+        "find . -name '*.pyc' | xargs -0 rm -f",
+        "xargs touch",
+        "xargs mv",
+        "$CMD a app/x",
+        '"$CMD" x',
+        "find .claude -exec cp {} app/ \\;",
+        "find .claude -execdir mv {} app/ \\;",
+        "find .claude -fprint app/out.txt",
+        "find .claude -fprintf app/out.txt x",
+        "find app -name x -exec rm {} \\;",
+        "find . -exec sh -c 'rm app/x' \\;",
+        "rsync -a tmp/x/ app/",
+        "rsync -a tmp/x/ app --exclude docs/",
+        "tar -xf a.tar -C app",
+        "tar -xf a.tar",
+        "tar xzf a.tgz --directory=app",
+        "tar -czf app/x.tgz docs",
+        "tar cf app/x.tar docs",
+        "unzip a.zip -d app",
+        "unzip a.zip",
+        "curl -o app/x.json http://h/x",
+        "curl -O http://h/x",
+        "curl --output app/x.json http://h/x",
+        "wget -O app/x http://h/x",
+        "wget http://h/x",
+        "wget -P app http://h/x",
+        "sort -o app/x in.txt",
+        "sort --output=app/x in.txt",
+        "robocopy tmp/a app /E",
+        "xcopy tmp/a app /E",
+        "cmd /c copy a app/b",
+        'cmd /c "move a app/b"',
+        "cmd /c del app/b",
+        'powershell -Command "Set-Content app/x.txt hi"',
+        'pwsh -c "Remove-Item app/x.txt"',
+        'powershell -NoProfile -Command "echo hi > app/x.txt"',
+        # the git calls that rewrite the working tree are judged by the paths they name
+        "git restore app/x.py",
+        "git restore --source=HEAD~1 -- app/x.py",
+        "git checkout -- app/x.py",
+        "git checkout HEAD~1 -- app",
+        "git clean -fd app",
+        "git clean -fd",
+        "git rm app/x.py",
+        "git mv app/a.py app/b.py",
+        "git mv .agentry/a app/b",
+        "git checkout -- .",
+        "git -C app restore x.py",
+        "cd app && git rm x.py",
+        "git stash pop",
+        "git restore ':/app/x.py'",
+        "git restore --staged --worktree app/x.py",
+        "git restore -SW app/x.py",
+        "git restore --staged --work app/x.py",
+        "git restore -sSNAP app/x.py",
+        "git rm --ignore-unmatch -- app/x.py --cached",
+        "git rm -- app/x.py --cached",
+        "git checkout .",
+        "git checkout main app/x.py",
+        "git checkout HEAD~1 app",
+        "git checkout -p",
+        "git reset --hard",
+        "git reset --hard HEAD~1",
+        "git stash",
+        "git stash -u",
+        "git stash push -- app/x.py",
+        "curl --output-dir docs -o ../app/x.json http://h/x",
+        "curl --output-dir docs -o /abs/app/x.json http://h/x",
+        # what a substitution holds is judged, and so is a substitution used as an operand
+        "x=$(rm -f app/x.py)",
+        'x=$(cd app && touch y)',
+        'cp a "$(echo d)"',
+        # a bare allowlisted tree is a destination only: removing or moving it is not
+        "rm -rf .agentry",
+        "rm -rf .claude",
+        "rm -rf docs",
+        "rm -rf docs/",
+        "mv .agentry docs/old",
+        "rmdir docs",
+        "touch docs",
+        "cd docs && cd .. && rm -r docs",
+        # a redirect glued to a word does not borrow the directory of a spaced one
+        "cd docs && echo a > x.md && cd ../app && echo b>x.md",
+        # a redirect or tee resolves against the directory of its own command
+        "cd app && echo x > main.py",
+        "cd .. && echo x > CLAUDE.md",
+        "cd .. && echo x | tee CLAUDE.md",
+        "cd docs && cd .. && echo x > a.md",
+        "popd; echo x > docs/a.md",
+        "cd docs; (cd ..; echo x > a.md)",
+        # a writer the tokeniser cannot read is refused, whatever it writes
+        "touch app/x # don't",
+        "find app -name '*.py' -delete # don't",
+        "install a app/b # don't",
+        "rmdir app # don't",
+        "unlink app/x # don't",
+        "dd if=a of=app/x # don't",
+        "rsync -a a app/ # don't",
     )
     ALLOWED = (
         "cp x .claude/rules/",
@@ -778,6 +895,88 @@ class OrchestratorShellWriterTest(unittest.TestCase):
         "install -m 644 a.py .claude/a.py",
         "find .agentry/tmp -name '*.md' -delete",
         "cp --target-directory=.claude/rules a.md",
+        # a bare allowlisted directory as the destination
+        "cp a .claude/",
+        "cp a .claude",
+        "cp a b .claude/",
+        "mkdir -p docs",
+        "mkdir -p docs/",
+        "mv docs/a .agentry",
+        "mv docs/a .agentry/",
+        "cp x docs/",
+        "cp -r tmp/x .claude/rules/",
+        "cp -t docs a b",
+        # twins of the denied shapes, inside the allowlist
+        "cd docs && cd .. && rm docs/a.md",
+        "(cd app); rm docs/a.md",
+        "cd docs && (cd ..; ls); rm a.md",
+        "cd docs && (cd app; ls); rm a.md",
+        "(cd app && ls); mkdir -p docs/new",
+        "xargs cp -t .claude/rules",
+        "find .claude -exec cp {} docs/ \\;",
+        "find .claude -exec grep x {} \\;",
+        "find .claude -fprint .agentry/out.txt",
+        "find .agentry -name x -exec rm {} \\;",
+        "find . -exec grep x {} +",
+        "find app -name '*.py'",
+        "rsync -a tmp/x/ .claude/",
+        "rsync -a tmp/x/ docs --exclude app/",
+        "tar -xf a.tar -C .claude",
+        "tar -czf .agentry/x.tgz app",
+        "tar -tf a.tar",
+        "unzip a.zip -d docs/x",
+        "unzip -l a.zip",
+        "curl -s http://h/x",
+        "curl -o .agentry/x.json http://h/x",
+        "wget -O docs/x http://h/x",
+        "wget -qO- http://h/x",
+        "sort in.txt",
+        "sort -o docs/x in.txt",
+        "robocopy tmp/a docs /E",
+        "xcopy tmp/a .claude /E",
+        "cmd /c copy a docs/b",
+        'pwsh -c "Get-Date"',
+        "echo $CMD",
+        "git restore .agentry/tasks/active/a.md",
+        "git restore --source=HEAD~1 -- docs/a.md",
+        "git checkout -- docs/a.md",
+        "git clean -fd .agentry/tmp",
+        "git rm --cached docs/a.md",
+        "git mv .agentry/a .agentry/b",
+        "git -C docs restore a.md",
+        "cd docs && git restore a.md",
+        "git checkout main",
+        "git restore --staged .",
+        "git restore --staged -sHEAD~1 app/x.py",
+        "git rm -r --cached app",
+        "git rm --cached -- app/x.py",
+        # a branch switch or creation touches no path
+        "git -C src checkout -q main",
+        "git -C src checkout -b feature/task-0001",
+        "git checkout bugfix/task-0001",
+        "git checkout -b bugfix/task-0001 main",
+        "git checkout main -- docs/a.md",
+        "git reset --soft HEAD~1",
+        "git stash list",
+        "git stash show",
+        # a substitution is a body of its own, and the command around it is read as written
+        'out=$(python "$X/a.py" 2>&1)',
+        'out=$(python "$AGENTRY_ROOT/tools/pipeline/advance.py" --task task-0001 2>&1); '
+        'echo "$out" | tail -c 300',
+        'x=$(cat "$f")',
+        'd=$(cd "$D" && pwd)',
+        "curl --output-dir docs -o a.json http://h/x",
+        "curl --output-dir docs -O http://h/x",
+        "wget --version",
+        "git clean -n",
+        "git status",
+        "git stash list",
+        "cd docs && echo x > a.md",
+        "cd .agentry && echo x | tee a.txt",
+        "echo x > docs/a.md 2>&1",
+        "cd .agentry && echo x > a.md && cd .. && echo y > docs/b.md",
+        "ls docs # don't",
+        "touch docs/x",
     )
 
     def setUp(self):
@@ -833,8 +1032,61 @@ class OrchestratorShellWriterTest(unittest.TestCase):
                 self.assertIn("Write the path literally", err.getvalue())
 
     def test_an_error_in_the_reader_is_an_allow_on_the_main_thread(self):
-        with unittest.mock.patch.object(agent_gate, "write_operands", side_effect=RuntimeError("boom")):
-            self.assertEqual("", pretool_gate.orch_unplaced_write("rm -f app/main.py", str(self.proj)))
+        with unittest.mock.patch.object(agent_gate, "orch_write_operands",
+                                        side_effect=RuntimeError("boom")):
+            self.assertEqual(0, self.main_thread("rm -f app/main.py"))
+
+    def test_the_untokenisable_refusal_survives_an_error_in_the_reader(self):
+        with unittest.mock.patch.object(agent_gate, "orch_write_operands",
+                                        side_effect=RuntimeError("boom")):
+            for command in ("cp a app/ # don't", "touch app/x # don't"):
+                with self.subTest(command=command):
+                    self.assertEqual(2, self.main_thread(command))
+
+    def test_an_absolute_operand_is_placed_even_after_a_directory_the_walk_lost(self):
+        docs = (Path(self.proj) / "docs" / "a.md").as_posix()
+        app = (Path(self.proj) / "app" / "a.py").as_posix()
+        self.assertEqual(0, self.main_thread(f"popd; rm -f {docs}"))
+        self.assertEqual(0, self.main_thread(f"cd -; cp x {docs}"))
+        self.assertEqual(2, self.main_thread(f"popd; rm -f {app}"))
+        self.assertEqual(2, self.main_thread(f"cd -; cd docs; rm -f {app}"))
+        self.assertEqual(0, self.main_thread(f"cd -; cd {Path(self.proj).as_posix()}/docs; rm -f a.md"))
+
+    def refusal_text(self, command: str, config: dict | None = None) -> str:
+        err = io.StringIO()
+        payload = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(self.proj)}
+        with unittest.mock.patch.object(pretool_gate, "read_payload", return_value=payload), \
+                contextlib.redirect_stderr(err):
+            if config is None:
+                self.assertEqual(2, pretool_gate.main())
+            else:
+                with unittest.mock.patch.object(pretool_gate, "orch_cfg", return_value=config):
+                    self.assertEqual(2, pretool_gate.main())
+        return err.getvalue()
+
+    def test_every_writer_refusal_ends_in_a_full_instruction(self):
+        for command in ("cp a app/", "cp a $DEST", "touch app/x # don't", "popd; rm x",
+                        "echo x | xargs rm", "echo x > app/y"):
+            with self.subTest(command=command):
+                text = self.refusal_text(command)
+                self.assertIn("Write inside the allowlist, or dispatch the owning agent.", text)
+                self.assertNotIn(", or dispatch the owning agent instead", text)
+
+    def test_the_refusal_names_the_extra_allow_patterns_of_the_project(self):
+        self.assertNotIn("extra_allow", self.refusal_text("cp a app/"))
+        config = {"enabled": True, "extra_allow": ["tmp/*", "notes/**"]}
+        for command in ("cp a app/", "echo x > app/y"):
+            with self.subTest(command=command):
+                self.assertIn("extra_allow: tmp/*, notes/**", self.refusal_text(command, config))
+
+    def test_a_bare_allowlisted_tree_is_allowed_as_a_destination_and_nothing_near_it(self):
+        for path in ("docs/", "docs", ".claude/", ".claude", ".agentry", ".agentry/", "./docs/"):
+            with self.subTest(path=path):
+                self.assertTrue(pretool_gate.orch_allowed_path(path, directory=True))
+                self.assertFalse(pretool_gate.orch_allowed_path(path))
+        for path in ("docsx", ".claudex/", "app/", ".", "./", "doc"):
+            with self.subTest(path=path):
+                self.assertFalse(pretool_gate.orch_allowed_path(path, directory=True))
 
     def test_the_refusal_names_the_operand(self):
         err = io.StringIO()

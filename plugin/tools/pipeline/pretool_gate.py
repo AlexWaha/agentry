@@ -656,22 +656,33 @@ class SegmentPairs(list):
     def __init__(self):
         super().__init__()
         self.groups = []
+        # The spans of the groups a `( ... )` opens, single-command ones included: a
+        # subshell's `cd` ends with it, a `{ ... }` group's does not.
+        self.subshells = []
+
+
+def group_openers(raw: list) -> list:
+    """The group openers leading the RAW tokens of one segment, in order: `{`, `(`,
+    `if`, `while`, `until`, and the loop word (`for`, `select`, `case`) behind them."""
+    found, i = [], 0
+    while i < len(raw) and (raw[i] in SHELL_RESERVED or not raw[i].strip("(")):
+        if raw[i] in GROUP_OPENERS:
+            found.append(raw[i])
+        i += 1
+    if i < len(raw) and raw[i] in GROUP_LOOPS:
+        found.append(raw[i])
+    return found
 
 
 def group_marks(raw: list) -> tuple:
     """(openers, closers) the RAW tokens of one segment carry: the group openers
-    leading it (`{`, `(`, `if`, `while`, `until`, `for`, `case`) and the closers - a
-    group's `)` marker, or a lone `}` / `fi` / `done` / `esac` (see ungroup). The
-    substitution and case-pattern markers close nothing."""
-    opens, i = 0, 0
-    while i < len(raw) and (raw[i] in SHELL_RESERVED or not raw[i].strip("(")):
-        opens += raw[i] in GROUP_OPENERS
-        i += 1
-    opens += i < len(raw) and raw[i] in GROUP_LOOPS
+    leading it (see group_openers) and the closers - a group's `)` marker, or a lone
+    `}` / `fi` / `done` / `esac` (see ungroup). The substitution and case-pattern
+    markers close nothing."""
     closes = raw.count(GROUP_CLOSE)
     if raw and raw[0] in SHELL_CLOSERS and (len(raw) == 1 or REDIR_TOKEN_RE.match(raw[1])):
         closes += 1
-    return opens, closes
+    return len(group_openers(raw)), closes
 
 
 def closer_redirects(raw: list) -> list:
@@ -708,15 +719,17 @@ def segments_with_separators(command: str) -> list | None:
     pairs, starts = SegmentPairs(), []
 
     def take(raw: list, sep: str) -> None:
-        opens, closes = group_marks(raw)
-        starts.extend([len(pairs)] * opens)
+        openers, closes = group_openers(raw), group_marks(raw)[1]
+        starts.extend((len(pairs), opener == "(") for opener in openers)
         cmd = ungroup(raw)
         if cmd:
             pairs.append((sep, cmd))
         stdin = stdin_operands(closer_redirects(raw)) if closes else []
         for _ in range(closes):
             if starts:
-                first = starts.pop()
+                first, subshell = starts.pop()
+                if subshell and first < len(pairs):
+                    pairs.subshells.append((first, len(pairs) - 1))
                 if first < len(pairs) - 1:
                     pairs.groups.append((first, len(pairs) - 1))
                 if stdin:
@@ -1321,11 +1334,12 @@ def unscannable_depth(command: str, _depth: int) -> bool:
     return _depth >= MAX_SHELL_DEPTH and bool(nested_command_bodies(command))
 
 
-def redirect_write_fragments(command: str, _depth: int = 0) -> Iterator[str]:
+def redirect_write_fragments(command: str, _depth: int = 0, nested: bool = True) -> Iterator[str]:
     """Yield every file-writing redirect fragment of `command`, nested bodies
     included. The first one is redirect_write_target(); the whole sequence is
     what check_bare_nul() needs, because a bare NUL can follow a legitimate
-    write (`ls > out.txt 2>NUL`)."""
+    write (`ls > out.txt 2>NUL`). `nested=False` stops at the text itself, for a
+    caller that walks the bodies on its own."""
     if _depth == 0 and too_complex(command):
         yield TOO_COMPLEX
         return
@@ -1344,6 +1358,8 @@ def redirect_write_fragments(command: str, _depth: int = 0) -> Iterator[str]:
         yield command[m.start():m.end()].strip()
     if unscannable_depth(command, _depth):
         yield DEPTH_EXCEEDED
+        return
+    if not nested:
         return
     for body in nested_command_bodies(command):
         yield from redirect_write_fragments(body, _depth + 1)
@@ -1611,7 +1627,7 @@ def orch_enabled() -> bool:
     return bool(orch_cfg().get("enabled"))
 
 
-def orch_allowed_path(file_path: str) -> bool:
+def orch_allowed_path(file_path: str, directory: bool = False) -> bool:
     """Bookkeeping allowlist for the orchestrator: any .claude/ or .agentry/
     tree, docs/, README*, the root CLAUDE.md, the harness plan scratch
     (~/.claude/plans/), plus configurable extra_allow globs (matched
@@ -1619,13 +1635,18 @@ def orch_allowed_path(file_path: str) -> bool:
 
     .agentry/ is on the list because the work product lives there: task files,
     plans, specs and run state are exactly what the orchestrator is supposed to
-    write."""
+    write.
+
+    `directory` is for a DESTINATION (`cp a docs`, `mkdir -p docs`): normpath drops a
+    trailing slash, so a bare tree is judged as `<tree>/x`. A bare tree is not allowed as
+    anything else - `rm -rf docs` and `mv .agentry x` remove it."""
     if is_unc(file_path):
         return False
     try:
         low = normalize(file_path)
+        tree = low + "/" if directory else low
         for prefix in ORCH_ALLOW_PREFIXES:
-            if low.startswith(prefix) or "/" + prefix in low:
+            if tree.startswith(prefix) or "/" + prefix in tree:
                 return True
         if README_RE.search(low):
             return True
@@ -1679,40 +1700,55 @@ def orch_housekeeping(name: str, tok: str) -> bool:
                              or bool(ORCH_GIT_LOCK_RE.search(path)))
 
 
-def orch_unplaced_write(command: str, cwd: str = "") -> str:
-    """The first path a shell writer (cp, mv, rm, mkdir, touch, ln, chmod, install,
-    find -delete, ...) names that lies outside the orchestrator allowlist, else ''. The
-    operands are agent_gate's, the same reader the trunk freeze and the swarm zones
-    use, each judged where it resolves: against the directory its own command runs in,
-    after any `cd` before it. An operand the shell expands (ORCH_EXPANSION_RE) cannot
-    be placed, so it is returned as written. A command text that cannot be tokenised
-    while it holds a mutating command returns ORCH_UNTOKENISED. `rm` of a NUL entry or
-    of `.git/index.lock` is the documented cleanup (orch_housekeeping). The main thread
-    fails open on an error, as trunk_bash_write does. The import is lazy because
+def orch_unplaced(command: str, cwd: str = "") -> tuple:
+    """(path, kind) of the first thing `command` writes that lies outside the orchestrator
+    allowlist or cannot be placed, else ('', ''). The operands are agent_gate's
+    (orch_write_operands: redirects, every shell writer, the git calls that rewrite the
+    working tree), each judged where it resolves: against the directory its own command
+    runs in, after any `cd` before it. The kinds: "untokenised" (a command text the
+    tokeniser cannot read that holds a writer, ORCH_UNTOKENISED), "expansion" (an operand
+    the shell expands, ORCH_EXPANSION_RE), "unplaced" (a write no text places: a directory
+    a `cd` lost, an operand list built at run time), "redirect" and "writer". `rm` of a NUL
+    entry or of `.git/index.lock` is the documented cleanup (orch_housekeeping). May raise:
+    orch_check_bash is where the main thread fails open. The import is lazy because
     agent_gate imports this module."""
-    try:
-        import agent_gate
+    import agent_gate
 
-        for text in orch_scan_texts(command):
-            if agent_gate.walk_segments(text, cwd) is None and agent_gate.bash_mutates(text):
-                return ORCH_UNTOKENISED
-        triples = [(tok, dirs, name)
-                   for tok, dirs, name in agent_gate.write_operands(command, cwd, paths_only=True)
-                   if name]
-        triples.extend((tok, dirs, "")
-                       for tok, dirs in agent_gate.trunk_write_operands(command, cwd, git=False))
-        for tok, dirs, name in triples:
-            tok = tok.strip().strip("'\"")
-            if not tok or orch_housekeeping(name, tok):
-                continue
-            if ORCH_EXPANSION_RE.search(tok):
-                return tok
-            for base in dirs:
-                if not orch_allowed_path(os.path.join(base, msys_to_win(strip_streams(tok)))):
-                    return tok
-    except Exception:
-        return ""
-    return ""
+    for text in orch_scan_texts(command):
+        if agent_gate.walk_segments(text, cwd) is None and (
+                agent_gate.bash_mutates(text)
+                or agent_gate.raw_pattern_hit(text, agent_gate.UNTOKENISED_WRITER_BASH)):
+            return ORCH_UNTOKENISED, "untokenised"
+    for tok, dirs, writer, destination in agent_gate.orch_write_operands(command, cwd):
+        tok = tok.strip().strip("'\"")
+        if not tok or orch_housekeeping(writer, tok):
+            continue
+        if ORCH_EXPANSION_RE.search(tok):
+            return tok, "expansion"
+        if dirs is None:
+            return tok, "unplaced"
+        joined = msys_to_win(strip_streams(tok))
+        for base in dirs:
+            if base is None and not os.path.isabs(joined):
+                return tok, "unplaced"
+            if not orch_allowed_path(joined if base is None else os.path.join(base, joined),
+                                     directory=destination):
+                return tok, "redirect" if writer == "redirect" else "writer"
+    return "", ""
+
+
+def orch_unplaced_write(command: str, cwd: str = "") -> str:
+    """The path of orch_unplaced(), else ''."""
+    return orch_unplaced(command, cwd)[0]
+
+
+def orch_allow_note() -> str:
+    """What the orchestrator may write, for a deny: the trees, and the project's own
+    `extra_allow` patterns when it has any."""
+    extra = orch_cfg().get("extra_allow", [])
+    extra = [str(p) for p in extra] if isinstance(extra, list) else []
+    note = f"{', '.join(ORCH_ALLOW_PREFIXES)}, README*, root CLAUDE.md"
+    return note + (f", and by this project's extra_allow: {', '.join(extra)}" if extra else "")
 
 
 def orch_check_bash(command: str, cwd: str = "") -> int:
@@ -1722,46 +1758,47 @@ def orch_check_bash(command: str, cwd: str = "") -> int:
     approval-gated commit/push flow stay intact."""
     if not orch_enabled():
         return allow()
-    for frag in redirect_write_fragments(command):
-        target = redirect_target(frag)
-        if target and not orch_allowed_path(target):
-            return deny(f"Orchestrator never writes files via shell redirects ('{frag}'). "
-                        f"Dispatch the owning agent instead. (orchestrator_gate)"
-                        f"{bare_nul_note(frag)}")
-    # The three scans below are plain-text regexes, so words that DESCRIBE a forbidden
+    # The two scans below are plain-text regexes, so words that DESCRIBE a forbidden
     # edit read as the edit: a heredoc body (a task file that mentions `sed -i`)
     # and a quoted argument (`printf '- sed -i x' >> task.md`). They run
     # on each command text with heredoc bodies removed and quoted spans blanked, as
     # redirect_write_fragments() already does; a nested shell, eval or substitution
     # body is a text of its own, so `bash -c "sed -i ..."` is still seen.
     for text in orch_scan_texts(command):
-        plain = strip_heredocs(text)
-        masked = mask_quoted(plain)
-        m = ORCH_TEE_RE.search(masked)
-        if m and not orch_allowed_path(plain[m.start("t"):m.end("t")].strip("'\"")):
-            return deny(f"Orchestrator never writes files via tee ('{m.group(0)}'). "
-                        f"Dispatch the owning agent instead. (orchestrator_gate)")
+        masked = mask_quoted(strip_heredocs(text))
         if ORCH_SED_RE.search(masked):
             return deny("Orchestrator never edits files in place (sed -i). Use Edit for "
                         "bookkeeping files or dispatch the owning agent. (orchestrator_gate)")
         if ORCH_PATCH_RE.search(masked):
             return deny("Orchestrator never applies patches (patch / git apply). Dispatch "
                         "the owning agent instead. (orchestrator_gate)")
-    target = orch_unplaced_write(command, cwd)
-    if target:
-        if target == ORCH_UNTOKENISED:
-            why = ("the command cannot be tokenised (an unbalanced quote?) and holds a "
-                   "mutating command, so where it writes cannot be judged. Quote it plainly")
-        elif ORCH_EXPANSION_RE.search(target):
-            why = (f"'{target}' comes from a shell expansion the gate cannot place. Write the "
-                   f"path literally")
-        else:
-            why = (f"'{target}' is named by a shell writer (cp, mv, rm, mkdir, ...) and lies "
-                   f"outside the bookkeeping allowlist ({', '.join(ORCH_ALLOW_PREFIXES)}, "
-                   f"README*, root CLAUDE.md)")
-        return deny(f"Orchestrator never writes files outside the allowlist: {why}, or dispatch "
-                    f"the owning agent instead. (orchestrator_gate)")
-    return allow()
+    # The main thread fails open on a reader error, as trunk_bash_write does.
+    try:
+        target, kind = orch_unplaced(command, cwd)
+    except Exception:
+        return allow()
+    if not target:
+        return allow()
+    instruction = "Write inside the allowlist, or dispatch the owning agent. (orchestrator_gate)"
+    if kind == "redirect":
+        why = (f"the redirect '> {target}' lies outside the bookkeeping allowlist "
+               f"({orch_allow_note()})")
+    elif kind == "untokenised":
+        why = ("the command cannot be tokenised (an unbalanced quote?) and holds a writer, so "
+               "where it writes cannot be judged. Quote it plainly")
+    elif kind == "expansion":
+        why = (f"'{target}' comes from a shell expansion the gate cannot place. Write the "
+               f"path literally")
+    elif kind == "unplaced":
+        why = (f"'{target}' cannot be placed: it follows a directory change the gate does not "
+               f"track (popd, cd -, a bare cd, cd ~), or its operands arrive at run time (xargs, "
+               f"a variable as the command), or it is a writer the gate cannot read. Name the "
+               f"paths literally after a plain cd")
+    else:
+        why = (f"'{target}' is named by a shell writer (cp, mv, rm, mkdir, ...) and lies "
+               f"outside the bookkeeping allowlist ({orch_allow_note()})")
+    return deny(f"Orchestrator never writes files outside the allowlist: {why}. {instruction}"
+                f"{bare_nul_note('> ' + target)}")
 
 
 def orch_scan_texts(command: str, _depth: int = 0) -> list:
