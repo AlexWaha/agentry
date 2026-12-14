@@ -932,11 +932,15 @@ def bounded_block(key: str, subject: str, reason: str,
     Past the ceiling it escalates ONCE, naming the card, then goes quiet. Going
     quiet is the lesser evil only because the escalation said so out loud - an
     unbounded block on an unsatisfiable demand is the stop loop this module's
-    docstring promises never to create."""
+    docstring promises never to create. When the reason-repeat backstop in block()
+    has already escalated this same reason, that was the escalation: this one goes
+    quiet instead of saying it twice."""
     n = debt_nags(key)
     if n > DEBT_NAG_CEILING + 1:
         return allow()  # escalated already; the User owns it now
     if n > DEBT_NAG_CEILING:
+        if repeat_tripped(reason):
+            return allow()  # the reason-repeat backstop escalated this demand already
         return block(
             f"{subject} has survived {n - 1} stops and is not being cleared. Stop "
             f"re-attempting it and raise it with the User now (AskUserQuestion): the "
@@ -1180,7 +1184,8 @@ def decide() -> int:
         #   3. a PAUSED run is skipped before any other test (below), so it is
         #      never driven, never charged a continuation and never needs a busy
         #      marker to stay quiet. It is also excluded from `occupied` in step
-        #      3, so the next task may start while it waits.
+        #      3, so the next task may start while it waits - except a run paused
+        #      dirty, which still holds the checkout and so still counts there.
         # The drift reconciler (step 4) is deliberately NOT reachable while a run
         # is in flight. Its mutations are file moves and run closures, and the
         # moving of a merged task into done/ is what creates memory debt; doing
@@ -1355,7 +1360,8 @@ def decide() -> int:
                 f"hook drives it. Run: python \"$AGENTRY_ROOT/tools/pipeline/advance.py\" "
                 f"--task {r['task']} - it advances the stage or names the recovery. If the "
                 f"stage is real work, add it to editing_stages. Do not ask the user."
-                f"{state._dispatch_note(r['task'])}{busy_marker_note(r['task'])}",
+                f"{state._dispatch_note(r['task'])}{busy_marker_note(r['task'])}"
+                f"{leaving_note(r['task'])}",
                 f"{r['task']} is at stage '{stage}', which the '{which}' flow does not list as "
                 f"work for the agent. The agent is being told to advance it; nothing is owed "
                 f"by you.")

@@ -17,6 +17,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import sqlite3
 import subprocess
 import sys
 import unittest
@@ -31,6 +32,7 @@ sys.path.insert(0, str(TESTS_DIR))
 import advance
 import agent_gate
 import approve
+import events
 import git_state
 import pretool_gate
 import state
@@ -368,6 +370,19 @@ class DirtyPauseTest(PauseHarness):
         self.assertEqual((row["retries"], row["continuations"], row["commit_approved"]), (1, 2, 1))
         self.assertTrue((self.repo / "half_done.txt").is_file())
         self.assertIn("uncommitted work", out["message"])
+
+    def test_a_dirty_pause_is_journaled_with_the_kind_and_the_reason(self):
+        self.register()
+        self.leave_edits()
+        self.cli("--task", TASK, "--pause", "User is leaving", "--dirty")
+        conn = sqlite3.connect(Path(state.STATE_DIR) / events.DB_NAME)
+        try:
+            rows = conn.execute("SELECT detail FROM events WHERE task = ? AND kind = 'paused'",
+                                (TASK,)).fetchall()
+        finally:
+            conn.close()
+        self.assertEqual([{"reason": "User is leaving", "kind": state.PAUSE_DIRTY}],
+                         [json.loads(r[0]) for r in rows])
 
     def test_resume_brings_a_dirty_pause_back_with_the_edits_in_place(self):
         self.register(stage="test", stage_status=state.ST_GATE_FAILED, retries=2, continuations=5)

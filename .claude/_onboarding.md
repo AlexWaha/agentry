@@ -313,6 +313,7 @@ unapproved spec.
 | Change the session mode | `python "$AGENTRY_ROOT/tools/pipeline/mode.py" plan` (`build`, `plan` or `talk`) |
 | Run each epic as a parallel swarm | `python "$AGENTRY_ROOT/tools/pipeline/swarm.py" on` (`off` by default) |
 | Set a task aside for an urgent one | `python "$AGENTRY_ROOT/tools/pipeline/approve.py" --task task-XXXX --pause "<reason>"`; refused while the tree has uncommitted work |
+| Set a task aside with uncommitted work, when the User is leaving | `python "$AGENTRY_ROOT/tools/pipeline/approve.py" --task task-XXXX --pause "<reason>" --dirty`; refused on a tree with no uncommitted work |
 | Bring it back | `python "$AGENTRY_ROOT/tools/pipeline/approve.py" --task task-XXXX --resume` |
 | Stop the background supervisor | `python "$AGENTRY_ROOT/tools/pipeline/supervisor.py" --stop` |
 
