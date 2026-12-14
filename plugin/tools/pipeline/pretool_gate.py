@@ -291,6 +291,11 @@ def _dq_end(s: str, i: int, nest: bool = True, _depth: int = 0) -> int:
             j = _subst_end(s, j + 2, _depth + 1)
             if j < 0:
                 return -1
+        elif nest and c == "$" and s.startswith("${", j):
+            # quotes inside a parameter expansion pair among themselves, as inside `$( )`
+            j = _pair_end(s, j + 2, "}", _depth + 1)
+            if j < 0:
+                return -1
         else:
             j += 1
     return -1
@@ -318,11 +323,150 @@ def _subst_end(s: str, j: int, _depth: int = 0) -> int:
             if j < 0:
                 return -1
             continue
+        if c == "$":
+            if _skip_dollar_pair(s, j) != j:
+                j += 2
+                continue
+            k = _ansi_end(s, j)
+            if k > 0:
+                j = k
+                continue
         depth += (c == "(") - (c == ")")
         j += 1
         if not depth:
             return j
     return -1
+
+
+def _ansi_end(s: str, i: int) -> int:
+    """Index just past the ANSI-C quoted span `$'...'` that opens at s[i], or -1 when none
+    does: s[i] is no `$'`, or the span never closes. Every scanner takes the span only when
+    this is above 0 and otherwise reads the apostrophe as a plain quote, which ends at the
+    next apostrophe. Unlike a plain single-quoted span, a backslash escapes the next
+    character, so `$'a\\'b'` is one word and the apostrophe after the backslash is text."""
+    if not s.startswith("$'", i):
+        return -1
+    j, n = i + 2, len(s)
+    while j < n:
+        if s[j] == "\\":
+            j += 2
+        elif s[j] == "'":
+            return j + 1
+        else:
+            j += 1
+    return -1
+
+
+def _pair_end(s: str, j: int, closer: str, _depth: int = 0) -> int:
+    """Index just past the `closer` that ends a `${` (closer `}`) or `$[` (closer `]`) whose
+    body starts at s[j], or -1. Quotes and nested pairs inside are stepped over, so a `)`
+    or a closer in one does not end the body."""
+    if _depth > MAX_QUOTE_NEST:
+        return -1
+    n = len(s)
+    while j < n:
+        c = s[j]
+        if c == "\\":
+            j += 2
+            continue
+        if c == "'":
+            j = s.find("'", j + 1) + 1
+            if not j:
+                return -1
+            continue
+        if c == '"':
+            j = _dq_end(s, j, True, _depth)
+            if j < 0:
+                return -1
+            continue
+        if c == "$":
+            if _skip_dollar_pair(s, j) != j:
+                j += 2
+                continue
+            if s[j + 1:j + 2] in ("{", "["):
+                j = _pair_end(s, j + 2, "}" if s[j + 1] == "{" else "]", _depth + 1)
+                if j < 0:
+                    return -1
+                continue
+        if c == closer:
+            return j + 1
+        j += 1
+    return -1
+
+
+def _arith_end(s: str, j: int, _depth: int = 0) -> int:
+    """Index just past the `))` that closes an arithmetic span `((` whose body starts at
+    s[j], or -1 when bash would not read it as one. Bash reads `$(( ... ))` as arithmetic
+    only when the paren that closes the inner level is followed by another `)`; anything
+    else (`$((a) | (b))`) is a substitution holding a subshell. A `$( ... )` inside is a
+    command of its own and is stepped over as a whole. The text it reads is charged to the
+    scan budget: an unmatched `((` reads to the end, and so does every one behind it."""
+    end = _arith_scan(s, j, _depth)
+    _charge(4 * (len(s) - j) if end < 0 else end - j)
+    return end
+
+
+def _arith_scan(s: str, j: int, _depth: int) -> int:
+    if _depth > MAX_QUOTE_NEST:
+        return -1
+    depth, n = 2, len(s)
+    while j < n:
+        c = s[j]
+        if c == "\\":
+            j += 2
+            continue
+        if c == "'":
+            j = s.find("'", j + 1) + 1
+            if not j:
+                return -1
+            continue
+        if c == '"':
+            j = _dq_end(s, j, True, _depth)
+            if j < 0:
+                return -1
+            continue
+        if c == "`":
+            j = s.find("`", j + 1) + 1
+            if not j:
+                return -1
+            continue
+        if c == "$":
+            if _skip_dollar_pair(s, j) != j:
+                j += 2
+                continue
+            if s[j + 1:j + 2] in ("{", "["):
+                j = _pair_end(s, j + 2, "}" if s[j + 1] == "{" else "]", _depth + 1)
+                if j < 0:
+                    return -1
+                continue
+            if s.startswith("$(", j) and not s.startswith("$((", j):
+                j = _subst_end(s, j + 2, _depth + 1)
+                if j < 0:
+                    return -1
+                continue
+        if c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+            if depth == 1 and s[j + 1:j + 2] != ")":
+                return -1
+            if not depth:
+                return j + 1
+        j += 1
+    return -1
+
+
+def arithmetic_spans(masked: str) -> list:
+    """[(start, end)] of every `((  ))` arithmetic span of `masked` (see _arith_end). A `<<`
+    inside one is a shift, not a heredoc operator."""
+    if "((" not in masked:
+        return []
+    out = []
+    for m in re.finditer(r"\(\(", masked):
+        end = _arith_end(masked, m.end())
+        if end > 0:
+            out.append((m.start(), end))
+    return out
 
 
 # A `#` starts a comment only as the first character of a word: after a blank, a
@@ -368,10 +512,14 @@ def mask_quoted(command: str) -> str:
         if c == "\\":
             i += 2
             continue
-        if c == "$" and command.startswith("${", i):
-            braces += 1
-            i += 2
-            continue
+        if c == "$":
+            if _skip_dollar_pair(command, i) != i:
+                i += 2
+                continue
+            if command.startswith("${", i):
+                braces += 1
+                i += 2
+                continue
         if c == "}" and braces:
             braces -= 1
         end = -1
@@ -386,6 +534,8 @@ def mask_quoted(command: str) -> str:
                 end = _dq_end(command, i, False)
             else:
                 _charge(end - i)
+        elif c == "$":
+            end = _ansi_end(command, i)
         elif c == "#" and not braces and (i == 0 or command[i - 1] in COMMENT_LEADERS):
             end = command.find("\n", i)
             end = n if end < 0 else end
@@ -397,6 +547,15 @@ def mask_quoted(command: str) -> str:
         last = i = end
     out.append(command[last:])
     return "".join(out)
+
+
+def _skip_dollar_pair(s: str, i: int) -> int:
+    """`i` moved past a `$$` (the shell's process id) that starts at s[i], else `i`. Bash lexes
+    `$$` as one pair, so in `$$'x'` the apostrophe is a plain quote and not the opener of
+    an ANSI-C span, and in `$${x}` the brace is text. Every scanner steps over the pair
+    before it tests for `$'` or `${`."""
+    return i + 2 if s.startswith("$$", i) else i
+
 
 
 # --- One tokenisation for every gate here -----------------------
@@ -563,10 +722,16 @@ def split_heredocs(command: str) -> tuple:
     if "<<" not in command or runs_a_shell(command):
         return command, []
     lines = command.split("\n")
-    masked = mask_quoted(command).split("\n")
+    mtext = mask_quoted(command)
+    masked = mtext.split("\n")
+    spans = arithmetic_spans(mtext)
+    starts = [0]
+    for text in lines:
+        starts.append(starts[-1] + len(text) + 1)
     out, bodies, i = [], [], 0
     while i < len(lines):
         line = lines[i]
+        base = starts[i]
         # The mask is line-aligned by construction (_mask_span keeps newlines),
         # so this bound never trims. It stays because when it DID trim, the
         # IndexError was caught by main() as an allow and every gate went off.
@@ -574,8 +739,12 @@ def split_heredocs(command: str) -> tuple:
         # gates to scan - the fail-closed direction, never a silent drop.
         mline = masked[i] if i < len(masked) else ""
         i += 1
+        # An escaped `<<` and a shift inside `(( ))` are not openers: the shell runs the
+        # lines behind them, so stripping those lines would hide them from every gate.
         openers = [m for m in HEREDOC_RE.finditer(line)
-                   if m.start() < len(mline) and mline[m.start()] == line[m.start()]]
+                   if m.start() < len(mline) and mline[m.start()] == line[m.start()]
+                   and not escaped(line, m.start())
+                   and not any(a <= base + m.start() < b for a, b in spans)]
         if not openers:
             out.append(line)
             continue
@@ -1047,7 +1216,7 @@ def piped_test_suite_sink(command: str, _depth: int = 0) -> str:
     return ""
 
 
-def command_substitutions(command: str) -> list:
+def command_substitutions(command: str, _arith: bool = False) -> list:
     """The inner text of every `$( ... )` and backtick substitution, and of every
     process substitution `<( ... )` / `>( ... )` - bash runs that body as a command
     too (`cat <(git commit -m x)`), and an unquoted one is no word shlex can read.
@@ -1059,19 +1228,23 @@ def command_substitutions(command: str) -> list:
     analyse recursively.
 
     Single quotes suppress substitution, so their content is skipped; double
-    quotes do not. `$(( ... ))` is arithmetic, not a command - skipped, or its
-    `>` would be read as a redirect. An unbalanced opener yields the rest of
-    the text (fail-closed: the caller then resolves what it can and refuses
-    what it cannot).
+    quotes do not. `$(( ... ))` is arithmetic, not a command - its own text is skipped,
+    or its `>` would be read as a redirect, but a `$( )` or backtick inside it is
+    returned (`_arith` marks such a body, where `>(` is a comparison, not a process
+    substitution). An unbalanced opener yields the rest of the text (fail-closed: the
+    caller then resolves what it can and refuses what it cannot).
 
     Heredocs are removed first, so a backtick inside a document being written
     is prose - but the body of an UNQUOTED heredoc is scanned too, because
     `<<EOF` really does expand a substitution written in it."""
-    text, _ = split_heredocs(command)
     out = []
-    for body in expanding_heredoc_bodies(command):
-        out.extend(command_substitutions(body))
-    command = text
+    if not _arith:
+        # The text of an arithmetic span is no command line: it has no heredocs and no
+        # comments, and is read as if double-quoted, so a quote in it protects nothing.
+        text, _ = split_heredocs(command)
+        for body in expanding_heredoc_bodies(command):
+            out.extend(command_substitutions(body))
+        command = text
     i, n, dq = 0, len(command), False
     _charge(n)
     while i < n:
@@ -1079,11 +1252,28 @@ def command_substitutions(command: str) -> list:
         if ch == "\\":
             i += 2
             continue
+        if ch == "$" and _skip_dollar_pair(command, i) != i:
+            i += 2
+            continue
+        if ch == "$" and dq and command.startswith("${", i):
+            # a parameter expansion inside double quotes holds quotes of its own, and
+            # may hold a substitution that runs
+            j = _pair_end(command, i + 2, "}")
+            if j > 0:
+                out.extend(command_substitutions(command[i + 2:j - 1]))
+                i = j
+                continue
         if ch == '"':
-            dq = not dq
+            if not _arith:
+                dq = not dq
             i += 1
             continue
-        if ch == "'" and not dq:
+        if ch == "$" and not dq and not _arith:
+            j = _ansi_end(command, i)
+            if j > 0:
+                i = j
+                continue
+        if ch == "'" and not dq and not _arith:
             j = command.find("'", i + 1)
             i = n if j < 0 else j + 1
             continue
@@ -1094,11 +1284,14 @@ def command_substitutions(command: str) -> list:
                 break
             i = j + 1
             continue
-        if ch in "$<>" and command.startswith(ch + "(", i) and (ch == "$" or not dq):
+        if ch in ("$" if _arith else "$<>") and command.startswith(ch + "(", i) and (ch == "$" or not dq):
             if command.startswith("$((", i):
-                j = command.find("))", i + 3)
-                i = n if j < 0 else j + 2
-                continue
+                # Arithmetic is no command, but a substitution inside it runs.
+                j = _arith_end(command, i + 3)
+                if j > 0:
+                    out.extend(command_substitutions(command[i + 3:j - 2], True))
+                    i = j
+                    continue
             # Quotes pair up inside the body, so a `(` or `)` in one is text
             # (`$(grep -c "it(" f)`): the parenthesis count below read it as
             # structure and cut the body in the wrong place. Quotes
@@ -1688,7 +1881,10 @@ def orch_check_edit(file_path: str, cwd: str = "") -> int:
     if not orch_enabled():
         return allow()
     judged = file_path
-    if cwd and os.path.isabs(cwd) and not Path(file_path).is_absolute():
+    if re.match(r"~(?:[\\/]|$)", file_path):
+        # The file tools expand a leading `~` to the home directory; it is no relative name.
+        judged = os.path.expanduser(file_path)
+    if cwd and os.path.isabs(cwd) and not Path(judged).is_absolute():
         judged = os.path.join(cwd, file_path)
     if orch_allowed_path(judged):
         return allow()
@@ -2039,6 +2235,14 @@ def pad_separators(command: str) -> str:
         ch = command[i]
         if not quote and not ch.isspace():
             after_pipe = False
+        if quote == '"' and ch == "$" and command.startswith("${", i):
+            # quotes inside a parameter expansion pair among themselves, so one of them
+            # does not close the double quote around it
+            j = _pair_end(command, i + 2, "}")
+            if j > 0:
+                out.append(command[i:j])
+                i = j
+                continue
         if quote:
             out.append(ch)
             if ch == quote:
@@ -2048,6 +2252,23 @@ def pad_separators(command: str) -> str:
                 i += 1
             i += 1
             continue
+        if ch == "\\" and command[i + 1:i + 2] not in ("", "\n"):
+            # An escaped character is literal: `\'` opens no quote and `\;` ends no command.
+            out.append(command[i:i + 2])
+            i += 2
+            continue
+        if ch == "$" and _skip_dollar_pair(command, i) != i:
+            out.append("$$")
+            i += 2
+            continue
+        if ch == "$":
+            # ANSI-C quoting: shlex does not read it, so it is handed over as the plain
+            # single-quoted word of the same extent (an escaped apostrophe dropped).
+            j = _ansi_end(command, i)
+            if j > 0:
+                out.append("'" + command[i + 2:j - 1].replace("'", "") + "'")
+                i = j
+                continue
         if ch in "\"'":
             quote = ch
             out.append(ch)

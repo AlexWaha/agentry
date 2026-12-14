@@ -1303,8 +1303,9 @@ class OrchestratorGitTreeTest(unittest.TestCase):
 
     def setUp(self):
         self.proj = make_project(self)
-        (self.proj / "src" / ".git").mkdir()
-        (self.proj / "docs" / "nested" / ".git").mkdir(parents=True)
+        for repo in (self.proj / "src", self.proj / "docs" / "nested"):
+            (repo / ".git").mkdir(parents=True)
+            (repo / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
         (self.proj / "src" / ".claude" / "rules").mkdir(parents=True)
         (self.proj / "docs" / "technical").mkdir()
         patcher = unittest.mock.patch.object(pretool_gate, "orch_enabled", return_value=True)
@@ -1461,6 +1462,252 @@ class OrchestratorGitTreeTest(unittest.TestCase):
         for command in ("rsync -a app/ docs/x/", "tar -cf docs/x.tar app", "robocopy app docs /E"):
             with self.subTest(command=command):
                 self.assertEqual(("", ""), pretool_gate.orch_unplaced(command, str(self.proj)))
+
+
+class ShellScannerSyncTest(unittest.TestCase):
+    """The text scanners must read quotes, substitutions and heredoc openers the way bash
+    does: a command the gate sees as one harmless word but bash runs as several is the hole
+    the readonly and docs default-deny exists to close. `nproc` is a harmless program that is
+    not on the allowlist, so the verdict on it is the verdict on the hidden command."""
+
+    HIDDEN = (
+        ("escaped single quote", "echo \\'a;{p};b\\'"),
+        ("escaped double quote", 'echo \\"a;{p};b\\"'),
+        ("command in arithmetic expansion", "echo $(( $({p}) ))"),
+        ("backtick in arithmetic expansion", "echo $(( `{p}` ))"),
+        ("escaped heredoc opener", "echo x\\<<W ; echo b\n{p}\nW"),
+        ("shift inside arithmetic expansion", "echo $((1<<W))\n{p}\nW"),
+        ("shift inside an arithmetic command", "((1<<W))\n{p}\nW"),
+        ("ansi-c quoted apostrophe", "echo $'\\'' ; {p} ; echo '\\'"),
+        ("process id before a plain quote", "echo $$'\\' ; {p} ; echo $$'\\'"),
+        ("quoted substitution in arithmetic expansion", "echo $(( '$({p})' ))"),
+        ("heredoc lookalike in an arithmetic body", "echo $(( 1<<'echo'\nx=$({p})\necho\n ))"),
+        ("closer inside a parameter expansion in arithmetic", "((a=1<<W${{x:-)}}))\n{p}\nW"),
+        ("unclosed ansi-c span behind a comment", "echo hi # $'\\'\necho $({p})"),
+        ("ansi-c opener in quotes nested in a parameter expansion",
+         "echo \"${{x:-\"$'\\'\"}}\" ; echo $({p}) # '"),
+    )
+    VISIBLE = (
+        "echo $(( 1 + 2 ))", "echo $((1<<2))", "echo $(( $(date) + 1 ))", "echo $(( (1+2)*3 ))",
+        "echo $'a\\'b'", "echo $'a\\nb'", "echo \\'quoted\\'", "echo a\\;b",
+        "cat <<EOF\nx\nEOF", "cat <<'EOF'\nit's\nEOF", "echo $(( 2 << 3 )) ; echo b",
+        "echo $$ ; echo $$'x'", "echo $(( $$ + 1 ))", 'echo "${x:-"a b"}" ; echo c',
+        'echo "${x:-$(date)}"', "echo $(( ${x:-)} + $[1+2] ))",
+        "echo a#b ${x#y} $# \"c # d\" 'e # f'",
+        "cat <<'EOF'\n# it's a comment\nEOF", "echo a # note\necho b # other",
+    )
+
+    def setUp(self):
+        self.proj = make_project(self)
+        self.cwd = str(self.proj)
+        patcher = unittest.mock.patch.object(pretool_gate, "orch_enabled", return_value=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def orch(self, command: str) -> int:
+        with contextlib.redirect_stderr(io.StringIO()):
+            return pretool_gate.orch_check_bash(command, self.cwd)
+
+    def test_a_command_bash_runs_is_refused_for_readonly_and_docs(self):
+        for profile in ("readonly", "docs"):
+            for label, form in self.HIDDEN:
+                with self.subTest(profile=profile, spelling=label):
+                    self.assertEqual(2, bash(profile, form.format(p="nproc"), self.cwd)[0])
+
+    def test_a_command_bash_runs_is_refused_on_the_orchestrator_path(self):
+        for label, form in self.HIDDEN:
+            with self.subTest(spelling=label):
+                self.assertEqual(2, self.orch(form.format(p="rm -rf app")))
+
+    def test_the_same_text_without_a_hidden_command_stays_allowed(self):
+        for command in self.VISIBLE:
+            for profile in ("readonly", "docs"):
+                with self.subTest(profile=profile, command=command):
+                    self.assertEqual(0, bash(profile, command, self.cwd)[0])
+            with self.subTest(profile="orchestrator", command=command):
+                self.assertEqual(0, self.orch(command))
+
+    def test_a_substitution_inside_an_arithmetic_expansion_is_a_command(self):
+        self.assertEqual(["rm x"], pretool_gate.command_substitutions("echo $(( $(rm x) ))"))
+        self.assertEqual(["rm x"], pretool_gate.command_substitutions('echo "$(( `rm x` ))"'))
+        self.assertEqual(["echo ')'", "rm x"],
+                         pretool_gate.command_substitutions("echo $(( $(echo ')') + $(rm x) ))"))
+        self.assertEqual([], pretool_gate.command_substitutions("echo $(( 1 + (2 * 3) ))"))
+        # `$((` that bash cannot read as arithmetic is a substitution holding a subshell
+        self.assertEqual(["(rm x) | (cat)"], pretool_gate.command_substitutions("echo $((rm x) | (cat))"))
+
+    def test_an_escaped_or_arithmetic_shift_is_no_heredoc_opener(self):
+        for command in ("echo a\\<<W\nrm x\nW", "echo $((1<<W))\nrm x\nW", "((1<<W))\nrm x\nW"):
+            with self.subTest(command=command):
+                self.assertEqual((command, []), pretool_gate.split_heredocs(command))
+        self.assertEqual([(False, "x")], pretool_gate.split_heredocs("cat <<W\nx\nW")[1])
+        # an even run of backslashes leaves the operator unescaped
+        self.assertEqual([(False, "rm x")], pretool_gate.split_heredocs("cat \\\\<<W\nrm x\nW")[1])
+
+    def test_a_process_id_before_an_apostrophe_opens_a_plain_quote(self):
+        text = "echo $$'\\' ; nproc ; echo $$'\\'"
+        self.assertEqual("echo $$QQQ ; nproc ; echo $$QQQ", pretool_gate.mask_quoted(text))
+        self.assertEqual(["x"], pretool_gate.command_substitutions("echo $$'\\' $(x) $$'\\'"))
+        self.assertIn("nproc", pretool_gate.gate_tokens(text))
+        self.assertEqual("echo $$'\\' $X $$'\\'",
+                         agent_gate.flatten_substitutions("echo $$'\\' $(a) $$'\\'"))
+
+    def test_a_quoted_substitution_in_arithmetic_is_still_a_command(self):
+        self.assertEqual(["nproc"], pretool_gate.command_substitutions("echo $(( '$(nproc)' ))"))
+
+    def test_text_after_a_hash_is_still_read_as_what_bash_runs(self):
+        # no comment model: each of these runs the push in bash, so each must stay visible
+        for command in ("echo a\\ #; git push origin main", "echo a\\;#; git push origin main",
+                        "echo a\\&#; git push origin main", "echo a\\|#; git push origin main",
+                        "echo a\\(#; git push origin main",
+                        "echo `echo a # x`; git push origin main",
+                        "cat <<EOF\n# $(git push origin main)\nEOF",
+                        "[[ $x =~ (#a) ]]; git push origin main",
+                        "echo $[ 1 # $(git push origin main) ]"):
+            with self.subTest(command=command):
+                self.assertTrue(pretool_gate.git_invokes(command, "push"))
+                self.assertTrue(agent_gate.program_denied(command, "readonly"))
+
+    def test_unmatched_arithmetic_openers_stay_inside_the_scan_budget(self):
+        command = "cat <<W\nx\nW\necho " + "(( " * 3000 + "\nx\n"
+        self.assertTrue(pretool_gate.too_complex(command))
+        self.assertFalse(pretool_gate.too_complex("cat <<W\nx\nW\necho $(( 1 + 2 )) (( 3 ))"))
+
+    def test_a_double_quoted_process_id_before_a_paren_is_text_but_the_span_pairs_as_bash_reads_it(self):
+        # bash expands "$$(a)" as the pid followed by "(a)", yet finds the closing quote as
+        # if `$(` opened a substitution: the span ends where bash ends it, nothing runs
+        self.assertEqual([], pretool_gate.command_substitutions('echo "$$(nproc)"'))
+        self.assertEqual(8, pretool_gate._dq_end('"$$(a)b" ; x', 0))
+        self.assertEqual(-1, pretool_gate._dq_end('"$$(a")b" ; x', 0))
+
+    def test_ansi_c_quoting_ends_at_the_unescaped_apostrophe(self):
+        masked = pretool_gate.mask_quoted("echo $'a\\'b;c' ; rm x")
+        self.assertTrue(masked.endswith("; rm x"))
+        self.assertNotIn("b;c", masked)
+        self.assertEqual(["rm x"], pretool_gate.command_substitutions("echo $'$(x\\')' $(rm x)"))
+        self.assertEqual(2, pretool_gate.pad_separators("echo $'\\'' ; nproc ; echo '\\'").count(";"))
+
+
+class TokenizerEdgeTest(unittest.TestCase):
+    """Smaller holes in the readers the orchestrator and subagent gates share."""
+
+    def setUp(self):
+        self.proj = make_project(self)
+        for repo in (self.proj / "src", self.proj / "docs" / "nested"):
+            (repo / ".git").mkdir(parents=True)
+            (repo / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+        patcher = unittest.mock.patch.object(pretool_gate, "orch_enabled", return_value=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def verdict(self, command: str) -> int:
+        payload = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(self.proj)}
+        with unittest.mock.patch.object(pretool_gate, "read_payload", return_value=payload), \
+                contextlib.redirect_stderr(io.StringIO()):
+            return pretool_gate.main()
+
+    def edit(self, path: str, cwd: str) -> int:
+        with contextlib.redirect_stderr(io.StringIO()):
+            return pretool_gate.orch_check_edit(path, cwd)
+
+    def test_a_unicode_digit_after_mindepth_is_no_number_and_raises_nothing(self):
+        for token in ("²", "٣", "1²"):
+            with self.subTest(token=token):
+                self.assertFalse(agent_gate.find_skips_start_points(["-mindepth", token]))
+        self.assertTrue(agent_gate.find_skips_start_points(["-mindepth", "1"]))
+        self.assertEqual(2, self.verdict("find .agentry -mindepth ² -delete"))
+
+    def test_the_git_bash_spelling_of_the_robocopy_move_flag_removes_sources(self):
+        for flag in ("/MOV", "/MOVE", "//MOV", "//MOVE", "//move", "/Mov"):
+            with self.subTest(flag=flag):
+                self.assertTrue(agent_gate.removes_sources("robocopy", ["app", "docs", flag]))
+        for flag in ("/E", "///MOVE", "/MOVES"):
+            with self.subTest(flag=flag):
+                self.assertFalse(agent_gate.removes_sources("robocopy", ["app", "docs", flag]))
+        self.assertEqual("unplaced", pretool_gate.orch_unplaced(
+            "robocopy app docs //MOVE /E", str(self.proj))[1])
+
+    def test_the_rsync_alias_for_removing_sources_is_recognised(self):
+        for flag in ("--remove-source-files", "--remove-sent-files", "--remove-sent"):
+            with self.subTest(flag=flag):
+                self.assertTrue(agent_gate.removes_sources("rsync", ["-a", flag, "app/", "docs/"]))
+        self.assertFalse(agent_gate.removes_sources("rsync", ["-a", "app/", "docs/"]))
+        self.assertEqual("unplaced", pretool_gate.orch_unplaced(
+            "rsync -a --remove-sent-files app/ docs/x/", str(self.proj))[1])
+
+    def test_a_repository_top_needs_a_head_or_a_gitdir_file(self):
+        root = self.proj / "docs" / "probe"
+        (root / "bare" / "deep").mkdir(parents=True)
+        (root / "bare" / ".git").mkdir()
+        self.assertEqual(os.path.normpath(self.proj / "src"),
+                         os.path.normpath(agent_gate.repo_top(str(self.proj / "src"))))
+        # the walk climbs past a `.git` that is no repository, to whatever real one lies above
+        self.assertNotEqual(os.path.normpath(root / "bare"),
+                            os.path.normpath(agent_gate.repo_top(str(root / "bare" / "deep")) or ""))
+        (root / "linked" / "deep").mkdir(parents=True)
+        (root / "linked" / ".git").write_text("gitdir: ../elsewhere\n", encoding="utf-8")
+        self.assertEqual(os.path.normpath(root / "linked"),
+                         os.path.normpath(agent_gate.repo_top(str(root / "linked" / "deep"))))
+        (root / "junk" / "deep").mkdir(parents=True)
+        (root / "junk" / ".git").write_text("not a gitfile\n", encoding="utf-8")
+        self.assertNotEqual(os.path.normpath(root / "junk"),
+                            os.path.normpath(agent_gate.repo_top(str(root / "junk" / "deep")) or ""))
+
+    def test_a_unc_place_has_no_repository_top(self):
+        for place in ("\\\\host\\share\\repo", "//host/share/repo"):
+            with self.subTest(place=place):
+                self.assertIsNone(agent_gate.repo_top(place))
+
+    def test_a_repository_without_a_head_is_no_repository_to_allow(self):
+        self.assertEqual(0, self.verdict("git -C docs/nested reset --hard"))
+        (self.proj / "docs" / "nested" / ".git" / "HEAD").unlink()
+        self.assertEqual(2, self.verdict("git -C docs/nested reset --hard"))
+
+    def test_a_checkout_reading_its_paths_from_a_file_writes_the_tree(self):
+        for args in (["--pathspec-from-file=list.txt"], ["--pathspec-from-file", "list.txt"],
+                     ["main", "--pathspec-from-file=list.txt"], ["--pathspec-from-fi=list.txt"]):
+            with self.subTest(args=args):
+                self.assertTrue(agent_gate.git_writes_tree("checkout", args))
+        self.assertEqual(["."], agent_gate.git_tree_paths("checkout", ["--pathspec-from-file=l"]))
+
+    def test_a_forced_switch_writes_the_tree_and_a_plain_switch_does_not(self):
+        for args in (["-f", "main"], ["--force", "main"], ["--discard-changes", "main"],
+                     ["-fc", "x"], ["--discard", "main"], ["main", "-f"]):
+            with self.subTest(args=args):
+                self.assertTrue(agent_gate.git_writes_tree("switch", args))
+        for args in (["main"], ["-c", "feature"], ["-C", "x"], ["--detach", "main"], ["-cfix"],
+                     ["-cf", "x"], ["--create", "x"], ["--force-create", "x"], ["-q", "main"], ["-"]):
+            with self.subTest(args=args):
+                self.assertFalse(agent_gate.git_writes_tree("switch", args))
+
+    def test_a_forced_switch_is_judged_at_the_top_of_its_repository(self):
+        (self.proj / "src" / ".claude" / "rules").mkdir(parents=True)
+        for command in ("git -C src switch -f main",
+                        "git -C src/.claude/rules switch --discard-changes main",
+                        "cd src/.claude && git switch -f x"):
+            with self.subTest(command=command):
+                self.assertEqual(2, self.verdict(command))
+        for command in ("git -C src switch main", "git -C src switch -c bugfix/task-0002",
+                        "git -C docs/nested switch -f main"):
+            with self.subTest(command=command):
+                self.assertEqual(0, self.verdict(command))
+
+    def test_a_leading_tilde_names_the_home_directory_as_the_file_tools_read_it(self):
+        home = tmproot.sandbox(self, "home-") / "home"
+        (home / ".claude" / "plans").mkdir(parents=True)
+        env = {"HOME": str(home), "USERPROFILE": str(home)}
+        with unittest.mock.patch.dict(os.environ, env):
+            for path in ("~/.claude/plans/x.md", "~\\.claude\\plans\\x.md"):
+                for cwd in ("", str(self.proj)):
+                    with self.subTest(path=path, cwd=cwd):
+                        self.assertEqual(0, self.edit(path, cwd))
+            for path in ("~/notes.md", "~", "~/.claude/settings.json"):
+                with self.subTest(path=path):
+                    self.assertEqual(2, self.edit(path, str(self.proj)))
+        for path in ("~notes.md", "app/~x.py"):
+            with self.subTest(path=path):
+                self.assertEqual(2, self.edit(path, str(self.proj)))
+        self.assertEqual(0, self.edit("docs/~x.md", str(self.proj)))
 
 
 class UnparseableMessageTest(unittest.TestCase):

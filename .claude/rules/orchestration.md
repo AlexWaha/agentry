@@ -988,6 +988,9 @@ profile). What each layer does and does not cover:
 
 **NOT COVERED - do not rely on it:**
 
+- **An exported `GIT_DIR`.** The orchestrator gate sees a `GIT_DIR`-style variable
+  only on the call itself, not one an earlier `export GIT_DIR=...` set, so such a
+  call is still placed by the directory it runs in.
 - **Dev `git config` and dev crashes.** A dev agent may still run
   `git config <key> <value>`, so `.git/config` (`core.hooksPath`,
   `core.fsmonitor`, `alias.*`) stays writable through git itself, despite the
@@ -1069,8 +1072,9 @@ profile). What each layer does and does not cover:
   calls that rewrite the working tree) and every redirect or `tee` target, each
   where it resolves: in the directory of its own command, after the `cd` before
   it. A git call that rewrites the WHOLE tree (`reset --hard|--merge|--keep`,
-  `stash` without a pathspec, `am`, `checkout -f`) is judged at the top of its
-  repository (the nearest directory above holding `.git`), not at the directory it
+  `stash` without a pathspec, `am`, `checkout -f`, `switch -f`) is judged at the top of
+  its repository (the nearest directory above holding a `.git` with a HEAD, or a
+  `gitdir:` file; a UNC place has none), not at the directory it
   was started from, so `git -C src/.claude/rules reset --hard` is a write to
   `src/`; `--git-dir`, `--work-tree`, `-c core.worktree` and a `GIT_DIR`-style
   variable on such a call refuse it, and so does a start with no repository
