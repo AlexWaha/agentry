@@ -20,7 +20,7 @@ Wired to Claude Code's `PreToolUse` event (matchers: Bash, Edit|Write|MultiEdit|
   - a code file is edited while the active task sits in the read-only `review`
     stage (bookkeeping under .claude/, .agentry/ and docs/ is always allowed);
   - the ORCHESTRATOR (main thread) writes outside its bookkeeping allowlist
-    (.claude/, .agentry/, docs/, README*, root CLAUDE.md) - config block
+    (.claude/, .agentry/, docs/ of the project root, README*, root CLAUDE.md) - config block
     pipeline.json "orchestrator_gate". The orchestrator formalizes, delegates,
     verifies and synthesizes; it never authors code. Subagents are exempt
     (their own frontmatter hooks run agent_gate.py profiles instead): when the
@@ -1464,7 +1464,7 @@ ORCH_ALLOW_PREFIXES = (".claude/", ".agentry/", "docs/")
 README_RE = re.compile(r"(^|[\\/])readme(\.(md|rst|txt))?$", re.IGNORECASE)
 ORCH_SED_RE = re.compile(r"\bsed\s+(-\w*\s+)*-i", re.IGNORECASE)
 ORCH_TEE_RE = re.compile(r"\btee\s+(?:-\w+\s+)*(?P<t>[^\s;|&]+)", re.IGNORECASE)
-ORCH_PATCH_RE = re.compile(r"(^|[\s;|&])(patch\b|git\s+apply\b)", re.IGNORECASE)
+ORCH_PATCH_RE = re.compile(r"(^|[\s;|&])(patch\b|git\s+apply\b|git\s+am\b)", re.IGNORECASE)
 
 
 def normalize(path: str) -> str:
@@ -1646,43 +1646,55 @@ def orch_allowed_path(file_path: str, directory: bool = False) -> bool:
     anything else - `rm -rf docs` and `mv .agentry x` remove it."""
     if is_unc(file_path):
         return False
+    if README_RE.search(normalize(file_path)):
+        return True
+    p = Path(file_path)
+    if not p.is_absolute():
+        p = state.ROOT / p
     try:
-        low = normalize(file_path)
-        if README_RE.search(low):
-            return True
-        p = Path(file_path)
-        if not p.is_absolute():
-            p = state.ROOT / p
-        try:
-            rel = p.resolve().relative_to(state.ROOT.resolve()).as_posix()
-        except ValueError:
-            # outside the project root: only the harness plan area is legal
-            # (under_home_claude() already handled the rest of ~/.claude/)
-            home_plans = (Path.home() / ".claude" / "plans").resolve()
-            rp = p.resolve()
-            return rp == home_plans or home_plans in rp.parents
-        tree = rel.lower() + "/" if directory else rel.lower()
-        if any(tree.startswith(prefix) for prefix in ORCH_ALLOW_PREFIXES):
-            return True
-        if rel.lower() == "claude.md":
-            return True
-        import fnmatch
-        for pattern in orch_cfg().get("extra_allow", []):
-            if fnmatch.fnmatch(rel, str(pattern)) or fnmatch.fnmatch(rel.lower(), str(pattern).lower()):
-                return True
-        return False
+        root = state.ROOT.resolve()
     except (OSError, ValueError):
-        return True  # fail-open
+        return True  # fail-open: the project root itself cannot be resolved
+    # A path the OS cannot resolve (an embedded NUL) is judged as written, against the root as
+    # written: it must not slip through as an error.
+    try:
+        real = p.resolve()
+    except (OSError, ValueError):
+        real, root = Path(os.path.normpath(p)), Path(os.path.normpath(state.ROOT))
+    try:
+        rel = real.relative_to(root).as_posix()
+    except ValueError:
+        # outside the project root: only the harness plan area is legal
+        # (under_home_claude() already handled the rest of ~/.claude/)
+        home_plans = (Path.home() / ".claude" / "plans").resolve()
+        return real == home_plans or home_plans in real.parents
+    tree = rel.lower() + "/" if directory else rel.lower()
+    if any(tree.startswith(prefix) for prefix in ORCH_ALLOW_PREFIXES):
+        return True
+    if rel.lower() == "claude.md":
+        return True
+    import fnmatch
+    for pattern in orch_cfg().get("extra_allow", []):
+        if fnmatch.fnmatch(rel, str(pattern)) or fnmatch.fnmatch(rel.lower(), str(pattern).lower()):
+            return True
+    return False
 
 
-def orch_check_edit(file_path: str) -> int:
+def orch_check_edit(file_path: str, cwd: str = "") -> int:
+    """Verdict on an Edit/Write of the main thread. A relative path lands where the payload
+    cwd puts it (the session's directory moves with a `cd`), so it is joined onto an absolute
+    cwd the way path_forms() does and judged there; with no usable cwd it is judged against the
+    project root."""
     if not orch_enabled():
         return allow()
-    if orch_allowed_path(file_path):
+    judged = file_path
+    if cwd and os.path.isabs(cwd) and not Path(file_path).is_absolute():
+        judged = os.path.join(cwd, file_path)
+    if orch_allowed_path(judged):
         return allow()
     trees = ", ".join(ORCH_ALLOW_PREFIXES)
     return deny(f"Orchestrator never writes code: '{file_path}' is outside the bookkeeping "
-                f"allowlist ({trees}, README*, root CLAUDE.md). Dispatch "
+                f"allowlist ({trees} of the project root, README*, root CLAUDE.md). Dispatch "
                 f"the owning agent via the Agent tool instead. (orchestrator_gate - see "
                 f".claude/rules/orchestration.md)")
 
@@ -1750,7 +1762,7 @@ def orch_allow_note() -> str:
     `extra_allow` patterns when it has any."""
     extra = orch_cfg().get("extra_allow", [])
     extra = [str(p) for p in extra] if isinstance(extra, list) else []
-    note = f"{', '.join(ORCH_ALLOW_PREFIXES)}, README*, root CLAUDE.md"
+    note = f"{', '.join(ORCH_ALLOW_PREFIXES)} of the project root, README*, root CLAUDE.md"
     return note + (f", and by this project's extra_allow: {', '.join(extra)}" if extra else "")
 
 
@@ -4131,9 +4143,11 @@ def trunk_freeze_deny(target: str) -> int:
 def is_bookkeeping(path: str) -> bool:
     # .agentry/ carries the work product (tasks, plans, specs,
     # state); it is bookkeeping for the same reason .claude/ is.
-    # Same question as orch_allowed_path(), so the same answers: README files and
-    # the root CLAUDE.md are the documents the docs profile owns, and `..` is
-    # resolved first so `docs/../src/a.py` cannot ride the docs/ prefix.
+    # The docs profile's question, not the orchestrator's: the trees match at ANY depth
+    # (`some/repo/.claude/rules/x.md` is bookkeeping here, and not for orch_allowed_path(),
+    # which anchors them at the project root). README files and the root CLAUDE.md are
+    # the documents the docs profile owns, and `..` is resolved first so
+    # `docs/../src/a.py` cannot ride the docs/ prefix.
     p = normalize(path)
     return (any(p.startswith(x) or "/" + x in p for x in ORCH_ALLOW_PREFIXES)
             or bool(README_RE.search(p)) or is_root_claude_md(path))
@@ -4600,7 +4614,7 @@ def handle_edit(file_path: str, content: str = "", orch: bool = False, cwd: str 
                     "hyphen '-' everywhere - code, comments, docs, strings. (global rule)")
 
     if orch:
-        code = orch_check_edit(file_path)
+        code = orch_check_edit(file_path, cwd)
         if code != 0:
             return code
 

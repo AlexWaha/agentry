@@ -413,6 +413,14 @@ class DefaultDenyBashTest(unittest.TestCase):
         "timeout 5 python docs/forge.py",
         "sudo -u root git log",
         "CLAUDE_PROJECT_DIR=docs python \"$CLAUDE_PROJECT_DIR/plugin/tools/memory/memory.py\" --query x",
+        # a quoted parenthesis inside a substitution must not hide the command behind it
+        'echo $(echo "(") ; nproc',
+        'echo $(echo ")") ; nproc',
+        'echo $(echo "(") ; cp x app/y.py',
+        "echo $(echo '(') ; nproc",
+        "echo `echo \"(\"` ; nproc",
+        "cat <<'EOF'\n$(\nEOF\nnproc",
+        "cat <<'EOF'\n$(\nEOF\ncp x app/y.py",
     )
     ALLOWED = (
         "ls -la docs", "cat docs/a.md", "head -n 5 docs/a.md | wc -l", "grep -rn forge docs",
@@ -436,6 +444,8 @@ class DefaultDenyBashTest(unittest.TestCase):
         "jq . .agentry/pipeline.json", "git log --oneline | head -3", "cat docs/a.md 2>&1",
         "echo a; echo b", "if [ -f docs/a.md ]; then cat docs/a.md; fi",
         "xargs -n1 echo", "ls | wc -l",
+        'echo $(echo "(") ; echo b', 'x=$(grep -c "it(" docs/a.md); echo $x',
+        "cat <<'EOF'\n$(\nEOF\necho b",
     )
 
     def setUp(self):
@@ -869,6 +879,66 @@ class OrchestratorShellWriterTest(unittest.TestCase):
         "unlink app/x # don't",
         "dd if=a of=app/x # don't",
         "rsync -a a app/ # don't",
+        # a quoted parenthesis inside a substitution does not hide the writer behind it
+        'echo $(echo "(") ; cp x app/y.py',
+        'echo $(echo ")") ; rm -f app/main.py',
+        "echo $(echo '(') ; touch app/y.py",
+        "cat <<'EOF'\n$(\nEOF\ncp x app/y.py",
+        # a git call that rewrites the whole tree is judged at the top of its repository
+        "git -C src reset --hard",
+        "git -C src reset --merge",
+        "git -C src reset --keep HEAD~1",
+        "git -C src/.claude/rules reset --hard",
+        "git -C src/plugin stash",
+        "git -C src stash -u",
+        "git -C src stash pop",
+        "git -C src checkout -f",
+        "git -C src checkout -f main",
+        "git -C src checkout --force main",
+        "git -C src checkout -fq main",
+        "git -C src checkout -f -- ",
+        "cd src/.claude/rules && git reset --hard",
+        "cd docs/technical && git stash -u",
+        "cd src && git stash apply",
+        "git -C src am x.patch",
+        "git am x.patch",
+        "cd docs && git am x.patch",
+        "GIT_DIR=src/.git git reset --hard",
+        "GIT_WORK_TREE=docs git reset --hard",
+        "git --git-dir=src/.git reset --hard",
+        "git --work-tree=docs reset --hard",
+        "git -c core.worktree=docs reset --hard",
+        "git -C docs --git-dir=src/.git stash",
+        # a whole-tree writer with no repository around it cannot be placed
+        "git -C docs reset --hard",
+        "cd docs && git reset --merge",
+        # an option that undoes a flag undoes the index-only form
+        "git rm --cached --no-cached app/x.py",
+        "git rm --no-cached --cached app/x.py",
+        "git restore --staged --no-staged app/x.py",
+        # curl joins --output-dir to -o only
+        "curl --output-dir docs -D app/h.txt http://h/x",
+        "curl --output-dir docs --dump-header app/h.txt http://h/x",
+        "curl --output-dir docs -c app/jar http://h/x",
+        "curl --output-dir docs --cookie-jar app/jar http://h/x",
+        "curl --output-dir docs --trace app/t.txt http://h/x",
+        "curl --output-dir docs --trace-ascii app/t.txt http://h/x",
+        # a delete of a start point is judged on the start point itself
+        "find .agentry -delete",
+        "find docs -delete",
+        "find .claude -name x -delete",
+        "find .agentry -name x -exec rm {} \\;",
+        "find .agentry -exec rm -rf {} +",
+        "find docs -execdir rmdir {} \\;",
+        "find .agentry -mindepth 0 -delete",
+        # a writer that removes its sources is refused, its sources are never judged
+        "rsync -a --remove-source-files app/ docs/x/",
+        "rsync -a --remove-source app/ docs/x/",
+        "tar -cf docs/x.tar --remove-files app",
+        "tar --create --file=docs/x.tar --remove-files app",
+        "robocopy app docs /MOV",
+        "robocopy app docs /E /MOVE",
+        "robocopy app docs /mov",
     )
     ALLOWED = (
         "cp x .claude/rules/",
@@ -916,7 +986,9 @@ class OrchestratorShellWriterTest(unittest.TestCase):
         "find .claude -exec cp {} docs/ \\;",
         "find .claude -exec grep x {} \\;",
         "find .claude -fprint .agentry/out.txt",
-        "find .agentry -name x -exec rm {} \\;",
+        "find .agentry -mindepth 1 -name x -exec rm {} \\;",
+        "find .agentry -mindepth 1 -delete",
+        "find docs -mindepth 2 -name '*.tmp' -delete",
         "find . -exec grep x {} +",
         "find app -name '*.py'",
         "rsync -a tmp/x/ .claude/",
@@ -959,6 +1031,17 @@ class OrchestratorShellWriterTest(unittest.TestCase):
         "git reset --soft HEAD~1",
         "git stash list",
         "git stash show",
+        "git checkout main --",
+        "git -C src checkout main --",
+        "git checkout -b bugfix/task-0001 --",
+        "git -C src checkout -q main && git -C src merge -q --no-ff bugfix/task-0001 -m Merge",
+        "git -C src checkout -b bugfix/task-0002",
+        "git -C src add -A",
+        "git -C src merge main",
+        "git -C src reset --soft HEAD~1",
+        "git -C src reset HEAD -- x.py",
+        "git -C src stash list",
+        "git rm --cached -- docs/a.md --no-quiet",
         # a substitution is a body of its own, and the command around it is read as written
         'out=$(python "$X/a.py" 2>&1)',
         'out=$(python "$AGENTRY_ROOT/tools/pipeline/advance.py" --task task-0001 2>&1); '
@@ -967,6 +1050,9 @@ class OrchestratorShellWriterTest(unittest.TestCase):
         'd=$(cd "$D" && pwd)',
         "curl --output-dir docs -o a.json http://h/x",
         "curl --output-dir docs -O http://h/x",
+        "curl --output-dir app -D docs/h.txt http://h/x",
+        "curl --output-dir app -c docs/jar -o ../docs/a.json http://h/x",
+        "curl --output-dir app --trace-ascii docs/t.txt http://h/x",
         "wget --version",
         "git clean -n",
         "git status",
@@ -1099,10 +1185,11 @@ class OrchestratorShellWriterTest(unittest.TestCase):
                 (Path(self.proj) / "docs" / "x.md").as_posix(),
                 (Path(self.proj) / ".claude" / "x.md").as_posix())
 
-    def edit_verdict(self, tool: str, path: str, config: dict | None = None) -> int:
+    def edit_verdict(self, tool: str, path: str, config: dict | None = None,
+                     cwd: str | None = None) -> int:
         field = "content" if tool == "Write" else "new_string"
         payload = {"tool_name": tool, "tool_input": {"file_path": path, field: "x"},
-                   "cwd": str(self.proj)}
+                   "cwd": str(self.proj) if cwd is None else cwd}
         with unittest.mock.patch.object(pretool_gate, "read_payload", return_value=payload), \
                 contextlib.redirect_stderr(io.StringIO()):
             if config is None:
@@ -1141,6 +1228,47 @@ class OrchestratorShellWriterTest(unittest.TestCase):
         self.assertEqual(2, self.main_thread("cd src && cp a .claude/x.md"))
         self.assertEqual(0, self.main_thread("cd docs && cp a x.md"))
 
+    def test_a_relative_edit_path_is_judged_against_the_payload_cwd(self):
+        app, docs = (self.proj / "app").as_posix(), (self.proj / "docs").as_posix()
+        cases = ((app, "docs/x.py", 2), (app, "x.md", 2), (app, "../docs/x.md", 0),
+                 (docs, "x.md", 0), (docs, "../app/x.py", 2), (docs, "README.md", 0),
+                 ("", "docs/x.md", 0), ("", "app/x.py", 2), ("relative/dir", "docs/x.md", 0))
+        for tool in ("Edit", "Write"):
+            for cwd, path, expected in cases:
+                with self.subTest(tool=tool, cwd=cwd, path=path):
+                    self.assertEqual(expected, self.edit_verdict(tool, path, cwd=cwd))
+
+    def test_the_edit_refusal_still_names_the_path_as_written(self):
+        err = io.StringIO()
+        app = (self.proj / "app").as_posix()
+        payload = {"tool_name": "Write", "tool_input": {"file_path": "docs/x.py", "content": "x"},
+                   "cwd": app}
+        with unittest.mock.patch.object(pretool_gate, "read_payload", return_value=payload), \
+                contextlib.redirect_stderr(err):
+            self.assertEqual(2, pretool_gate.main())
+        self.assertIn("'docs/x.py'", err.getvalue())
+
+    def test_a_path_the_os_cannot_resolve_is_judged_as_written_not_allowed(self):
+        for path in ("app/x\x00.py", "src/docs/x\x00.py", "x\x00.py"):
+            with self.subTest(path=path):
+                self.assertFalse(pretool_gate.orch_allowed_path(path))
+                self.assertEqual(2, self.edit_verdict("Write", path))
+        for path in ("docs/x\x00.py", ".claude/rules/x\x00.md", ".agentry/x\x00"):
+            with self.subTest(path=path):
+                self.assertTrue(pretool_gate.orch_allowed_path(path))
+
+    def test_the_gate_stays_open_only_when_the_project_root_cannot_be_resolved(self):
+        with unittest.mock.patch.object(state, "ROOT", Path("bad\x00root")):
+            self.assertTrue(pretool_gate.orch_allowed_path("app/x.py"))
+
+    def test_the_refusal_says_the_trees_are_those_of_the_project_root(self):
+        text = self.refusal_text("cp a app/")
+        self.assertIn("of the project root", text)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            pretool_gate.orch_check_edit("app/x.py")
+        self.assertIn("of the project root", err.getvalue())
+
     def test_extra_allow_entries_and_home_plans_stay_allowed(self):
         config = {"enabled": True, "extra_allow": [".deploy", ".deploy/*", "tmp", "tmp/*"]}
         for path in (".deploy", ".deploy/agentry-local/plugin/x.py", "tmp", "tmp/snap/x.py"):
@@ -1164,6 +1292,175 @@ class OrchestratorShellWriterTest(unittest.TestCase):
         with unittest.mock.patch.object(pretool_gate, "read_payload", return_value=payload), \
                 contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(0, pretool_gate.main())
+
+
+class OrchestratorGitTreeTest(unittest.TestCase):
+    """A git call that rewrites the WHOLE working tree (reset --hard|--merge|--keep, stash,
+    am, checkout -f) is judged at the top of the repository it runs in, however deep the
+    directory it was started from: a repository above the allowlist is not the
+    orchestrator's to rewrite. The calls that move a branch or touch the index
+    (checkout, merge, add, reset --soft) stay as they were."""
+
+    def setUp(self):
+        self.proj = make_project(self)
+        (self.proj / "src" / ".git").mkdir()
+        (self.proj / "docs" / "nested" / ".git").mkdir(parents=True)
+        (self.proj / "src" / ".claude" / "rules").mkdir(parents=True)
+        (self.proj / "docs" / "technical").mkdir()
+        patcher = unittest.mock.patch.object(pretool_gate, "orch_enabled", return_value=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def verdict(self, command: str, cwd: str | None = None) -> int:
+        payload = {"tool_name": "Bash", "tool_input": {"command": command},
+                   "cwd": str(self.proj) if cwd is None else cwd}
+        with unittest.mock.patch.object(pretool_gate, "read_payload", return_value=payload), \
+                contextlib.redirect_stderr(io.StringIO()):
+            return pretool_gate.main()
+
+    def test_the_top_of_a_repository_is_the_nearest_directory_holding_a_dot_git(self):
+        self.assertEqual(str(self.proj / "src"),
+                         os.path.normpath(agent_gate.repo_top(str(self.proj / "src" / ".claude" / "rules"))))
+        self.assertEqual(str(self.proj / "docs" / "nested"),
+                         os.path.normpath(agent_gate.repo_top(str(self.proj / "docs" / "nested"))))
+
+    def test_a_tree_rewriter_started_below_the_repository_top_is_refused(self):
+        for command in ("git -C src/.claude/rules reset --hard", "git -C src/.claude/rules stash",
+                        "cd src/.claude/rules && git reset --hard",
+                        "cd src/.claude/rules && git stash -u", "git -C src reset --hard",
+                        "git -C src/.claude checkout -f main", "git -C src/.claude am x.patch"):
+            with self.subTest(command=command):
+                self.assertEqual(2, self.verdict(command))
+
+    def test_a_tree_rewriter_in_a_repository_the_allowlist_holds_is_allowed(self):
+        for command in ("git -C docs/nested reset --hard", "cd docs/nested && git stash -u",
+                        "git -C docs/nested checkout -f main"):
+            with self.subTest(command=command):
+                self.assertEqual(0, self.verdict(command))
+
+    def test_a_tree_rewriter_with_no_repository_to_place_is_refused(self):
+        with unittest.mock.patch.object(agent_gate, "repo_top", return_value=None):
+            for command in ("git reset --hard", "cd docs/nested && git stash", "git checkout -f"):
+                with self.subTest(command=command):
+                    self.assertEqual("unplaced", pretool_gate.orch_unplaced(command, str(self.proj))[1])
+
+    def test_a_call_that_moves_the_repository_is_refused(self):
+        for command in ("GIT_DIR=src/.git git -C docs/nested reset --hard",
+                        "git --git-dir=src/.git -C docs/nested reset --hard",
+                        "git --work-tree=docs/nested reset --hard",
+                        "git -c core.worktree=docs reset --hard",
+                        "GIT_WORK_TREE=docs/nested git -C docs/nested stash",
+                        "GIT_INDEX_FILE=x git -C docs/nested reset --hard"):
+            with self.subTest(command=command):
+                self.assertEqual(2, self.verdict(command))
+
+    def test_the_branch_and_index_calls_the_pipeline_runs_stay_allowed(self):
+        for command in ("git -C src checkout -q main", "git -C src checkout -b bugfix/task-0002",
+                        "git -C src checkout -q main && git -C src merge -q --no-ff "
+                        "bugfix/task-0001 -m Merge", "git -C src add -A", "git -C src merge main",
+                        "git -C src reset --soft HEAD~1", "git -C src stash list",
+                        "git -C src checkout main --", "git -C src status"):
+            with self.subTest(command=command):
+                self.assertEqual(0, self.verdict(command), command)
+
+    def test_git_am_is_read_as_a_patch_application(self):
+        for command in ("git am x.patch", "cd docs && git am --abort", "echo x | git am"):
+            with self.subTest(command=command):
+                self.assertRegex(command, pretool_gate.ORCH_PATCH_RE)
+                self.assertEqual(2, self.verdict(command))
+        self.assertEqual(2, self.verdict("git -C src am x.patch"))
+        self.assertIsNone(pretool_gate.ORCH_PATCH_RE.search("git amend"))
+        self.assertIsNone(pretool_gate.ORCH_PATCH_RE.search("git log --author=am"))
+
+    def test_a_checkout_with_an_empty_tail_after_the_separator_names_no_path(self):
+        for args in (["main", "--"], ["--"], ["-b", "x", "--"], ["-q", "main", "--"]):
+            with self.subTest(args=args):
+                self.assertIsNone(agent_gate.checkout_paths(args))
+                self.assertFalse(agent_gate.git_writes_tree("checkout", args))
+        self.assertEqual(["x.py"], agent_gate.checkout_paths(["--", "x.py"]))
+        self.assertEqual(["x.py"], agent_gate.checkout_paths(["main", "--", "x.py"]))
+        self.assertEqual(["."], agent_gate.checkout_paths(["."]))
+
+    def test_a_forced_checkout_is_a_tree_write_and_a_branch_switch_is_not(self):
+        for args in (["-f"], ["-f", "main"], ["--force", "main"], ["-fq", "main"], ["-qf", "main"],
+                     ["--for", "main"], ["-f", "--"], ["main", "-f"]):
+            with self.subTest(args=args):
+                self.assertTrue(agent_gate.git_writes_tree("checkout", args))
+        for args in (["main"], ["-b", "feature"], ["-bfeature", "main"], ["-q", "main"],
+                     ["--detach", "main"], ["-B", "x", "main"], ["-bfix/x"]):
+            with self.subTest(args=args):
+                self.assertFalse(agent_gate.git_writes_tree("checkout", args))
+
+    def test_the_trunk_freeze_still_reads_the_flows_of_a_task_tree(self):
+        for sub, args in (("merge", ["main"]), ("commit", ["-m", "x"]), ("stash", ["list"]),
+                          ("reset", ["--soft", "HEAD~1"]), ("checkout", ["-b", "x"]),
+                          ("add", ["-A"])):
+            with self.subTest(sub=sub):
+                self.assertFalse(agent_gate.git_writes_tree(sub, args))
+        for sub, args in (("stash", []), ("stash", ["pop"]), ("reset", ["--hard"]),
+                          ("am", ["x.patch"]), ("checkout", ["-f"])):
+            with self.subTest(sub=sub, args=args):
+                self.assertTrue(agent_gate.git_writes_tree(sub, args))
+        tree = str(self.proj / "src")
+        found = list(agent_gate.trunk_write_operands("git stash -u", tree))
+        self.assertEqual([(".", [tree])], [(tok, [os.path.normpath(d) for d in dirs])
+                                           for tok, dirs in found])
+        self.assertEqual([], list(agent_gate.trunk_write_operands("git merge main", tree)))
+
+    def test_an_option_that_undoes_the_index_only_flag_makes_the_call_a_tree_write(self):
+        for sub, args in (("rm", ["--cached", "--no-cached", "app/x.py"]),
+                          ("rm", ["--no-cached", "--cached", "app/x.py"]),
+                          ("restore", ["--staged", "--no-staged", "app/x.py"]),
+                          ("restore", ["--staged", "--no-overlay", "app/x.py"])):
+            with self.subTest(args=args):
+                self.assertFalse(agent_gate.git_index_only(sub, args))
+        for sub, args in (("rm", ["--cached", "app/x.py"]), ("rm", ["--cached", "--", "--no-x"]),
+                          ("restore", ["--staged", "--", "app/x.py"]),
+                          ("restore", ["--staged", "app/x.py"])):
+            with self.subTest(args=args):
+                self.assertTrue(agent_gate.git_index_only(sub, args))
+
+    def test_curl_joins_the_output_directory_to_the_output_flags_only(self):
+        url = "http://h/x"
+        self.assertEqual([os.path.join("d", "a.json")],
+                         agent_gate.curl_targets(["--output-dir", "d", "-o", "a.json", url]))
+        self.assertEqual([os.path.join("d", "a.json")],
+                         agent_gate.curl_targets(["--output-dir=d", "--output", "a.json", url]))
+        self.assertEqual(["h.txt"], agent_gate.curl_targets(["--output-dir", "d", "-D", "h.txt", url]))
+        self.assertEqual(["jar"], agent_gate.curl_targets(["--output-dir", "d", "-c", "jar", url]))
+        self.assertEqual(["t.txt"], agent_gate.curl_targets(["--output-dir", "d", "--trace", "t.txt", url]))
+        self.assertEqual(["t.txt"],
+                         agent_gate.curl_targets(["--output-dir", "d", "--trace-ascii", "t.txt", url]))
+        self.assertEqual(["h.txt", "jar", "d"],
+                         [str(t) for t in agent_gate.curl_targets(
+                             ["--output-dir", "d", "-D", "h.txt", "-c", "jar", "-O", url])])
+        self.assertEqual(["h.txt"], agent_gate.curl_targets(["-D", "h.txt", "-o", "-", url]))
+
+    def test_a_find_start_point_is_a_directory_only_when_the_find_skips_it(self):
+        def starts(args):
+            paths, _ = agent_gate.orch_find_targets(args, str(self.proj))
+            return [(str(t), isinstance(t, agent_gate.Dir)) for t in paths]
+
+        self.assertEqual([(".agentry", False)], starts([".agentry", "-delete"]))
+        self.assertEqual([(".agentry", True)], starts([".agentry", "-mindepth", "1", "-delete"]))
+        self.assertEqual([(".agentry", True)], starts([".agentry", "-mindepth", "2", "-delete"]))
+        self.assertEqual([(".agentry", False)], starts([".agentry", "-mindepth", "0", "-delete"]))
+        self.assertEqual([(".agentry", False)], starts([".agentry", "-exec", "rm", "{}", ";"]))
+        self.assertEqual([(".agentry", True)],
+                         starts([".agentry", "-mindepth", "1", "-exec", "rm", "{}", ";"]))
+        self.assertEqual([(".claude", True)], starts([".claude", "-exec", "touch", "{}", ";"]))
+        self.assertEqual([], starts([".agentry", "-exec", "grep", "x", "{}", ";"]))
+
+    def test_a_writer_that_removes_its_sources_is_refused_as_a_writer_of_unjudged_paths(self):
+        for command in ("rsync -a --remove-source-files app/ docs/x/",
+                        "rsync -a --remove-source app/ docs/x/",
+                        "tar -cf docs/x.tar --remove-files app", "robocopy app docs /MOV",
+                        "robocopy app docs /MOVE /E", "robocopy app docs /Mov"):
+            with self.subTest(command=command):
+                self.assertEqual("unplaced", pretool_gate.orch_unplaced(command, str(self.proj))[1])
+        for command in ("rsync -a app/ docs/x/", "tar -cf docs/x.tar app", "robocopy app docs /E"):
+            with self.subTest(command=command):
+                self.assertEqual(("", ""), pretool_gate.orch_unplaced(command, str(self.proj)))
 
 
 class UnparseableMessageTest(unittest.TestCase):

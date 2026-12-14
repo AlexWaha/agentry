@@ -873,7 +873,13 @@ def flatten_substitutions(command: str) -> str:
     replaced by SUBST_WORD, quoting respected as in pretool_gate.command_substitutions.
     shlex does not know a substitution: `level=$(python x.py --show)` tokenises into an
     assignment followed by a bogus argv0 `x.py`. The bodies are judged on their own,
-    through nested_command_bodies."""
+    through nested_command_bodies.
+
+    The end of a `$( ... )` is found the way command_substitutions finds it (quotes pair up
+    inside the body, so a `(` or `)` in one is text), counting parentheses alone only when
+    the quotes do not pair. A heredoc body is data and is dropped first, so an unbalanced
+    `$(` written in one does not swallow the command behind the heredoc."""
+    command = pretool_gate.strip_heredocs(command)
     out, i, n, dq = [], 0, len(command), False
     while i < n:
         ch = command[i]
@@ -895,10 +901,12 @@ def flatten_substitutions(command: str) -> str:
             i = n if j < 0 else j + 1
         elif (ch in "$<>" and command.startswith(ch + "(", i) and (ch == "$" or not dq)
               and not command.startswith("$((", i)):
-            depth, j = 1, i + 2
-            while j < n and depth:
-                depth += (command[j] == "(") - (command[j] == ")")
-                j += 1
+            j = pretool_gate._subst_end(command, i + 2)
+            if j < 0:
+                depth, j = 1, i + 2
+                while j < n and depth:
+                    depth += (command[j] == "(") - (command[j] == ")")
+                    j += 1
             out.append(SUBST_WORD if ch == "$" else PROCESS_SUBST_WORD)
             i = j
         else:
@@ -1143,9 +1151,12 @@ RESET_TREE_OPTIONS = ("--hard", "--merge", "--keep")
 def checkout_paths(args: list) -> list | None:
     """The paths a `git checkout` restores, [] when it names none (the whole tree), None when it
     switches or creates a branch and touches no path: `checkout main`, `checkout -b name`.
-    `checkout .`, `checkout <ref> <path>` and `checkout -- <path>` restore paths."""
+    `checkout .`, `checkout <ref> <path>` and `checkout -- <path>` restore paths. A `--` with
+    nothing after it names no path: `checkout main --` is the branch switch it spells."""
     if "--" in args:
-        return args[args.index("--") + 1:]
+        tail = args[args.index("--") + 1:]
+        if tail:
+            return tail
     if any(is_long_option_prefix(t.partition("=")[0], "--orphan") if t.startswith("--")
            else ("b" in t[1:] or "B" in t[1:])
            for t in args if t.startswith("-") and t != "-"):
@@ -1159,14 +1170,29 @@ def checkout_paths(args: list) -> list | None:
     return None
 
 
+def checkout_forced(args: list) -> bool:
+    """Whether a `git checkout` carries `-f` / `--force`, which throws local changes away
+    even when it only switches branch. A short cluster is read up to a `b` / `B`, whose
+    value is glued behind it (`-bfeature` names a branch, not the flag `f`)."""
+    for tok in args:
+        if tok == "--":
+            return False
+        if tok.startswith("--"):
+            if is_long_option_prefix(tok.partition("=")[0], "--force"):
+                return True
+        elif tok.startswith("-") and len(tok) > 1 and "f" in re.split("[bB]", tok[1:], maxsplit=1)[0]:
+            return True
+    return False
+
+
 def git_writes_tree(sub: str, args: list) -> bool:
     """Whether `git SUB ARGS` rewrites working-tree files: restore, apply, am, clean, rm,
-    mv, `checkout` of paths (not of a branch), `reset --hard`, `stash` (push, pop, apply),
-    except the read-only forms."""
+    mv, `checkout` of paths (not of a branch) or with `-f`, `reset --hard`, `stash` (push,
+    pop, apply), except the read-only forms."""
     if sub in TRUNK_GIT_WRITERS:
         return not any(tok in TRUNK_GIT_READ_FORMS.get(sub, ()) for tok in args)
     if sub == "checkout":
-        return checkout_paths(args) is not None
+        return checkout_forced(args) or checkout_paths(args) is not None
     if sub == "reset":
         return any(is_long_option_prefix(t.partition("=")[0], o)
                    for t in args if t.startswith("--") for o in RESET_TREE_OPTIONS)
@@ -1312,16 +1338,21 @@ def unzip_targets(args: list) -> list:
 
 def curl_targets(args: list) -> list:
     """The files a curl writes (`-o`, `-D`, `-c` and their long forms) or, for `-O`, the
-    directory it saves into."""
-    outdirs = option_values(args, "", ("--output-dir",))
-    files = [f for f in option_values(args, "oDc", ("--output", "--dump-header", "--cookie-jar",
-                                                    "--trace", "--trace-ascii")) if f != "-"]
+    directory it saves into. `--output-dir` moves `-o` and `-O` only: the header dump, the
+    cookie jar and the trace files are written where they are named."""
+    # `--output` abbreviates `--output-dir` by prefix, but curl takes the exact name as itself
+    outdirs = option_values([t for t in args if t.partition("=")[0] != "--output"], "",
+                            ("--output-dir",))
+    outputs = [f for f in option_values(args, "o", ("--output",)) if f != "-"]
+    others = [f for f in option_values(args, "Dc", ("--dump-header", "--cookie-jar", "--trace",
+                                                    "--trace-ascii")) if f != "-"]
     remote = any(t in ("--remote-name", "--remote-name-all") or (
         t.startswith("-") and not t.startswith("--") and "O" in t[1:]) for t in args)
     if not outdirs:
-        return files + ([Dir(".")] if remote else [])
-    joined = [os.path.join(d, f) for d in outdirs for f in files]
-    return joined + ([Dir(d) for d in outdirs] if remote or not files else [])
+        return outputs + others + ([Dir(".")] if remote else [])
+    joined = [os.path.join(d, f) for d in outdirs for f in outputs]
+    return joined + others + ([Dir(d) for d in outdirs]
+                              if remote or not (outputs or others) else [])
 
 
 def wget_targets(args: list) -> list:
@@ -1371,25 +1402,41 @@ CMD_BUILTINS = CMD_ALL_OPERANDS | {"copy"}
 EXEC_SHELLS = ("sh", "bash", "zsh", "dash", "ksh")
 
 
+# What a `find -exec` runs that removes the file it was handed, start point included.
+FIND_DELETERS = frozenset({"rm", "rmdir", "unlink", "mv", "shred"})
+
+
+def find_skips_start_points(tests: list) -> bool:
+    """Whether the expression holds `-mindepth N` with N of 1 or more, which leaves the start
+    points themselves out of what the find acts on."""
+    for n, tok in enumerate(tests[:-1]):
+        if tok == "-mindepth" and tests[n + 1].isdigit() and int(tests[n + 1]) >= 1:
+            return True
+    return False
+
+
 def orch_find_targets(args: list, cur: str | None) -> tuple:
     """(paths, unplaced) a `find` writes. A `-delete` or an `-exec` of a writer rewrites what
     lies under its start points, so those are judged (the exact NUL cleanup is exempt, see
     is_nul_cleanup); the files of `-fprint*` and `-fls`, and the operands of an exec'd writer
-    (what holds `{}` lies under the start points), are judged where they resolve. An exec'd
-    shell cannot be read and is unplaced."""
+    (what holds `{}` lies under the start points), are judged where they resolve. A start
+    point is a directory whose contents change, except under `-delete` or an exec'd deleter
+    without `-mindepth 1`, which removes the start point itself: it is judged as the path it
+    is, so `find .agentry -delete` is refused as `rm -rf .agentry` is. An exec'd shell cannot
+    be read and is unplaced."""
     starts = []
     for tok in args:
         if tok.startswith("-") or tok in ("(", ")", "!", ","):
             break
         starts.append(tok)
     tests = args[len(starts):]
-    paths, unplaced, rewrites, n = [], [], False, 0
+    paths, unplaced, rewrites, removes, n = [], [], False, False, 0
     while n < len(tests):
         tok, n = tests[n], n + 1
         if tok in ("-fprint", "-fprint0", "-fprintf", "-fls") and n < len(tests):
             paths.append(tests[n])
         elif tok == "-delete":
-            rewrites = True
+            rewrites = removes = True
         elif tok in FIND_EXEC_ACTIONS:
             command = []
             while n < len(tests) and tests[n].strip() not in (";", "+"):
@@ -1400,10 +1447,12 @@ def orch_find_targets(args: list, cur: str | None) -> tuple:
             elif command:
                 found = list(segment_hits(command, cur))
                 rewrites = rewrites or bool(found)
+                removes = removes or (bool(found) and base_name(command[0]) in FIND_DELETERS)
                 unplaced.extend(t for t, where, _, _ in found if where is None)
                 paths.extend(t for t, where, _, _ in found if where is not None and "{}" not in t)
     if rewrites and not is_nul_cleanup(tests):
-        paths.extend(Dir(t) for t in starts or ["."])
+        plain = removes and not find_skips_start_points(tests)
+        paths.extend(t if plain else Dir(t) for t in starts or ["."])
     return paths, unplaced
 
 
@@ -1414,6 +1463,8 @@ def git_index_only(sub: str, args: list) -> bool:
         return False
     staged = worktree = False
     flags = args[:args.index("--")] if "--" in args else args
+    if any(tok.startswith("--no-") for tok in flags):
+        return False
     n = 0
     while n < len(flags):
         tok, n = flags[n], n + 1
@@ -1445,6 +1496,43 @@ def git_tree_paths(sub: str, args: list) -> list:
     else:
         paths = []
     return paths or ["."]
+
+
+def repo_top(place: str) -> str | None:
+    """The nearest directory at or above `place` that holds a `.git` entry (a directory, or
+    the file of a linked worktree), None when no directory above it does."""
+    here = os.path.abspath(place)
+    while not os.path.lexists(os.path.join(here, ".git")):
+        parent = os.path.dirname(here)
+        if parent == here:
+            return None
+        here = parent
+    return here
+
+
+def rewrites_whole_tree(sub: str, args: list) -> bool:
+    """Whether `git SUB ARGS` rewrites the working tree of its whole repository, whatever
+    directory it is started from: `reset --hard|--merge|--keep`, `stash` without a pathspec,
+    `am`, and a `checkout -f` that names no path. A branch switch, a merge, an add and the
+    pathspec forms are judged where they act, not here."""
+    if sub == "am":
+        return True
+    if sub == "checkout":
+        return checkout_forced(args) and not checkout_paths(args)
+    if sub == "stash":
+        return "--" not in args and git_writes_tree(sub, args)
+    return sub == "reset" and git_writes_tree(sub, args)
+
+
+def removes_sources(name: str, args: list) -> bool:
+    """Whether an rsync, tar or robocopy is told to delete the files it copies from
+    (`--remove-source-files`, `--remove-files`, `/MOV`, `/MOVE`): its sources are never
+    judged, so the removal would go unseen."""
+    if name == "robocopy":
+        return any(re.fullmatch(r"/mov(?:e)?", tok, re.IGNORECASE) for tok in args)
+    option = {"rsync": "--remove-source-files", "tar": "--remove-files"}.get(name)
+    return bool(option) and any(
+        tok.startswith("--") and is_long_option_prefix(tok.partition("=")[0], option) for tok in args)
 
 
 def destinations(name: str, operands: list, args: list) -> list:
@@ -1506,6 +1594,9 @@ def segment_hits(seg: list, cur: str | None):
                 for tok in cmd_builtin_targets(name, args)]
     elif POWERSHELL_RE.match(argv0) and POWERSHELL_WRITER_RE.search(" ".join(args)):
         hits = [(argv0, None, name, False)]
+    if removes_sources(name, args):
+        writer = True
+        hits.append((f"{name} (it removes its sources)", None, name, False))
     if writer and any(base_name(t) == "xargs" for t in seg[:i]) and not target_directory(args):
         yield "xargs " + name, None, name, False
     for sub, gargs, opts in pretool_gate.git_calls_in(seg):
@@ -1515,6 +1606,16 @@ def segment_hits(seg: list, cur: str | None):
             place = None if cur is None else pretool_gate.place_of(opts, cur)
         except pretool_gate.Unplaceable as exc:
             yield str(exc), None, "git " + sub, False
+            continue
+        if rewrites_whole_tree(sub, gargs):
+            moved = pretool_gate.redirecting_option(opts) or next(
+                (t.partition("=")[0] for t in seg if pretool_gate.GIT_REPO_ENV_RE.match(t)), "")
+            top = None if place is None else repo_top(place)
+            if moved or top is None:
+                yield (f"git {sub} with {moved}" if moved else f"git {sub} (no repository found)"), \
+                    None, "git " + sub, False
+            else:
+                yield ".", [top], "git " + sub, False
             continue
         for tok in git_tree_paths(sub, gargs):
             yield tok, (None if tok.startswith(":") else [place]), "git " + sub, False

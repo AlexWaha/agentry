@@ -589,7 +589,11 @@ re-rooting.
   denied for everyone, including `src/.claude/`; a directory named `.agentry`
   stays exempt. Covered writers: redirect, tee, sed -i, cp, mv, rm, mkdir, ln,
   chmod, truncate, touch, install, dd of=, rmdir, unlink, find -delete, patch,
-  and git checkout --, restore, apply, am, clean, rm, mv, stash pop. An operand
+  and the git calls that rewrite the working tree: checkout of paths or with
+  `-f`, restore, apply, am, clean, rm, mv, `reset --hard|--merge|--keep` and
+  `stash` push, pop and apply (a branch switch, `merge` and `commit` are not
+  among them, and `git merge main` or a stash in a task's own tree stays
+  free). An operand
   with `$` or a backtick is refused. A repo whose HEAD is on a feature branch (a
   LEGACY run or an umbrella holds `src/`) is not trunk and stays editable. A
   lookup that fails is read as trunk for a subagent and as not trunk for the
@@ -1064,7 +1068,18 @@ profile). What each layer does and does not cover:
   `curl -o`, `wget`, `sort -o`, robocopy, xcopy, the `cmd /c` builtins, the git
   calls that rewrite the working tree) and every redirect or `tee` target, each
   where it resolves: in the directory of its own command, after the `cd` before
-  it. What no text places is refused: a relative operand after `popd`, `cd -`, a
+  it. A git call that rewrites the WHOLE tree (`reset --hard|--merge|--keep`,
+  `stash` without a pathspec, `am`, `checkout -f`) is judged at the top of its
+  repository (the nearest directory above holding `.git`), not at the directory it
+  was started from, so `git -C src/.claude/rules reset --hard` is a write to
+  `src/`; `--git-dir`, `--work-tree`, `-c core.worktree` and a `GIT_DIR`-style
+  variable on such a call refuse it, and so does a start with no repository
+  above it. A branch switch, `merge` and `add` touch no path and stay free. A
+  `find -delete` or an exec'd deleter judges its start points as the paths they
+  are (`find .agentry -delete` is refused like `rm -rf .agentry`) unless `-mindepth
+  1` is given; `rsync --remove-source-files`, `tar --remove-files` and `robocopy
+  /MOV` are refused, because their sources are never judged. A relative Edit or
+  Write path is judged against the payload cwd. What no text places is refused: a relative operand after `popd`, `cd -`, a
   bare `cd`, `cd ~` or a `cd` onto an expansion, `xargs <writer>` without `-t`,
   `$cmd` as argv0, `find -exec sh`, PowerShell text that names a writer. Still
   open: (1) interpreter-written files (`python -c`, a script, awk, perl, node,
@@ -1072,7 +1087,9 @@ profile). What each layer does and does not cover:
   is kept (`cd app | cat; rm x`), and a nested shell body is judged from the
   payload cwd, not from the `cd` in front of it; (3) a redirect glued to a word
   (`echo x>>a`) is placed against every directory its command visits, which can
-  refuse a write that follows a `cd`.
+  refuse a write that follows a `cd`; (4) the repository-moving options and
+  variables are refused only on the whole-tree git calls above, not on the
+  pathspec forms (`git --work-tree=app restore x.py`).
 
 ### Deploying a harness change (the GitHub release flow)
 
