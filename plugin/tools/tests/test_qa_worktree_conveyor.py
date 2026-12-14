@@ -701,7 +701,6 @@ class PauseTest(StopCase):
 
     def test_a_dirty_pause_reads_the_tree_and_the_run_keeps_its_slot(self):
         (self.dir / "README.md").write_text("edit\n", encoding="utf-8")
-        (self.src / "trunk.txt").write_text("not this task\n", encoding="utf-8")
         message, error = self.conn_pause(dirty=True)
         self.assertEqual("", error)
         self.assertIn("uncommitted work", message)
@@ -962,7 +961,9 @@ class FailClosedAndEdgesTest(StopCase):
         reason = self.stop()["reason"]
         self.assertIn("editing_stages does not list", reason)
         self.assertTrue(reason.endswith(stop_gate.leaving_note(TASK)), reason)
-        self.assertIn(f" {worktree.dispatch_line(TASK)}", reason)
+        self.assertTrue(
+            reason.removesuffix(stop_gate.leaving_note(TASK)).endswith(
+                f" {worktree.dispatch_line(TASK)}"), reason)
 
     def test_a_run_parked_blocked_on_this_very_stop_still_holds_the_checkout(self):
         # A stage no list names as work: only the blocked clause of holds_tree keeps the

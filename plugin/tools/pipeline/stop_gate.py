@@ -390,9 +390,10 @@ def clear_stop_repeats() -> None:
 
 def repeat_tripped(reason: str, mark: bool = False) -> bool:
     """Whether the trip for this exact reason has already been spoken. With
-    `mark`, record it as spoken instead. Read right after stop_repeats(reason),
-    so the file holds this reason. Fail-open: an unreadable file is "not
-    spoken", which speaks again rather than going quiet."""
+    `mark`, record it as spoken instead. A mark left by a different reason reads
+    as "not spoken", so a caller that has not just run stop_repeats(reason) is
+    still safe. Fail-open: an unreadable or absent file is "not spoken", which
+    speaks again rather than going quiet."""
     try:
         p = state.STATE_DIR / STOP_REPEAT_FILE
         data = json.loads(p.read_text(encoding="utf-8"))

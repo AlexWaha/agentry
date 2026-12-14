@@ -374,7 +374,8 @@ class DirtyPauseTest(PauseHarness):
     def test_a_dirty_pause_is_journaled_with_the_kind_and_the_reason(self):
         self.register()
         self.leave_edits()
-        self.cli("--task", TASK, "--pause", "User is leaving", "--dirty")
+        code, out = self.cli("--task", TASK, "--pause", "User is leaving", "--dirty")
+        self.assertEqual(code, 0, out)
         conn = sqlite3.connect(Path(state.STATE_DIR) / events.DB_NAME)
         try:
             rows = conn.execute("SELECT detail FROM events WHERE task = ? AND kind = 'paused'",
@@ -606,7 +607,6 @@ class PauseColumnsTest(PauseHarness):
     def test_a_database_from_before_the_pause_columns_gains_them_and_keeps_its_rows(self):
         old = state.DB_PATH
         old.unlink(missing_ok=True)
-        import sqlite3
         raw = sqlite3.connect(old)
         raw.executescript(
             "CREATE TABLE runs (task TEXT PRIMARY KEY, type TEXT, stage TEXT, "
