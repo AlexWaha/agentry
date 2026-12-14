@@ -1628,10 +1628,14 @@ def orch_enabled() -> bool:
 
 
 def orch_allowed_path(file_path: str, directory: bool = False) -> bool:
-    """Bookkeeping allowlist for the orchestrator: any .claude/ or .agentry/
-    tree, docs/, README*, the root CLAUDE.md, the harness plan scratch
+    """Bookkeeping allowlist for the orchestrator: the .claude/, .agentry/ and docs/
+    trees of the PROJECT ROOT, README*, the root CLAUDE.md, the harness plan scratch
     (~/.claude/plans/), plus configurable extra_allow globs (matched
     repo-relative).
+
+    The trees are matched at the root only: the path is resolved against the project
+    root first, so `app/docs/x.py` and `src/.claude/x.md` are application files, not
+    bookkeeping, and an absolute spelling of them is judged the same way.
 
     .agentry/ is on the list because the work product lives there: task files,
     plans, specs and run state are exactly what the orchestrator is supposed to
@@ -1644,10 +1648,6 @@ def orch_allowed_path(file_path: str, directory: bool = False) -> bool:
         return False
     try:
         low = normalize(file_path)
-        tree = low + "/" if directory else low
-        for prefix in ORCH_ALLOW_PREFIXES:
-            if tree.startswith(prefix) or "/" + prefix in tree:
-                return True
         if README_RE.search(low):
             return True
         p = Path(file_path)
@@ -1661,6 +1661,9 @@ def orch_allowed_path(file_path: str, directory: bool = False) -> bool:
             home_plans = (Path.home() / ".claude" / "plans").resolve()
             rp = p.resolve()
             return rp == home_plans or home_plans in rp.parents
+        tree = rel.lower() + "/" if directory else rel.lower()
+        if any(tree.startswith(prefix) for prefix in ORCH_ALLOW_PREFIXES):
+            return True
         if rel.lower() == "claude.md":
             return True
         import fnmatch
