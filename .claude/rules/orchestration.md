@@ -436,7 +436,7 @@ and the Stop hook go through it. Three consequences:
   sentence saying which, and the `--idle` command that clears it. On an
   editing-stage nag it is followed by the exit sentence for a leaving User,
   which is always last. A stale marker is therefore distinguishable from no
-  marker. That sentence is byte-stable on purpose: the reason-repeat backstop
+  marker. Both sentences are byte-stable on purpose: the reason-repeat backstop
   compares nag text.
 - **One marker covers one task.** `--busy task-0009,task-0010` is refused with
   exit 1, and a hand-written file whose `task` disagrees with its filename is
@@ -488,7 +488,9 @@ against the User's word. Once the User has said they are leaving, run `approve.p
 stage, retries, approvals and the edits are untouched, the reason goes to the
 journal, and the stop is let through. A dirty run is not driven, but it still holds
 the checkout (a tree run keeps its slot), so the queue is not offered on top of it
-and no other paused run resumes beside it; the way out is to resume or abandon it.
+and a checkout run does not resume beside it (`approve.py --resume` refuses an
+editing-stage resume of a legacy run while one is paused dirty; with several slots a run
+in its own worktree is no rival); the way out is to resume or abandon it.
 The quiet lasts until `--resume`, not until a new session, and pausing or resuming
 forgets the repeat count, so nags from before are not charged after. It is refused on a tree with no uncommitted work (use the plain
 pause) and for subagents, like all of `approve.py`. The next SessionStart reports

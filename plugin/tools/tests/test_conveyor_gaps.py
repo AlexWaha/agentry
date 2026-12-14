@@ -58,12 +58,12 @@ import stop_gate
 import tmproot
 import update as memory_update
 
-# The stock build flow, as a literal: these tests must keep asserting against a
-# known stage list even when .agentry/pipeline.json is edited.
 # The project's own state directory. block() counts repeats in a file there, so a
 # helper that runs decide() with this directory in place would write real state.
 REAL_STATE_DIR = state.STATE_DIR
 
+# The stock build flow, as a literal: these tests must keep asserting against a
+# known stage list even when .agentry/pipeline.json is edited.
 BUILD_PIPELINE = {
     "retry_budget": 3,
     "pipelines": {"build": {"stages": [
@@ -543,6 +543,8 @@ class StopHookActiveBackstopTest(unittest.TestCase):
         # park is only acceptable because the NEXT stop raises it by name.
         for _ in range(3):
             self.stop(self.looping_run())
+        # The park replaced the loop, so the repeat count is forgotten with it.
+        self.assertFalse((self.tmp / stop_gate.STOP_REPEAT_FILE).exists())
 
         # First, the park must not stamp `awaiting_human` itself. Step 2 surfaces
         # only while `aw != AWAITING_BLOCKED`, so a park that set it would make
@@ -677,6 +679,17 @@ class StopHookActiveBackstopTest(unittest.TestCase):
         self.assertTrue(any(s and "AskUserQuestion" in s for s in seen),
                         "the debt was swallowed before it could escalate")
         self.assertTrue(any(s and "task-0067" in s for s in seen))
+
+    def test_a_memory_demand_escalates_once_when_the_first_stop_is_unarmed(self):
+        # Unarmed, armed, armed is three identical demands, so the backstop trips on
+        # the third and escalates. The debt counter reaches its own escalation one
+        # stop later; the two are one demand and must be said once between them.
+        runs = [run(stage="ready", awaiting_human="commit")]
+        seen = [self.stop_unarmed(runs, mem_debt=self.MEM, count_nags=True)]
+        seen += [self.stop(runs, mem_debt=self.MEM, count_nags=True) for _ in range(5)]
+        escalations = [s for s in seen if s and "AskUserQuestion" in s]
+        self.assertEqual(1, len(escalations), seen)
+        self.assertIn("has not been distilled", escalations[0])
 
     def test_the_count_survives_the_process(self):
         # Each stop is a fresh interpreter and the payload carries no count
@@ -922,7 +935,7 @@ class StaleMarkerIsNamedInTheNagTest(unittest.TestCase):
         for name, (runs, pipeline) in cases.items():
             with self.subTest(site=name):
                 reason = decide_with(runs, pipeline=pipeline, marker_note=self.NOTE)
-                if name in ("gate failed", "stage in progress"):
+                if name in ("gate failed", "stage in progress", "unlisted stage"):
                     # An editing-stage nag closes with the exit for a leaving User.
                     reason = reason.removesuffix(stop_gate.leaving_note(runs[0]["task"]))
                 self.assertTrue(reason.endswith(self.NOTE), reason)

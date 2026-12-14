@@ -634,10 +634,10 @@ class PauseTest(StopCase):
         self.added = self.tree(TASK)
         self.dir = Path(self.added["abs"])
 
-    def conn_pause(self):
+    def conn_pause(self, dirty=False):
         conn = state.connect()
         try:
-            return approve.pause_run(conn, state.get_run(conn, TASK), "urgent")
+            return approve.pause_run(conn, state.get_run(conn, TASK), "urgent", dirty)
         finally:
             conn.close()
 
@@ -698,6 +698,24 @@ class PauseTest(StopCase):
         self.assertEqual("", error)
         self.assertIn("paused", message)
         self.assertEqual(0, worktree.slots_used())
+
+    def test_a_dirty_pause_reads_the_tree_and_the_run_keeps_its_slot(self):
+        (self.dir / "README.md").write_text("edit\n", encoding="utf-8")
+        (self.src / "trunk.txt").write_text("not this task\n", encoding="utf-8")
+        message, error = self.conn_pause(dirty=True)
+        self.assertEqual("", error)
+        self.assertIn("uncommitted work", message)
+        row = self.row()
+        self.assertEqual((state.ST_PAUSED, state.PAUSE_DIRTY),
+                         (row["stage_status"], row["pause_kind"]))
+        self.assertEqual(1, worktree.slots_used())
+
+    def test_a_dirty_pause_on_a_clean_tree_is_refused_even_when_the_checkout_has_edits(self):
+        (self.src / "README.md").write_text("trunk\n", encoding="utf-8")
+        message, error = self.conn_pause(dirty=True)
+        self.assertEqual("", message)
+        self.assertIn("no uncommitted work", error)
+        self.assertEqual(state.ST_IN_PROGRESS, self.row()["stage_status"])
 
     def test_a_legacy_run_is_still_judged_by_the_checkout_it_lives_in(self):
         self.sql("UPDATE runs SET worktree = '' WHERE task = ?", TASK)
@@ -943,7 +961,8 @@ class FailClosedAndEdgesTest(StopCase):
         self.tree(TASK, "triage")
         reason = self.stop()["reason"]
         self.assertIn("editing_stages does not list", reason)
-        self.assertTrue(reason.endswith(f" {worktree.dispatch_line(TASK)}"), reason)
+        self.assertTrue(reason.endswith(stop_gate.leaving_note(TASK)), reason)
+        self.assertIn(f" {worktree.dispatch_line(TASK)}", reason)
 
     def test_a_run_parked_blocked_on_this_very_stop_still_holds_the_checkout(self):
         # A stage no list names as work: only the blocked clause of holds_tree keeps the
