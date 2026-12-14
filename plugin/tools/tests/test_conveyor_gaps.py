@@ -701,6 +701,31 @@ class StopHookActiveBackstopTest(unittest.TestCase):
         self.assertEqual(1, stored["count"])
         self.assertIn("task-0001", stored["reason"])
 
+    def past_ceiling_bounded_block(self) -> str:
+        """What bounded_block() prints at the stop that crosses the debt ceiling."""
+        buf = io.StringIO()
+        with unittest.mock.patch.object(stop_gate, "debt_nags",
+                                        return_value=stop_gate.DEBT_NAG_CEILING + 1), \
+                unittest.mock.patch.object(state, "load_pipeline", return_value=self.PIPE), \
+                redirect_stdout(buf):
+            stop_gate.bounded_block("memory:task-0067", "Memory review for task-0067",
+                                    "run the memory review")
+        return buf.getvalue().strip()
+
+    def test_a_tripped_mark_for_a_different_reason_does_not_silence_the_escalation(self):
+        # bounded_block() asks repeat_tripped() on its own, before block() has
+        # recorded its reason, so the file may still hold another reason's mark.
+        (self.tmp / stop_gate.STOP_REPEAT_FILE).write_text(
+            json.dumps({"reason": "some other instruction", "count": 3, "tripped": True}),
+            encoding="utf-8")
+        out = self.past_ceiling_bounded_block()
+        self.assertIn("AskUserQuestion", json.loads(out)["reason"])
+
+    def test_the_escalation_lands_when_no_repeat_file_exists(self):
+        self.assertFalse((self.tmp / stop_gate.STOP_REPEAT_FILE).exists())
+        out = self.past_ceiling_bounded_block()
+        self.assertIn("AskUserQuestion", json.loads(out)["reason"])
+
     def test_a_corrupt_counter_file_heals_instead_of_pinning_the_count(self):
         # json.loads must not share the outer handler: a file left corrupt by a
         # killed process would otherwise return 1 for ever.
