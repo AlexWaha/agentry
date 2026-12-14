@@ -890,6 +890,16 @@ def flatten_substitutions(command: str) -> str:
             dq = not dq
             out.append(ch)
             i += 1
+        elif ch == "$" and pretool_gate._skip_dollar_pair(command, i) != i:
+            out.append("$$")
+            i += 2
+        elif ch == "$" and dq and command.startswith("${", i) \
+                and (j := pretool_gate._pair_end(command, i + 2, "}")) > 0:
+            out.append("${" + flatten_substitutions(command[i + 2:j - 1]) + "}")
+            i = j
+        elif ch == "$" and not dq and (j := pretool_gate._ansi_end(command, i)) > 0:
+            out.append(command[i:j])
+            i = j
         elif ch == "'" and not dq:
             j = command.find("'", i + 1)
             j = n if j < 0 else j + 1
@@ -1152,11 +1162,15 @@ def checkout_paths(args: list) -> list | None:
     """The paths a `git checkout` restores, [] when it names none (the whole tree), None when it
     switches or creates a branch and touches no path: `checkout main`, `checkout -b name`.
     `checkout .`, `checkout <ref> <path>` and `checkout -- <path>` restore paths. A `--` with
-    nothing after it names no path: `checkout main --` is the branch switch it spells."""
+    nothing after it names no path: `checkout main --` is the branch switch it spells. Paths
+    read from a file (`--pathspec-from-file`) cannot be named, so they stand for the whole tree."""
     if "--" in args:
         tail = args[args.index("--") + 1:]
         if tail:
             return tail
+    if any(t.startswith("--") and is_long_option_prefix(t.partition("=")[0], "--pathspec-from-file")
+           for t in args):
+        return []
     if any(is_long_option_prefix(t.partition("=")[0], "--orphan") if t.startswith("--")
            else ("b" in t[1:] or "B" in t[1:])
            for t in args if t.startswith("-") and t != "-"):
@@ -1170,17 +1184,21 @@ def checkout_paths(args: list) -> list | None:
     return None
 
 
-def checkout_forced(args: list) -> bool:
+def checkout_forced(args: list, switch: bool = False) -> bool:
     """Whether a `git checkout` carries `-f` / `--force`, which throws local changes away
     even when it only switches branch. A short cluster is read up to a `b` / `B`, whose
-    value is glued behind it (`-bfeature` names a branch, not the flag `f`)."""
+    value is glued behind it (`-bfeature` names a branch, not the flag `f`). `git switch`
+    is the same with `c` / `C` for the branch and `--discard-changes` for a second long
+    spelling."""
+    creators, long_options = ("cC", ("--force", "--discard-changes")) if switch else ("bB", ("--force",))
     for tok in args:
         if tok == "--":
             return False
         if tok.startswith("--"):
-            if is_long_option_prefix(tok.partition("=")[0], "--force"):
+            if any(is_long_option_prefix(tok.partition("=")[0], o) for o in long_options):
                 return True
-        elif tok.startswith("-") and len(tok) > 1 and "f" in re.split("[bB]", tok[1:], maxsplit=1)[0]:
+        elif tok.startswith("-") and len(tok) > 1 \
+                and "f" in re.split(f"[{creators}]", tok[1:], maxsplit=1)[0]:
             return True
     return False
 
@@ -1193,6 +1211,8 @@ def git_writes_tree(sub: str, args: list) -> bool:
         return not any(tok in TRUNK_GIT_READ_FORMS.get(sub, ()) for tok in args)
     if sub == "checkout":
         return checkout_forced(args) or checkout_paths(args) is not None
+    if sub == "switch":
+        return checkout_forced(args, switch=True)
     if sub == "reset":
         return any(is_long_option_prefix(t.partition("=")[0], o)
                    for t in args if t.startswith("--") for o in RESET_TREE_OPTIONS)
@@ -1410,7 +1430,7 @@ def find_skips_start_points(tests: list) -> bool:
     """Whether the expression holds `-mindepth N` with N of 1 or more, which leaves the start
     points themselves out of what the find acts on."""
     for n, tok in enumerate(tests[:-1]):
-        if tok == "-mindepth" and tests[n + 1].isdigit() and int(tests[n + 1]) >= 1:
+        if tok == "-mindepth" and re.fullmatch(r"[0-9]+", tests[n + 1]) and int(tests[n + 1]) >= 1:
             return True
     return False
 
@@ -1498,11 +1518,27 @@ def git_tree_paths(sub: str, args: list) -> list:
     return paths or ["."]
 
 
+def is_git_entry(path: str) -> bool:
+    """Whether `path` is a real `.git`: a directory holding HEAD, or the `gitdir:` file of a
+    linked worktree. An empty directory or a stray file of that name is no repository."""
+    if os.path.isdir(path):
+        return os.path.lexists(os.path.join(path, "HEAD"))
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            return handle.read(8).startswith("gitdir:")
+    except OSError:
+        return False
+
+
 def repo_top(place: str) -> str | None:
-    """The nearest directory at or above `place` that holds a `.git` entry (a directory, or
-    the file of a linked worktree), None when no directory above it does."""
+    """The nearest directory at or above `place` that holds a `.git` (see is_git_entry), None
+    when no directory above it does or when `place` is on a UNC share, which cannot be placed.
+    A `GIT_DIR` exported by an earlier command is not seen (see NOT COVERED in
+    rules/orchestration.md)."""
     here = os.path.abspath(place)
-    while not os.path.lexists(os.path.join(here, ".git")):
+    if pretool_gate.is_unc(place) or pretool_gate.is_unc(here):
+        return None
+    while not is_git_entry(os.path.join(here, ".git")):
         parent = os.path.dirname(here)
         if parent == here:
             return None
@@ -1517,6 +1553,8 @@ def rewrites_whole_tree(sub: str, args: list) -> bool:
     pathspec forms are judged where they act, not here."""
     if sub == "am":
         return True
+    if sub == "switch":
+        return git_writes_tree(sub, args)
     if sub == "checkout":
         return checkout_forced(args) and not checkout_paths(args)
     if sub == "stash":
@@ -1529,10 +1567,11 @@ def removes_sources(name: str, args: list) -> bool:
     (`--remove-source-files`, `--remove-files`, `/MOV`, `/MOVE`): its sources are never
     judged, so the removal would go unseen."""
     if name == "robocopy":
-        return any(re.fullmatch(r"/mov(?:e)?", tok, re.IGNORECASE) for tok in args)
-    option = {"rsync": "--remove-source-files", "tar": "--remove-files"}.get(name)
-    return bool(option) and any(
-        tok.startswith("--") and is_long_option_prefix(tok.partition("=")[0], option) for tok in args)
+        return any(re.fullmatch(r"/{1,2}mov(?:e)?", tok, re.IGNORECASE) for tok in args)
+    options = {"rsync": ("--remove-source-files", "--remove-sent-files"),
+               "tar": ("--remove-files",)}.get(name, ())
+    return any(tok.startswith("--") and is_long_option_prefix(tok.partition("=")[0], option)
+               for tok in args for option in options)
 
 
 def destinations(name: str, operands: list, args: list) -> list:
