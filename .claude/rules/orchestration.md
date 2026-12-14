@@ -1070,11 +1070,9 @@ profile). What each layer does and does not cover:
   open: (1) interpreter-written files (`python -c`, a script, awk, perl, node,
   `powershell -File`); (2) a `cd` before `&`, `|` or `|&` runs in a subshell but
   is kept (`cd app | cat; rm x`), and a nested shell body is judged from the
-  payload cwd, not from the `cd` in front of it; (3) `orch_allowed_path` accepts any absolute
-  path that holds `/docs/`, `/.claude/` or `/.agentry/` as a component, so
-  `<root>/app/docs/x.py` passes; (4) a redirect glued to a word (`echo x>>a`) is
-  placed against every directory its command visits, which can refuse a write
-  that follows a `cd`.
+  payload cwd, not from the `cd` in front of it; (3) a redirect glued to a word
+  (`echo x>>a`) is placed against every directory its command visits, which can
+  refuse a write that follows a `cd`.
 
 ### Deploying a harness change (the GitHub release flow)
 

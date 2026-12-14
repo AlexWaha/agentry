@@ -1088,6 +1088,67 @@ class OrchestratorShellWriterTest(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertFalse(pretool_gate.orch_allowed_path(path, directory=True))
 
+    def nested_paths(self) -> tuple:
+        """Paths that hold an allowlisted tree name below the project root, not at it."""
+        return ("app/docs/x.py", "src/plugin/docs/x", "src/x/.agentry/y",
+                "src/.claude/rules/x.md", (Path(self.proj) / "app" / "docs" / "x.py").as_posix())
+
+    def root_paths(self) -> tuple:
+        return ("docs/x.md", ".claude/rules/x.md", ".agentry/tasks/backlog/x.md", "README.md",
+                "CLAUDE.md", "docs/app/docs/x.md",
+                (Path(self.proj) / "docs" / "x.md").as_posix(),
+                (Path(self.proj) / ".claude" / "x.md").as_posix())
+
+    def edit_verdict(self, tool: str, path: str, config: dict | None = None) -> int:
+        field = "content" if tool == "Write" else "new_string"
+        payload = {"tool_name": tool, "tool_input": {"file_path": path, field: "x"},
+                   "cwd": str(self.proj)}
+        with unittest.mock.patch.object(pretool_gate, "read_payload", return_value=payload), \
+                contextlib.redirect_stderr(io.StringIO()):
+            if config is None:
+                return pretool_gate.main()
+            with unittest.mock.patch.object(pretool_gate, "orch_cfg", return_value=config):
+                return pretool_gate.main()
+
+    def test_an_allowlisted_tree_name_below_the_root_is_not_the_allowlisted_tree(self):
+        for path in self.nested_paths():
+            with self.subTest(path=path):
+                self.assertFalse(pretool_gate.orch_allowed_path(path))
+                self.assertFalse(pretool_gate.orch_allowed_path(path, directory=True))
+
+    def test_edit_and_write_below_the_root_are_refused_and_at_the_root_allowed(self):
+        for tool in ("Edit", "Write"):
+            for path in self.nested_paths():
+                with self.subTest(tool=tool, path=path):
+                    self.assertEqual(2, self.edit_verdict(tool, path))
+            for path in self.root_paths():
+                with self.subTest(tool=tool, path=path):
+                    self.assertEqual(0, self.edit_verdict(tool, path))
+
+    def test_shell_writers_below_the_root_are_refused_and_at_the_root_allowed(self):
+        for path in self.nested_paths():
+            for command in (f"cp a {path}", f"mv a {path}", f"echo x > {path}",
+                            f"cp a {path}/", f"rm -f {path}"):
+                with self.subTest(command=command):
+                    self.assertEqual(2, self.main_thread(command))
+        for path in self.root_paths():
+            for command in (f"cp a {path}", f"echo x > {path}", f"rm -f {path}"):
+                with self.subTest(command=command):
+                    self.assertEqual(0, self.main_thread(command))
+
+    def test_a_shell_writer_after_a_cd_is_judged_where_it_resolves(self):
+        self.assertEqual(2, self.main_thread("cd app && cp a docs/x.py"))
+        self.assertEqual(2, self.main_thread("cd src && cp a .claude/x.md"))
+        self.assertEqual(0, self.main_thread("cd docs && cp a x.md"))
+
+    def test_extra_allow_entries_and_home_plans_stay_allowed(self):
+        config = {"enabled": True, "extra_allow": [".deploy", ".deploy/*", "tmp", "tmp/*"]}
+        for path in (".deploy", ".deploy/agentry-local/plugin/x.py", "tmp", "tmp/snap/x.py"):
+            with self.subTest(path=path):
+                self.assertEqual(0, self.edit_verdict("Write", path, config))
+        plans = (Path.home() / ".claude" / "plans" / "x.md").as_posix()
+        self.assertTrue(pretool_gate.orch_allowed_path(plans))
+
     def test_the_refusal_names_the_operand(self):
         err = io.StringIO()
         payload = {"tool_name": "Bash", "tool_input": {"command": f"cp -r a {self.DEPLOY}/"},
