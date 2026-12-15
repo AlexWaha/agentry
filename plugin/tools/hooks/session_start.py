@@ -323,7 +323,7 @@ def pipeline_mode() -> None:
         level = approvals.read()
         if level != approvals.MANUAL:
             print(f"pipeline approvals: {level} - {approvals.DESCRIPTIONS[level]}. "
-                  f"Switch back with: /pipeline-approvals-{approvals.MANUAL}")
+                  f"Switch back with: /pipeline-build {approvals.MANUAL} (also sets mode build)")
     except Exception:
         pass
     try:
@@ -332,7 +332,7 @@ def pipeline_mode() -> None:
         flag = swarm.read()
         if flag != swarm.OFF:
             print(f"pipeline swarm: {flag} - {swarm.DESCRIPTIONS[flag]}. "
-                  f"Switch back with: /pipeline-swarm-{swarm.OFF}")
+                  "Switch back with: /pipeline-build noswarm (also sets mode build)")
             swarm_resume_notes()
     except Exception:
         pass

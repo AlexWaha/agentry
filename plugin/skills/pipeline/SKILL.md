@@ -48,19 +48,16 @@ prints any non-default value.
 
 ## Commands
 
-Each command sets exactly the dials in its name; the swarm flag is part of the
-name for every build command (`-swarm` = on, absent = off). Dials not in the
-name keep their value.
+Four commands, one per flow, plus the dial arguments of the build command. A dial
+with no argument keeps its value.
 
 | Command | Sets |
 |---|---|
 | `/pipeline-show` | nothing, prints all three |
 | `/pipeline-plan`, `/pipeline-talk` | mode |
-| `/pipeline-build`, `/pipeline-build-swarm` | mode build, swarm off / on |
-| `/pipeline-build-manual`, `-assisted`, `-auto` | mode build, approvals, swarm off |
-| `/pipeline-build-manual-swarm`, `-assisted-swarm`, `-auto-swarm` | mode build, approvals, swarm on |
-| `/pipeline-approvals-manual`, `-assisted`, `-auto` | approvals |
-| `/pipeline-swarm-on`, `/pipeline-swarm-off` | swarm |
+| `/pipeline-build [manual\|assisted\|auto] [swarm\|noswarm]` | mode build; an approval level argument sets approvals, `swarm` / `noswarm` sets the swarm flag on / off |
+
+An invalid argument changes nothing: the command names it and lists the valid ones.
 
 After any switch, run the adapter's `show` and report the state in one line.
 

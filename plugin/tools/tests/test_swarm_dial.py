@@ -154,12 +154,12 @@ class SessionStartDialsTest(unittest.TestCase):
     def test_a_non_default_approvals_level_is_printed(self):
         out = self.start(level="auto")
         self.assertIn("pipeline approvals: auto - ", out)
-        self.assertIn("/pipeline-approvals-manual", out)
+        self.assertIn("/pipeline-build manual", out)
 
     def test_swarm_on_is_printed_with_the_way_back(self):
         out = self.start(flag="on")
         self.assertIn("pipeline swarm: on - ", out)
-        self.assertIn("/pipeline-swarm-off", out)
+        self.assertIn("/pipeline-build noswarm", out)
 
     def test_swarm_on_with_an_in_flight_umbrella_prints_the_resume_note_path(self):
         out = self.start(flag="on", runs=[{"task": "task-0150", "note": True}])

@@ -1,6 +1,6 @@
 # Commands
 
-Every command on this page is a skill. 43 ship in the plugin, and `verify` lives in the project's `.claude/skills/`. Claude Code lists plugin skills with the plugin name as a prefix, for example `agentry:pipeline-show`. The prefix is optional when the skill name is unique, so `/pipeline-show` and `/agentry:pipeline-show` both work. This page uses the short form, as the skills do in their own docs.
+Every command on this page is a skill. 31 ship in the plugin, and `verify` lives in the project's `.claude/skills/`. Claude Code lists plugin skills with the plugin name as a prefix, for example `agentry:pipeline-show`. The prefix is optional when the skill name is unique, so `/pipeline-show` and `/agentry:pipeline-show` both work. This page uses the short form, as the skills do in their own docs.
 
 ## Table of contents
 
@@ -12,33 +12,21 @@ Every command on this page is a skill. 43 ship in the plugin, and `verify` lives
 
 ## Pipeline dials
 
-Sixteen commands set the three dials: mode, approvals and swarm. Each command sets exactly the dials named in it. A dial that is not named keeps its value. Settings persist across sessions.
+Four commands set the three dials: mode, approvals and swarm. A dial that is not named keeps its value. Settings persist across sessions.
 
 | Command | Sets |
 |---|---|
 | `/pipeline-show` | Nothing. Prints all three dials |
 | `/pipeline-plan` | Mode to plan |
 | `/pipeline-talk` | Mode to talk |
-| `/pipeline-build` | Mode to build, swarm off |
-| `/pipeline-build-swarm` | Mode to build, swarm on |
-| `/pipeline-build-manual` | Build, approvals manual, swarm off |
-| `/pipeline-build-assisted` | Build, approvals assisted, swarm off |
-| `/pipeline-build-auto` | Build, approvals auto, swarm off |
-| `/pipeline-build-manual-swarm` | Build, approvals manual, swarm on |
-| `/pipeline-build-assisted-swarm` | Build, approvals assisted, swarm on |
-| `/pipeline-build-auto-swarm` | Build, approvals auto, swarm on |
-| `/pipeline-approvals-manual` | Approvals only |
-| `/pipeline-approvals-assisted` | Approvals only |
-| `/pipeline-approvals-auto` | Approvals only |
-| `/pipeline-swarm-on` | Swarm only |
-| `/pipeline-swarm-off` | Swarm only |
+| `/pipeline-build [manual\|assisted\|auto] [swarm\|noswarm]` | Mode to build. A level argument sets approvals, `swarm` or `noswarm` sets the swarm flag. Without an argument approvals and swarm keep their value |
 
-The build commands follow one pattern: `/pipeline-build`, then an optional approval level (`-manual`, `-assisted`, `-auto`), then an optional `-swarm`. What each setting means is in [Pipeline and approvals](pipeline.md#the-three-dials).
+The arguments of `/pipeline-build` may come in either order. An invalid argument changes nothing: the command names it and lists the valid ones. What each setting means is in [Pipeline and approvals](pipeline.md#the-three-dials).
 
 Example. You are about to run a normal feature and want commits to pass without a prompt:
 
 ```text
-/pipeline-build-assisted
+/pipeline-build assisted
 /pipeline-show
 ```
 
@@ -71,7 +59,7 @@ Skills are triggered by naming them or by describing the job. The example column
 | `deep-review` | Multi-lens review with Critical, High and Medium findings | "Use deep-review on this branch" |
 | `verify` | The pre-commit gate; it delegates to `health-check`. Lives in the project's `.claude/skills/`, not in the plugin | "Use verify" |
 | `dashboard` | Starts or stops the read-only local dashboard of pipeline, memory and harness. See [Dashboard](dashboard.md) | `/agentry:dashboard`, then `/agentry:dashboard stop` |
-| `swarm` | The protocol for running an epic as parallel agents | Turn it on with `/pipeline-swarm-on` |
+| `swarm` | The protocol for running an epic as parallel agents | Turn it on with `/pipeline-build swarm` |
 | `risk-assessment` | A scored risk matrix with mitigations | "Use risk-assessment before the launch phase" |
 | `self-learning` | Records, recalls and distills lessons in the project memory | "Use self-learning to record this mistake" |
 

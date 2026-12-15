@@ -99,7 +99,7 @@ The reminder needs no setup: the plugin registers it on `UserPromptSubmit`. Both
 
 ## The three dials
 
-<p align="center"><a href="assets/dials.png"><img src="assets/dials.png" alt="Three dials and their commands. Mode: /pipeline-build, /pipeline-plan, /pipeline-talk. Approvals: /pipeline-approvals-manual, /pipeline-approvals-assisted, /pipeline-approvals-auto. Swarm: /pipeline-swarm-on, /pipeline-swarm-off." width="100%"></a></p>
+<p align="center"><a href="assets/dials.png"><img src="assets/dials.png" alt="Three dials. Mode: /pipeline-build, /pipeline-plan, /pipeline-talk. Approvals and swarm: arguments of /pipeline-build." width="100%"></a></p>
 
 **Mode** picks the flow.
 
@@ -138,7 +138,7 @@ Working alone does not loosen the push rule. A push to the remote needs your exp
 
 ## Swarm
 
-With swarm on, an epic with two or more subtasks registers as one umbrella task. Several agents then work in parallel inside its `implement` stage, and QA runs once after all of them report done. With swarm off, tasks run one at a time. Switch with `/pipeline-swarm-on` and `/pipeline-swarm-off`. The protocol is the `swarm` skill.
+With swarm on, an epic with two or more subtasks registers as one umbrella task. Several agents then work in parallel inside its `implement` stage, and QA runs once after all of them report done. With swarm off, tasks run one at a time. Switch with `/pipeline-build swarm` and `/pipeline-build noswarm`. The protocol is the `swarm` skill.
 
 ## Worktrees
 
