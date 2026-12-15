@@ -379,6 +379,11 @@ def _late_columns() -> list[tuple[str, str]]:
         # frozen field: only the commit park and the commit approval write it, and it
         # is cleared wherever commit_approved is.
         ("approved_tree", "TEXT DEFAULT ''"),
+        # Review rounds at the `persistent` level: how many the orchestrator recorded
+        # (approve.py --review-round) and how many it has acted on with a reject.
+        # The cap lives here because the event journal is fail-open and no gate reads it.
+        ("review_rounds", "INTEGER DEFAULT 0"),
+        ("review_sent_back", "INTEGER DEFAULT 0"),
         # Task-file decisions frozen at registration: the closure sweep,
         # the umbrella debt cover, the commit-tag branch rule and the repo scoping
         # read these columns, never the file, which the agent being judged can
@@ -963,6 +968,16 @@ def _dispatch_note(task: str) -> str:
     return f" {line}" if line else ""
 
 
+def _persistent_level() -> bool:
+    """True at the `persistent` approvals level. Lazy import: approvals.py imports this
+    module. Any failure reads as False."""
+    try:
+        import approvals
+        return approvals.persistent()
+    except Exception:
+        return False
+
+
 def _resume_text(conn: sqlite3.Connection) -> str:
     """One-line-per-run summary for SessionStart context injection."""
     live = [r for r in all_runs(conn) if r["stage"] != "done"]
@@ -980,7 +995,11 @@ def _resume_text(conn: sqlite3.Connection) -> str:
     # owns surfacing a blocked run mid-session (see stop_gate.decide); this is
     # the same fact reaching a session that STARTS with one already parked.
     stuck = _blocked_tasks(live)
-    if stuck:
+    if stuck and _persistent_level():
+        lines.append(f"BLOCKED, parked for the User: {', '.join(stuck)}. Nobody can be asked at "
+                     f"the persistent level: leave it parked, record what you decided with "
+                     f"approve.py --decide, and take other work.")
+    elif stuck:
         lines.append(f"BLOCKED, needs the User before anything else: {', '.join(stuck)}. "
                      f"advance.py will not move a blocked run - raise it with the User "
                      f"(AskUserQuestion), then either fix the blocker or run approve.py "

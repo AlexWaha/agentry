@@ -28,12 +28,23 @@ CLI:
     python approve.py --task task-NNNN --resume
     python approve.py --task task-NNNN --abandon --reason "User dropped the work"
     python approve.py --trunk-push [--remote NAME]
+    python approve.py --decide --task task-NNNN --question TEXT --option TEXT [--option TEXT ...]
+                      --chosen TEXT --why TEXT
+    python approve.py --review-round --task task-NNNN --reason "Critical/High findings"
+
+At the `persistent` level (approvals.py) nobody is there to answer. approve.py then
+refuses every decision that is the User's (plan, push, trunk push, abandon, resume),
+allows `--reject` only against a round recorded with `--review-round` (at most
+approvals.REVIEW_ROUND_CAP per task, counted in run.db), and `--decide` appends the
+option the orchestrator took to the decision journal. Below `persistent` none of
+that applies.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import unicodedata
 from datetime import datetime, timezone
@@ -51,6 +62,9 @@ REASON_MAX = 500
 # Control, format, line and paragraph separator, private use, unassigned and
 # surrogate characters: none belongs in text echoed into a later agent's context.
 UNSAFE_CATEGORIES = frozenset({"Cc", "Cf", "Zl", "Zp", "Co", "Cn", "Cs"})
+REVIEW_STAGE = "review"
+TASK_RE = re.compile(r"task-[0-9]{4,}")
+OPTION_MAX = 8
 PAUSE_CLEAN = "clean"
 PAUSE_COMMITTED = "committed"
 GIT_TIMEOUT = 20
@@ -66,6 +80,100 @@ def clean_reason(text: str | None) -> str:
     must be bounded and carry no line breaks or terminal sequences."""
     flat = "".join(" " if unicodedata.category(ch) in UNSAFE_CATEGORIES else ch for ch in text or "")
     return flat.strip()[:REASON_MAX].strip()
+
+
+def unattended_refusal(what: str) -> str:
+    """The refusal text for a decision that is the User's, at the persistent level."""
+    return (f"persistent: {what} is the User's decision and is refused while the level is "
+            f"persistent. Park the task and take the next ready one. The User switches the "
+            f"level back when they are here.")
+
+
+def users_decision(args: argparse.Namespace) -> str:
+    """What `args` asks for when only the User may decide it, else ''."""
+    if args.abandon:
+        return "abandoning a task"
+    if args.resume:
+        return "resuming a paused task"
+    if args.gate == "plan":
+        return "approving a plan"
+    if args.gate == "push":
+        return "approving a push"
+    return ""
+
+
+def record_decision(args: argparse.Namespace) -> tuple[str, str]:
+    """Append one entry to the decision journal. (path, "") on success, ("", error)
+    on refusal; every refusal comes before the write."""
+    task = args.task or ""
+    question, why = clean_reason(args.question), clean_reason(args.why)
+    options = [o for o in (clean_reason(o) for o in args.option or []) if o]
+    chosen = clean_reason(args.chosen)
+    if not TASK_RE.fullmatch(task):
+        return "", f"--decide needs --task task-NNNN, got '{task}'"
+    if not (question and why and options and chosen):
+        return "", ("--decide needs --question, at least one --option, --chosen and --why, "
+                    "each non-empty")
+    if len(options) > OPTION_MAX:
+        return "", f"--decide takes at most {OPTION_MAX} --option values, got {len(options)}"
+    if chosen not in options:
+        return "", f"--chosen '{chosen}' is not one of the --option values: {options}"
+    if approvals.journal_full():
+        return "", ("the decision journal is full (1 MiB): nothing more is appended. The User "
+                    "archives it. Take the option and carry on")
+    lane = f" - lane {state.LANE}" if state.LANE else ""
+    listed = "; ".join(f"{i}. {o}" + (" (chosen)" if o == chosen else "")
+                       for i, o in enumerate(options, 1))
+    approvals.journal_append(
+        f"## {state.now()} - {task}{lane} - {question}\n"
+        f"- Options: {listed}\n- Chosen: {chosen}\n- Why: {why}")
+    return str(approvals.JOURNAL_PATH), ""
+
+
+def claim_round(conn, task: str, column: str, condition: str, *params) -> bool:
+    """Add one to a review counter only while `condition` still holds, in ONE statement,
+    and say whether it did. The check and the increment cannot be split by a second
+    caller, so the cap holds however many approve.py calls overlap. `column` and
+    `condition` are fixed text from this module, never input."""
+    cursor = conn.execute(
+        f"UPDATE runs SET {column} = {column} + 1, updated = ? WHERE task = ? AND {condition}",
+        (state.now(), task, *params))
+    conn.commit()
+    return cursor.rowcount == 1
+
+
+def record_review_round(conn, run: dict, reason: str) -> tuple[str, str]:
+    """Record that the reviewer's Critical or High findings justify sending the task
+    back. (message, "") on success, ("", error) on refusal.
+
+    Only at the persistent level, only for a run at its review stage that is neither
+    paused, blocked nor abandoned, only while fewer than REVIEW_ROUND_CAP rounds were
+    recorded, and only when the last round was already acted on: a reject spends the
+    round it follows."""
+    task = run["task"]
+    if not approvals.persistent():
+        return "", ("--review-round belongs to the persistent level: below it the User sends a "
+                    "task back, with --reject")
+    if not clean_reason(reason):
+        return "", "--review-round needs --reason \"<the Critical/High findings>\""
+    if (run["stage"] != REVIEW_STAGE or state.is_paused(run)
+            or run.get("stage_status") in (state.ST_BLOCKED, state.ST_ABANDONED)):
+        return "", (f"{task} is at '{run['stage']}' ({run.get('stage_status')}): a review round "
+                    f"is recorded for a live run at '{REVIEW_STAGE}'")
+    rounds, sent = int(run.get("review_rounds") or 0), int(run.get("review_sent_back") or 0)
+    if rounds >= approvals.REVIEW_ROUND_CAP:
+        return "", (f"{task} already used its {approvals.REVIEW_ROUND_CAP} review rounds. Park "
+                    f"it for the User: approve.py --task {task} --pause \"<why>\" (add --dirty "
+                    f"while the tree holds uncommitted work)")
+    if sent < rounds:
+        return "", (f"{task} has a recorded review round that was not acted on yet: send the "
+                    f"task back with --reject --reason before recording another")
+    if not claim_round(conn, task, "review_rounds",
+                       "review_rounds < ? AND review_sent_back >= review_rounds",
+                       approvals.REVIEW_ROUND_CAP):
+        return "", f"the review rounds of {task} changed while this call ran: read them again"
+    return (f"review round {rounds + 1} of {approvals.REVIEW_ROUND_CAP} recorded for {task}. "
+            f"Now: approve.py --task {task} --reject --reason \"<why>\""), ""
 
 
 def trunk_name() -> str:
@@ -423,6 +531,20 @@ def main() -> int:
     parser.add_argument("--abandon", action="store_true",
                         help="retire the task without a merge (User decision): run closed, file "
                              "moved to done/, git untouched; needs --reason")
+    parser.add_argument("--decide", action="store_true",
+                        help="append the option taken instead of asking to the decision "
+                             "journal; needs --task, --question, --option (repeatable), "
+                             "--chosen and --why")
+    parser.add_argument("--question", metavar="TEXT", help="with --decide: the question")
+    parser.add_argument("--option", action="append", metavar="TEXT",
+                        help="with --decide: one option; repeat it for each")
+    parser.add_argument("--chosen", metavar="TEXT",
+                        help="with --decide: the option taken, equal to one --option")
+    parser.add_argument("--why", metavar="TEXT", help="with --decide: why it was taken")
+    parser.add_argument("--review-round", action="store_true",
+                        help="persistent level only: record that the reviewer's Critical/High "
+                             "findings justify sending the task back (needs --reason); at "
+                             "most 2 per task. --reject follows")
     parser.add_argument("--trunk-push", action="store_true",
                         help="solo mode only: allow ONE push of the trunk to the remote")
     parser.add_argument("--remote", default=pretool_gate.TRUNK_PUSH_DEFAULT_REMOTE,
@@ -431,9 +553,27 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.trunk_push:
+        if approvals.persistent():
+            print(json.dumps({"error": unattended_refusal("publishing the trunk")}))
+            return 2
         return record_trunk_push(args.remote)
     if not args.task:
         print(json.dumps({"error": "need --task task-XXXX (or --trunk-push)"}))
+        return 2
+
+    if args.decide:
+        if (args.reject or args.gate or args.abandon or args.resume or args.review_round
+                or args.pause is not None):
+            print(json.dumps({"error": "--decide stands alone: combine it with none of --gate, "
+                                       "--reject, --review-round, --pause, --resume, --abandon"}))
+            return 2
+        path, err = record_decision(args)
+        print(json.dumps({"error": err} if err else {"ok": True, "journal": path}))
+        return 2 if err else 0
+
+    refused = users_decision(args) if approvals.persistent() else ""
+    if refused:
+        print(json.dumps({"error": unattended_refusal(refused)}))
         return 2
 
     if args.abandon and (args.reject or args.gate or args.pause is not None or args.resume
@@ -463,6 +603,21 @@ def main() -> int:
         run = state.get_run(conn, args.task)
         conn.close()
         print(json.dumps({"ok": True, "message": msg, "run": run}, indent=2))
+        return 0
+
+    if args.review_round:
+        if args.reject or args.gate or args.pause is not None or args.dirty:
+            conn.close()
+            print(json.dumps({"error": "--review-round stands alone: combine it with none of "
+                                       "--gate, --reject, --pause, --dirty"}))
+            return 2
+        msg, err = record_review_round(conn, run, args.reason)
+        if err:
+            conn.close()
+            print(json.dumps({"error": err}))
+            return 2
+        conn.close()
+        print(json.dumps({"ok": True, "message": msg}))
         return 0
 
     if args.dirty and args.pause is None:
@@ -499,6 +654,31 @@ def main() -> int:
         # stage, not to the build flow's `implement`.
         first, clear_plan = reject_target(state.load_pipeline(), run)
         plan_reset = {"plan_approved": 0} if clear_plan else {}
+        if approvals.persistent():
+            # The orchestrator's own reject: only a live run at its review stage, and it
+            # spends the review round it recorded. A pause, a block, a plan checkpoint or
+            # a finished run is the User's to reopen.
+            rounds = int(run.get("review_rounds") or 0)
+            sent = int(run.get("review_sent_back") or 0)
+            problem = ""
+            if (run["stage"] != REVIEW_STAGE or state.is_paused(run)
+                    or run.get("stage_status") == state.ST_BLOCKED):
+                problem = (f"{args.task} is at '{run['stage']}' ({run.get('stage_status')}), "
+                           f"and only a live run at '{REVIEW_STAGE}' is sent back this way. "
+                           f"Park the task for the User with --pause instead.")
+            elif sent >= rounds:
+                problem = (f"--reject needs a recorded review round, and {args.task} has none "
+                           f"open ({rounds} of {approvals.REVIEW_ROUND_CAP} used). Record one "
+                           f"with --review-round --reason \"<the Critical/High findings>\", or "
+                           f"park the task for the User with --pause.")
+            elif not claim_round(conn, args.task, "review_sent_back",
+                                 "review_sent_back < review_rounds"):
+                problem = (f"the review rounds of {args.task} changed while this call ran: "
+                           f"read them again.")
+            if problem:
+                conn.close()
+                print(json.dumps({"error": f"persistent: {problem}"}))
+                return 2
         state.set_fields(conn, args.task, stage=first, stage_status=state.ST_IN_PROGRESS,
                          awaiting_human="", commit_approved=0, push_approved=0, approved_tree="",
                          **plan_reset,

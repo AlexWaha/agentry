@@ -76,6 +76,7 @@ import json
 import re
 import sys
 import traceback
+from datetime import datetime, timezone
 from pathlib import Path
 
 import approvals
@@ -441,6 +442,16 @@ def park_looping_run(reason: str) -> str | None:
         return None
 
 
+def hand_over(detail: str) -> str:
+    """What a demand that keeps failing is told to do: a card to the User, or, at the
+    `persistent` level where the gate refuses the card, a journal entry."""
+    if approvals.persistent():
+        return ("Stop re-attempting it. Nobody can be asked at the persistent level: record "
+                "the situation and the option you take with approve.py --decide, then move "
+                "on to other work.")
+    return f"Stop re-attempting it and raise it with the User now (AskUserQuestion): {detail}."
+
+
 def block(reason: str, human: str, event: str | None = None) -> int:
     """Block the stop unless this exact reason has already been repeated to no
     effect, in which case park the loop and let the session end.
@@ -498,8 +509,8 @@ def block(reason: str, human: str, event: str | None = None) -> int:
     repeat_tripped(reason, mark=True)
     return emit(
         f"The same instruction has now been repeated {n} times with nothing changing, and "
-        f"there is no run to park. Stop re-attempting it and raise it with the User now "
-        f"(AskUserQuestion): the situation, the options, and your recommendation. This hook "
+        f"there is no run to park. "
+        f"{hand_over('the situation, the options, and your recommendation')} This hook "
         f"will not raise it again. The instruction that is not working: {reason}",
         f"The agent has been told the same thing {n} times with nothing changing and "
         f"there is no run to park. Decision owed by you: the agent is about to ask you "
@@ -822,6 +833,18 @@ def holds_tree(r: dict, pipeline: dict) -> bool:
     )
 
 
+def waits_on_plan(r: dict, pipeline: dict) -> bool:
+    """True for a live run parked at a plan checkpoint with the plan not yet approved.
+    The plan gate denies every write outside `.agentry/` until then, so such a run owns
+    no uncommitted code."""
+    return bool(
+        r.get("awaiting_human") == approvals.PLAN
+        and not r.get("plan_approved")
+        and not state.is_paused(r)
+        and r["stage"] in state.checkpoint_stages(pipeline, state.run_pipeline(r))
+    )
+
+
 def memory_debt() -> list:
     """Completed tasks whose memory review was not stamped (tools/memory/
     update.py). Lazy import + fail-open, so a partially synced clone missing
@@ -943,10 +966,9 @@ def bounded_block(key: str, subject: str, reason: str,
         if repeat_tripped(reason):
             return allow()  # the reason-repeat backstop escalated this demand already
         return block(
-            f"{subject} has survived {n - 1} stops and is not being cleared. Stop "
-            f"re-attempting it and raise it with the User now (AskUserQuestion): the "
-            f"situation, the options - {options[0]} - and your "
-            f"recommendation. This hook will not raise it again, so if you drop it now "
+            f"{subject} has survived {n - 1} stops and is not being cleared. "
+            f"{hand_over(f'the situation, the options - {options[0]} - and your recommendation')}"
+            f" This hook will not raise it again, so if you drop it now "
             f"nothing else will catch it. The instruction that is not working: {reason}",
             f"{subject} has survived {n - 1} stops and is not being cleared. Decision "
             f"owed by you: {options[1]}.",
@@ -1144,6 +1166,75 @@ def owed_to_ceo(runs: list[dict]) -> list[tuple[str, str | None]]:
     return owed
 
 
+def level_set_at() -> str:
+    """When the approvals level was last written, as a run-store timestamp, or ''."""
+    try:
+        return datetime.fromtimestamp(approvals.APPROVALS_PATH.stat().st_mtime,
+                                      timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except OSError:
+        return ""
+
+
+def ready_not_started(runs: list[dict]) -> list[str]:
+    """Backlog tasks that are ready to start (no run yet, dependencies met) and were not
+    started. Empty when the backlog cannot be read."""
+    by_task = {r["task"]: r for r in runs}
+    try:
+        queue = read_backlog()
+    except Exception:
+        return []
+    return sorted(t["id"] for t in queue
+                  if not t.get("unknown_repo") and t["id"] not in by_task
+                  and all(dep_satisfied(d, by_task) for d in t["deps"]))
+
+
+def persistent_summary(runs: list[dict]) -> str:
+    """The text printed when a persistent run ends: what finished, what waits on the
+    User and why, what was ready and not started, where the decision journal is. It is
+    also appended to the journal (once: a second stop with the same findings adds
+    nothing).
+
+    A run is tested for what it still owes the User BEFORE it is counted as done: a
+    finished run that waits on a pull request merge is parked, not done."""
+    solo = pretool_gate.workflow_mode() == pretool_gate.WORKFLOW_SOLO
+    since = level_set_at()
+    parked, merged = [], []
+    for r in runs:
+        if r.get("stage_status") == state.ST_ABANDONED:
+            continue
+        if state.is_paused(r):
+            why = f"paused ({r.get('pause_reason') or 'no reason given'})"
+        elif r["stage"] != "done" and r.get("stage_status") == state.ST_BLOCKED:
+            why = "blocked, nothing is driving it"
+        else:
+            reason = waiting.owed_reason(r, solo)
+            if not reason:
+                if r["stage"] == "done" and since and (r.get("updated") or "") >= since:
+                    merged.append(r["task"])
+                continue
+            why = waiting.LABEL.get(reason, reason)
+        parked.append(f"- {r['task']} at {r['stage']}: {why}")
+    ready = ready_not_started(runs)
+    try:
+        journal = approvals.JOURNAL_PATH.relative_to(state.ROOT).as_posix()
+    except ValueError:
+        journal = str(approvals.JOURNAL_PATH)
+    lines = [f"Persistent run ended. Done: {', '.join(sorted(merged)) if merged else 'nothing merged'}.",
+             "Parked on you:" if parked else "Nothing is parked on you.", *parked,
+             *([f"Ready, not started: {', '.join(ready)}."] if ready else []),
+             f"Decision journal: {journal} ({approvals.journal_entries()} decisions).",
+             "To step back in, set the level to auto from your own terminal: approvals.py auto."]
+    text = "\n".join(lines)
+    try:
+        body = "\n".join(lines[1:])
+        if not approvals.JOURNAL_PATH.is_file() or not approvals.JOURNAL_PATH.read_text(
+                encoding="utf-8", errors="replace").rstrip().endswith(body.rstrip()):
+            approvals.journal_append(f"{approvals.SESSION_END_HEADING} {state.now()}\n{body}")
+    except (OSError, ValueError):
+        pass
+    return text
+
+
 def decide() -> int:
     if not mode.conveyor_runs():
         return allow()
@@ -1244,6 +1335,10 @@ def decide() -> int:
                 # that path changes.
                 if aw != AWAITING_BLOCKED:
                     state.set_fields(conn, r["task"], awaiting_human=AWAITING_BLOCKED)
+                    if approvals.persistent():
+                        # Nobody can be asked: the run stays parked for the User and
+                        # the morning summary names it, so the conveyor moves on.
+                        continue
                     return block(
                         f"{r['task']} is parked BLOCKED at stage '{stage}' and nothing is "
                         f"driving it: the pipeline will not advance it and the supervisor "
@@ -1455,11 +1550,19 @@ def decide() -> int:
         # and stops it: a legacy run, an umbrella (no worktree) and a plan
         # flow run. SERIAL (slots 1: flag off or max_parallel 1): the test above,
         # for every run.
+        # At the persistent level a run waiting on its plan approval holds nothing: no
+        # code was written before the plan is approved, so the next ready task may start
+        # while it waits for the User.
+        unattended = approvals.persistent()
+
+        def holds(r: dict) -> bool:
+            return holds_tree(r, pipeline) and not (unattended and waits_on_plan(r, pipeline))
+
         if slots > 1:
-            free = (not any(holds_tree(r, pipeline) and not r.get("worktree") for r in runs)
+            free = (not any(holds(r) and not r.get("worktree") for r in runs)
                     and slots_in_use(slots) < slots)
         else:
-            free = not any(holds_tree(r, pipeline) for r in runs)
+            free = not any(holds(r) for r in runs)
         if free:
             # Taking work on is itself a checkpoint. Below `auto` the User says
             # which task to start, so an empty in-flight set means "stop and
@@ -1633,6 +1736,9 @@ def decide() -> int:
         # and the merge wait reach a person, since the advance.py output that
         # parked them only goes to the model.
         owed = owed_to_ceo(runs)
+        if approvals.persistent():
+            return release(persistent_summary(runs),
+                           next((ev for _, ev in owed if ev), None))
         if owed or parked_now(runs):
             return release(" ".join(text for text, _ in owed),
                            next((ev for _, ev in owed if ev), None))

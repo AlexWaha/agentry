@@ -4822,6 +4822,8 @@ def handle_bash(command: str, cwd: str = "", orch: bool = False) -> int:
     # timeout, and a hook that times out is an allow.
     if too_complex(command):
         return deny(TOO_COMPLEX_MSG.format(budget=SCAN_BUDGET))
+    if orch and persistent_level() and level_locked(command, cwd):
+        return deny(LEVEL_LOCKED_MSG)
     # A command that mentions git runs under the push time budget from its first git
     # call: the branch-base check, the bootstrap check, the staged-files read and the
     # push checks all draw on it, so none of them can outlast the hook timeout, which is
@@ -4910,6 +4912,9 @@ def handle_edit(file_path: str, content: str = "", orch: bool = False, cwd: str 
 
     if not orch and is_live_harness(file_path, cwd):
         return deny(LIVE_HARNESS_MSG.format(who="Subagent", path=file_path))
+
+    if orch and is_level_file(file_path) and persistent_level():
+        return deny(LEVEL_LOCKED_MSG)
 
     if under_home_claude(file_path):  # H
         return deny("Project files must not be written under the runtime home ~/.claude/. "
@@ -5041,6 +5046,84 @@ def disarm_watchdog(timer: threading.Timer | None) -> None:
     timer.cancel()
 
 
+# The question card. At the `persistent` level nobody is there to answer it, so the main
+# thread is refused the card and told what to do in its place (approvals.py, `persistent`).
+ASK_TOOL = "AskUserQuestion"
+PERSISTENT_ASK_MSG = (
+    "Persistent mode: nobody is here to answer, so do not ask. Take the option you "
+    "recommend and record it: python \"$AGENTRY_ROOT/tools/pipeline/approve.py\" --decide "
+    "--task task-NNNN --question \"<question>\" --option \"<A>\" --option \"<B>\" "
+    "--chosen \"<A>\" --why \"<reason>\". If the choice needs the User (plan approval, "
+    "push, abandon, deletion, resuming a pause), park the task and take the next ready one.")
+
+
+def persistent_level() -> bool:
+    """True at the `persistent` approvals level; any failure to read it is False."""
+    try:
+        import approvals
+        return approvals.persistent()
+    except Exception:
+        return False
+
+
+# At the `persistent` level the approvals level binds the main thread, so the main thread
+# cannot lower it: not with approvals.py, not by writing the level file. Reading it
+# (`approvals.py --show`) stays allowed. The User changes it outside the harness's tool
+# calls, from their own terminal.
+LEVEL_FILE_RE = re.compile(r"^approvals(?:\.(?!py$)[A-Za-z0-9_-]{1,32})?$", re.IGNORECASE)
+INLINE_LEVEL_WRITE_RE = re.compile(r"\bapprovals\b[\s\S]*\bwrite\s*\(", re.IGNORECASE)
+LEVEL_LOCKED_MSG = (
+    "Persistent mode: the approvals level binds you, so you cannot change it (approvals.py "
+    "with a level, or a write to the level file). Park what needs the User and carry on. The "
+    "User switches the level from their own terminal: ! python "
+    "\"$AGENTRY_ROOT/tools/pipeline/approvals.py\" auto")
+
+
+def is_level_file(path: str) -> bool:
+    """True for `.agentry/state/approvals` and its lane forms (`approvals.<lane>`), as a
+    bare name or under a directory called `state`."""
+    parts = path.replace("\\", "/").strip().strip("'\"").rstrip(". ").split("/")
+    return bool(LEVEL_FILE_RE.match(parts[-1])) and (len(parts) == 1
+                                                      or parts[-2].lower() == "state")
+
+
+def sets_level(command: str, _depth: int = 0) -> bool:
+    """True when `command` runs approvals.py with anything but no argument or `--show`,
+    in any segment or nested shell body. Fail-closed on text that cannot be tokenised.
+    The segment walk is agent_gate's; the import is lazy because agent_gate imports
+    this module."""
+    import agent_gate
+    segments = command_segments(command)
+    if segments is None:
+        return True
+    for seg in segments:
+        call = agent_gate.state_setter_call(seg)
+        if call and call[0] == "approvals.py" and agent_gate.is_setting_call(*call):
+            return True
+    if agent_gate.piped_setter(command, segments) == "approvals.py":
+        return True
+    if unscannable_depth(command, _depth):
+        return True
+    return any(sets_level(body, _depth + 1) for body in nested_command_bodies(command))
+
+
+def writes_level_file(command: str, cwd: str = "") -> bool:
+    """True when a shell command writes the level file (a redirect or a writer naming
+    it) or hands inline code a write call on the approvals module. Fails open on a
+    reader error, like the rest of the main thread's shell checks."""
+    if INLINE_LEVEL_WRITE_RE.search(command):
+        return True
+    try:
+        import agent_gate
+        return any(is_level_file(tok) for tok, *_ in agent_gate.orch_write_operands(command, cwd))
+    except Exception:
+        return False
+
+
+def level_locked(command: str, cwd: str = "") -> bool:
+    return sets_level(command) or writes_level_file(command, cwd)
+
+
 def main() -> int:
     del PENDING_HUMAN[:]
     code = evaluate()
@@ -5078,6 +5161,8 @@ def evaluate() -> int:
             if tool in EDIT_TOOLS:
                 path, content = edit_target(tool, ti)
                 return handle_edit(path, content, orch=orch, cwd=str(payload.get("cwd", "")))
+            if tool == ASK_TOOL and orch and persistent_level():
+                return deny(PERSISTENT_ASK_MSG)
             return allow()
         finally:
             disarm_watchdog(watchdog)

@@ -387,6 +387,28 @@ def stage_owner(pipeline: dict, name: str, task: str = "", which: str = state.BU
     return owner
 
 
+def checkout_holder(conn, run: dict, pipeline: dict, checkpoints: list) -> str:
+    """The task whose work holds the shared checkout, when `run` is leaving its plan
+    checkpoint without a worktree of its own; '' otherwise.
+
+    A run parked at its plan checkpoint holds no code, so several of them may wait at
+    once. Leaving it starts the editing stages, and at most one run without a worktree
+    may be there: another live run in an editing stage, at the commit checkpoint, blocked,
+    or paused with uncommitted work owns the checkout until it is finished or set aside.
+    A run at a plan checkpoint, approved or not, owns nothing and is not a holder."""
+    if approvals.PLAN not in checkpoints or run.get("worktree"):
+        return ""
+    import stop_gate  # lazy: stop_gate imports this module's neighbours, and approve.py both
+    for other in state.all_runs(conn):
+        if other["task"] == run["task"] or other["stage"] == "done" or other.get("worktree"):
+            continue
+        waiting_on_plan = approvals.PLAN in stage_checkpoints(
+            state.get_stage(pipeline, other["stage"], state.run_pipeline(other)) or {})
+        if not waiting_on_plan and stop_gate.holds_tree(other, pipeline):
+            return other["task"]
+    return ""
+
+
 def result(action: str, task: str, run: dict, message: str) -> int:
     print(json.dumps({
         "action": action,
@@ -686,6 +708,14 @@ def main() -> int:
                 run = state.get_run(conn, args.task)
                 pending = approvals.COMMIT
         nxt = state.next_stage(pipeline, cur, which) or "done"
+        holder = checkout_holder(conn, run, pipeline, checkpoints) if pending is None else ""
+        if holder:
+            conn.close()
+            return result("park", args.task, run,
+                          f"the plan of {args.task} is approved, but {holder} holds the "
+                          f"working tree and at most one task without a worktree edits at a "
+                          f"time. {args.task} stays at '{cur}'. Finish or pause {holder} "
+                          f"first, then re-run advance.py --task {args.task}.")
         if pending is None:
             # The stage after the checkpoints: `done` for build's `ready`, the
             # breakdown for the plan flow's `approval`.

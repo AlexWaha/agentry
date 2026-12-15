@@ -25,7 +25,7 @@ Long agent runs fail in three predictable ways.
 - **Gated stages.** `plan`, `implement`, `test`, `review`, `ready`, `done`, where `implement`, `test` and `review` each end on a command you configure.
 - **31 role agents.** Architect, backend, frontend, QA, reviewer, security, writer and more. Each has a profile that limits what it may touch.
 - **Folder-as-state tasks.** A task is in `backlog/`, `active/` or `done/`. There is no status field to fall out of sync.
-- **Three dials you control.** Mode (build, plan, talk), approval level (manual, assisted, auto) and swarm (on, off), each set with one slash command.
+- **Three dials you control.** Mode (build, plan, talk), approval level (manual, assisted, auto, persistent) and swarm (on, off), each set with one slash command.
 - **Memory between tasks.** A searchable store of lessons, patterns and module notes is injected into every agent dispatch.
 
 ## Quick start
@@ -52,7 +52,7 @@ Step by step, with a first task end to end: [Getting started](docs/getting-start
 
 <p align="center"><a href="docs/assets/build-pipeline.png"><img src="docs/assets/build-pipeline.png" alt="Build pipeline in order: plan, plan-approval (you approve the plan), implement, test, review, ready (you approve the commit), done. Bugfix and techdebt tasks skip the plan and start at implement. A rejected plan returns to plan; a rejected commit returns to implement." width="100%"></a></p>
 
-Orange stages are yours. At `plan-approval` you read the plan. At `ready` you read the diff with `/diff` and approve the commit, unless the approval level is `assisted` or `auto`, which skip that prompt (`auto` also skips the take step; a push is never automatic). A failed gate sends the task back to the same stage, up to three times, then parks it as blocked and tells you. `bugfix` and `techdebt` tasks skip the plan and start at `implement`. `done` is reached only when git confirms the branch is merged. The plan pipeline, which turns an idea into a spec and a task backlog, is in [Pipeline and approvals](docs/pipeline.md).
+Orange stages are yours. At `plan-approval` you read the plan. At `ready` you read the diff with `/diff` and approve the commit, unless the approval level is `assisted`, `auto` or `persistent`, which skip that prompt (`auto` and `persistent` also skip the take step; a push is never automatic). A failed gate sends the task back to the same stage, up to three times, then parks it as blocked and tells you. `bugfix` and `techdebt` tasks skip the plan and start at `implement`. `done` is reached only when git confirms the branch is merged. The plan pipeline, which turns an idea into a spec and a task backlog, is in [Pipeline and approvals](docs/pipeline.md).
 
 ## Commands you will use
 
@@ -60,7 +60,7 @@ Orange stages are yours. At `plan-approval` you read the plan. At `ready` you re
 |---|---|
 | `/pipeline-show` | Print the current mode, approval level and swarm setting |
 | `/pipeline-plan` | Switch to plan mode: brief, plan, spec and task files, no product code |
-| `/pipeline-build [manual\|assisted\|auto] [swarm\|noswarm]` | Build mode. An argument sets the approval level or the swarm flag; without one they keep their value |
+| `/pipeline-build [manual\|assisted\|auto\|persistent] [swarm\|noswarm]` | Build mode. An argument sets the approval level or the swarm flag; without one they keep their value |
 | `/pipeline-talk` | Talk mode: discuss and prototype, nothing is tracked |
 | `new-task` skill | Ask Claude to file a task into the backlog |
 

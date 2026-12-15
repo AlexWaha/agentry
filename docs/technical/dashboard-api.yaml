@@ -934,7 +934,7 @@ components:
               name: {type: string}
               repo: {type: string}
               mode: {type: string}
-              approvals: {type: string, enum: [manual, assisted, auto]}
+              approvals: {type: string, enum: [manual, assisted, auto, persistent]}
               swarm: {type: boolean}
         worktrees:
           type: object

@@ -223,6 +223,7 @@ python "$AGENTRY_ROOT/tools/pipeline/approvals.py" --show
 | `manual` (default) | Nothing | Starting each task, the commit, the push |
 | `assisted` | The commit | Starting each task; the push is never granted |
 | `auto` | Starting the next ready task and the commit | The push, unless you remove it from `approvals_never_granted` |
+| `persistent` | The same as `auto`, and every question: the recommended option is taken and journaled | The push, always; plan approval, abandon and resume |
 
 Two checkpoints are withheld at every level: the plan approval and the one-shot
 trunk push. `approvals_never_granted` in `pipeline.json` ships as

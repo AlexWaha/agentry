@@ -7,9 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A fourth approvals level, `persistent`, for unattended runs: the main-thread gate refuses `AskUserQuestion` and tells the orchestrator to take the recommended option and record it with `approve.py --decide` in `.agentry/state/decision-journal.md`; `approve.py` refuses plan approval, push, trunk push, abandon and resume and allows a reject only after `--review-round`, twice per task; the Stop hook starts the next ready task past a run parked at its plan approval and ends with a summary.
+
 ### Changed
 
-- The 12 combination commands are folded into the arguments of /pipeline-build: `/pipeline-build [manual|assisted|auto] [swarm|noswarm]`, where a dial with no argument keeps its value. `/pipeline-talk`, `/pipeline-plan` and `/pipeline-show` stay (task-0184).
+- The 12 combination commands are folded into the arguments of /pipeline-build: `/pipeline-build [manual|assisted|auto|persistent] [swarm|noswarm]`, where a dial with no argument keeps its value. `/pipeline-talk`, `/pipeline-plan` and `/pipeline-show` stay (task-0184).
 
 ### Removed
 

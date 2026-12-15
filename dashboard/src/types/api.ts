@@ -339,7 +339,7 @@ export interface Lane {
   name: string;
   repo: string;
   mode: "build" | "plan" | "talk";
-  approvals: "manual" | "assisted" | "auto";
+  approvals: "manual" | "assisted" | "auto" | "persistent";
   swarm: boolean;
 }
 

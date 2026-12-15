@@ -321,7 +321,10 @@ def pipeline_mode() -> None:
         import approvals
 
         level = approvals.read()
-        if level != approvals.MANUAL:
+        if level == approvals.PERSISTENT:
+            print(f"pipeline approvals: {level} - {approvals.DESCRIPTIONS[level]}. "
+                  f"The User switches the level back; you cannot.")
+        elif level != approvals.MANUAL:
             print(f"pipeline approvals: {level} - {approvals.DESCRIPTIONS[level]}. "
                   f"Switch back with: /pipeline-build {approvals.MANUAL} (also sets mode build)")
     except Exception:

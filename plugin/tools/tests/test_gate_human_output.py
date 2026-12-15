@@ -21,7 +21,7 @@ becomes an allow, least of all on a commit, a push or a plan. Every test below t
 says "keeps the deny" pins that for one gate.
 
 N of N: the table in DenySiteAccountingTest is every `deny(` call in pretool_gate.py
-(51) and agent_gate.py (27), classified. Four pretool_gate sites ask the User for
+(52) and agent_gate.py (27), classified. Four pretool_gate sites ask the User for
 something (a plan, a commit, a push, a merge's commit approval); the rest are policy
 denies and say nothing to the User.
 agent_gate asks nobody: its denies are role boundaries.
@@ -74,8 +74,8 @@ PRETOOL_DENIES = {
     "check_commit_attribution": 1, "check_destructive_and_repl": 4,
     "check_merge_source": 5, "check_nul_redirect": 1, "check_piped_test_suite": 1,
     "check_push_target": 4, "check_trunk_merge": 2,
-    "evaluate": 1, "finish": 1,
-    "handle_bash": 3, "handle_edit": 4, "judge_git": 9, "orch_check_bash": 3,
+    "evaluate": 2, "finish": 1,
+    "handle_bash": 4, "handle_edit": 5, "judge_git": 9, "orch_check_bash": 3,
     "orch_check_edit": 1, "placement_deny": 1, "plan_deny": 1, "trunk_freeze_deny": 1,
     "unc_deny": 1,
 }
@@ -181,7 +181,7 @@ class DenySiteAccountingTest(unittest.TestCase):
                          "a deny() was added or removed in pretool_gate.py: decide whether "
                          "it asks the User for something (then give it human=) and update "
                          "this table")
-        self.assertEqual(49, sum(every.values()))
+        self.assertEqual(52, sum(every.values()))
         self.assertEqual(PRETOOL_ASKING, asking)
         self.assertEqual(PLAN_DENY_CALLERS, via_plan)
 

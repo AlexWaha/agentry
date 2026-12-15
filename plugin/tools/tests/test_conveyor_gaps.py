@@ -135,6 +135,11 @@ def decide_output_with(runs: list[dict], backlog=("task-0002",), pipeline=None,
         unittest.mock.patch.object(stop_gate.approvals, "granted", return_value=True)
         if level is None else
         unittest.mock.patch.object(stop_gate.approvals, "read", return_value=level))
+    # With the level unpinned the real level file is read; the persistent branches must
+    # not depend on whatever it holds on the machine that runs the suite.
+    persistent_patch = (
+        unittest.mock.patch.object(stop_gate.approvals, "persistent", return_value=False)
+        if level is None else ExitStack())
     nag_patches = () if count_nags else (
         unittest.mock.patch.object(stop_gate, "debt_nags", return_value=1),
         unittest.mock.patch.object(stop_gate, "clear_debt_nags"))
@@ -156,7 +161,7 @@ def decide_output_with(runs: list[dict], backlog=("task-0002",), pipeline=None,
             unittest.mock.patch.object(stop_gate, "read_backlog", return_value=queue), \
             unittest.mock.patch.object(stop_gate, "memory_debt", return_value=list(mem_debt)), \
             unittest.mock.patch.object(stop_gate, "reconcile_status_drift", return_value=drift), \
-            approval_patch, \
+            approval_patch, persistent_patch, \
             unittest.mock.patch.object(stop_gate, "busy_marker_fresh", return_value=busy), \
             unittest.mock.patch.object(stop_gate, "any_busy_marker_fresh",
                                        return_value=any_busy), \
@@ -892,6 +897,14 @@ class BlockedRunIsVisibleAtSessionStartTest(unittest.TestCase):
         self.assertIn("BLOCKED, needs the User", text)
         self.assertIn("task-0001", text)
         self.assertIn("--reject", text)
+
+    def test_at_persistent_a_blocked_run_is_parked_with_no_card_instruction(self):
+        with unittest.mock.patch.object(state, "_persistent_level", return_value=True):
+            text = self.resume([run(stage="implement", status=state.ST_BLOCKED,
+                                    awaiting_human="blocked")])
+        self.assertIn("BLOCKED, parked for the User: task-0001", text)
+        self.assertNotIn("AskUserQuestion", text)
+        self.assertIn("approve.py --decide", text)
 
     def test_an_ordinary_run_gets_no_blocked_line(self):
         # The control: the callout must not fire on every resume, or it stops

@@ -47,7 +47,7 @@ GREEN, RED, YELLOW, BLUE, MAGENTA, CYAN, DIM = (
 COLORS = {
     "on": YELLOW, "off": RED, "?": RED,
     "build": GREEN, "plan": YELLOW, "talk": BLUE,
-    "manual": GREEN, "assisted": YELLOW, "auto": MAGENTA,
+    "manual": GREEN, "assisted": YELLOW, "auto": MAGENTA, "persistent": CYAN,
 }
 
 OWED_LABEL = waiting.LABEL

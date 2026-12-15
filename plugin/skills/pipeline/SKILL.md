@@ -14,7 +14,7 @@ edited here. Project commands and paths live in the adapter
 | Dial | Values | Meaning |
 |---|---|---|
 | mode | `build`, `plan`, `talk` | which flow runs: implementation, design (brief, plan, spec, task files; no product code), or plain discussion (nothing tracked) |
-| approvals | `manual`, `assisted`, `auto` | how many checkpoints the User must still answer (default grants below) |
+| approvals | `manual`, `assisted`, `auto`, `persistent` | how many checkpoints the User must still answer (default grants below) |
 | swarm | `on`, `off` | build only: `on` runs each epic as a parallel agent swarm (`${CLAUDE_PLUGIN_ROOT}/skills/swarm/SKILL.md`), `off` runs one task at a time |
 
 Default grants per approval level (what passes WITHOUT asking the User):
@@ -24,6 +24,7 @@ Default grants per approval level (what passes WITHOUT asking the User):
 | `manual` | no | no | no |
 | `assisted` | no | yes | no |
 | `auto` | yes | yes | yes, work branch only, unless `approvals_never_granted` lists it |
+| `persistent` | yes | yes | never |
 
 `manual` grants nothing. `assisted` grants the commit only and does not take the
 next task. `auto` grants take and commit, and the push of the work branch unless
@@ -31,6 +32,15 @@ next task. `auto` grants take and commit, and the push of the work branch unless
 `push` and `trunk_push`, so no level grants them and `auto` stops at the push.
 Subagent Write/Edit and explicit-path shell writes to that file are denied;
 cd-relative and interpreter writes are not covered.
+
+`persistent` is for a run nobody watches: it grants what `auto` grants and never the
+push, the gate refuses `AskUserQuestion` (the recommended option is taken and recorded
+in `.agentry/state/decision-journal.md`), `approve.py` refuses plan approval, push,
+trunk push, abandon and resume, and the Stop hook keeps taking ready tasks until
+every run left waits on the User. Only the User steps back in, from their own
+terminal (`! python "$AGENTRY_ROOT/tools/pipeline/approvals.py" auto`): the gate refuses
+the model any change of the level while it is `persistent`. Details: "The
+persistent level" in `rules/orchestration.md`.
 
 Push to the main branch is never granted at any level. Only the project config
 can allow it (adapter key `push_to_main`, default forbidden), and the hooks
@@ -55,7 +65,7 @@ with no argument keeps its value.
 |---|---|
 | `/pipeline-show` | nothing, prints all three |
 | `/pipeline-plan`, `/pipeline-talk` | mode |
-| `/pipeline-build [manual\|assisted\|auto] [swarm\|noswarm]` | mode build; an approval level argument sets approvals, `swarm` / `noswarm` sets the swarm flag on / off |
+| `/pipeline-build [manual\|assisted\|auto\|persistent] [swarm\|noswarm]` | mode build; an approval level argument sets approvals, `swarm` / `noswarm` sets the swarm flag on / off |
 
 An invalid argument changes nothing: the command names it and lists the valid ones.
 

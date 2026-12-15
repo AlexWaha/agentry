@@ -138,6 +138,7 @@ class ColoursTest(StatusLineCase):
             (approvals, "Approvals", "manual", status_line.GREEN),
             (approvals, "Approvals", "assisted", status_line.YELLOW),
             (approvals, "Approvals", "auto", status_line.MAGENTA),
+            (approvals, "Approvals", "persistent", status_line.CYAN),
             (swarm, "Swarm", "on", status_line.YELLOW),
             (swarm, "Swarm", "off", status_line.RED),
         ):
@@ -388,7 +389,7 @@ class RegistrationTest(unittest.TestCase):
         registered = json.loads((TOOLS_DIR.parent / "hooks" / "hooks.json")
                                 .read_text(encoding="utf-8"))
         matchers = [g.get("matcher") for g in registered["hooks"]["PreToolUse"]]
-        self.assertIn("Bash|Edit|Write|MultiEdit|NotebookEdit", matchers)
+        self.assertIn("Bash|Edit|Write|MultiEdit|NotebookEdit|AskUserQuestion", matchers)
 
 
 if __name__ == "__main__":

@@ -130,6 +130,11 @@ If the turn ends with work stopped, the last tool call is `AskUserQuestion`.
 Writing the question in prose instead is the defect, however well the prose is
 written.
 
+At the `persistent` approvals level the gate refuses the card: take the option you
+recommend, record it with `approve.py --decide`, park what is the User's (plan
+approval, push, abandon, deletion, resuming a pause) and take the next ready task.
+The turn then ends through the Stop hook's summary.
+
 ## Subagent reports
 
 A dispatched agent's final report is context the Orchestrator pays for on every
