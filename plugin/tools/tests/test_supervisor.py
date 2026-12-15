@@ -2461,33 +2461,91 @@ class SingletonLockTest(Sandbox):
         lock, so both create one and both spawn. Threads do not reliably land
         in a window that narrow (60 races of 4 launchers each hit it zero times
         on this host, which is why the thread test below cannot be trusted to
-        catch it), so launcher B is placed inside launcher A's window by hand.
+        catch it), so launcher B is placed inside launcher A's window by hand:
+        the moment A holds the steal guard.
 
         Two assertions, and the first is what makes this load-bearing: the steal
-        MUST go through the rename, and exactly one launcher may win. With the
-        rename put back to unlink, 'the steal must go through an atomic rename'
-        fails, because the interleave point is never reached."""
+        MUST go through the guard, and exactly one launcher may win. With the
+        guard removed, 'the steal must go through a guard' fails, because the
+        interleave point is never reached."""
         supervisor.write_lock(4242, time.time())  # a dead owner's leftover
-        real_rename = os.rename
+        guard = str(supervisor.steal_guard_path())
+        real_open = os.open
         seen = {"reentered": False, "b": None}
 
-        def rename_hook(src, dst):
+        def open_hook(path, flags, *args, **kwargs):
+            fd = real_open(path, flags, *args, **kwargs)
             # Launcher B, at the worst possible moment: after A has decided the
-            # lock is stale and before A has taken it away.
-            if not seen["reentered"]:
+            # lock is stale and holds the guard, before A has taken the lock away.
+            if str(path) == guard and not seen["reentered"]:
                 seen["reentered"] = True
                 seen["b"] = supervisor.claim_lock(time.time())
-            return real_rename(src, dst)
+            return fd
 
         with unittest.mock.patch.object(supervisor, "pid_alive", return_value=False), \
-                unittest.mock.patch.object(supervisor.os, "rename", rename_hook):
+                unittest.mock.patch.object(supervisor.os, "open", open_hook):
             a_won = supervisor.claim_lock(time.time())
         self.assertTrue(seen["reentered"],
-                        "the steal must go through an atomic rename, or two launchers can "
+                        "the steal must go through a guard, or two launchers can "
                         "both decide to remove the same stale lock")
         self.assertEqual(1, sum(1 for won in (a_won, seen["b"]) if won),
                          f"exactly one launcher may win: A={a_won} B={seen['b']}")
         self.assertTrue(supervisor.lock_path().exists(), "the winner must hold a lock")
+
+    def test_a_launcher_with_a_stale_verdict_never_takes_a_live_lock_off_its_path(self):
+        """The window a rename-based steal opens, pinned deterministically.
+
+        Launcher B decided the lock was stale, but by the time it acts the path
+        holds another launcher's live claim. If B moves that file away to compare
+        it, the path is empty while the file is away, and a third launcher creates
+        its own lock in the gap: two winners, two supervisors. So the lock must
+        never leave its path while a steal is being checked. Every rename is
+        followed by a third launcher's claim attempt; none may succeed."""
+        supervisor.write_lock(os.getpid(), time.time())
+        live = supervisor.read_lock()
+        stale = {"pid": 4242, "at": 1.0, "lane": "default"}
+        real_rename = os.rename
+        intruders: list[bool] = []
+
+        def rename_hook(src, dst):
+            result = real_rename(src, dst)
+            intruders.append(supervisor.claim_lock(time.time()))
+            return result
+
+        with unittest.mock.patch.object(supervisor.os, "rename", rename_hook):
+            taken = supervisor.take_stale_lock(stale)
+        self.assertFalse(taken)
+        self.assertNotIn(True, intruders,
+                         "a third launcher won the lock while the live one was moved away")
+        self.assertEqual(live, supervisor.read_lock(), "the live lock must be left untouched")
+
+    def test_a_steal_in_progress_makes_every_other_launcher_back_off(self):
+        supervisor.write_lock(4242, time.time())
+        stale = supervisor.read_lock()
+        guard = supervisor.steal_guard_path()
+        guard.write_text("", encoding="utf-8")
+        self.assertFalse(supervisor.take_stale_lock(stale))
+        self.assertEqual(stale, supervisor.read_lock(), "the lock must be left where it was")
+        self.assertTrue(guard.exists(), "a fresh guard belongs to the launcher that made it")
+
+    def test_a_steal_guard_left_by_a_dead_launcher_is_cleared_for_the_next_one(self):
+        supervisor.write_lock(4242, time.time())
+        stale = supervisor.read_lock()
+        guard = supervisor.steal_guard_path()
+        guard.write_text("", encoding="utf-8")
+        old = time.time() - supervisor.CLAIM_GRACE - 1
+        os.utime(guard, (old, old))
+        self.assertFalse(supervisor.take_stale_lock(stale))
+        self.assertFalse(guard.exists())
+        self.assertTrue(supervisor.take_stale_lock(stale))
+
+    def test_a_finished_steal_leaves_no_guard_behind(self):
+        supervisor.write_lock(4242, time.time())
+        self.assertTrue(supervisor.take_stale_lock(supervisor.read_lock()))
+        self.assertFalse(supervisor.steal_guard_path().exists())
+        supervisor.write_lock(os.getpid(), time.time())
+        self.assertFalse(supervisor.take_stale_lock({"pid": 4242}))
+        self.assertFalse(supervisor.steal_guard_path().exists())
 
     def test_a_single_launcher_always_wins_a_dead_owners_lock(self):
         # Liveness for the case that actually happens: the machine crashed, the
@@ -2506,22 +2564,17 @@ class SingletonLockTest(Sandbox):
         SAFETY - at most one winner - and not liveness, deliberately.
 
         With four launchers released from a barrier onto one stale lock,
-        sometimes zero of them win a round. The dance is real - one takes
-        the stale file, another creates a lock in the gap, a third takes THAT
-        one and hands it back - and the outcome is that everybody declines. That
-        is the correct direction to fail: two supervisors watching the same
-        conveyor is the harm this lock exists to prevent, while nobody
-        starting one costs a session with no watcher, and the next session start
-        steals the still-stale lock uncontended (pinned by the test above).
-
-        Four simultaneous session starts is a test construct in any case; with
-        two launchers one of them always wins. Fixing the last round of the dance
-        would need a third file (a steal token with its own staleness rule), which
-        is more machinery than a delayed watchdog start is worth.
+        sometimes zero of them win a round: the one holding the guard removes the
+        lock, a loser backs off, and the winner's claim then loses to a fourth
+        launcher's. Everybody declining is the correct direction to fail: two
+        supervisors watching the same conveyor is the harm this lock exists to
+        prevent, while nobody starting one costs a session with no watcher, and
+        the next session start steals the still-stale lock uncontended (pinned
+        by the test below).
 
         This test is NOT the one that catches a non-atomic steal - 60 races never
-        land inside the unlink window on this host. The deterministic
-        interleave above is."""
+        land inside the window on this host. The deterministic interleaves
+        around it are."""
         with unittest.mock.patch.object(supervisor, "pid_alive", return_value=False):
             for attempt in range(20):
                 with self.subTest(attempt=attempt):
@@ -2544,8 +2597,8 @@ class SingletonLockTest(Sandbox):
                     self.assertLessEqual(len(won), 1,
                                          "more than one launcher stole the same stale lock, "
                                          "so more than one supervisor would have started")
-        # No litter: the renamed-away files are removed, not accumulated.
-        self.assertEqual([], list(self.tmp.glob("*.stale-*")))
+        # No litter: the guard does not outlive the steal.
+        self.assertEqual([], list(self.tmp.glob("*.steal")))
 
     def test_taking_a_stale_lock_can_only_succeed_once(self):
         supervisor.write_lock(4242, time.time())
@@ -2556,7 +2609,7 @@ class SingletonLockTest(Sandbox):
         # race sees. It must report the loss rather than carry on.
         self.assertFalse(supervisor.take_stale_lock(stale))
 
-    def test_taking_a_lock_that_is_no_longer_the_stale_one_hands_it_back(self):
+    def test_taking_a_lock_that_is_no_longer_the_stale_one_leaves_it_alone(self):
         # The content check, on its own: the file at the path was replaced
         # between the stale verdict and the steal, so the steal must fail AND
         # leave the new lock exactly where it was.
@@ -2565,8 +2618,8 @@ class SingletonLockTest(Sandbox):
         current = supervisor.read_lock()
         self.assertFalse(supervisor.take_stale_lock(stale))
         self.assertEqual(current, supervisor.read_lock(),
-                         "a live lock that was moved must be put back untouched")
-        self.assertEqual([], list(self.tmp.glob("*.stale-*")))
+                         "a live lock must be left untouched")
+        self.assertEqual([], list(self.tmp.glob("*.steal")))
 
     def test_a_launcher_that_died_mid_start_does_not_hold_the_lock_forever(self):
         # A claim with no pid is only respected for CLAIM_GRACE. Longer than that
@@ -2985,14 +3038,19 @@ class NewSessionTakeoverTest(Sandbox):
 
     def test_concurrent_new_sessions_never_both_take_over_a_dead_sessions_lock(self):
         # Safety, not liveness (see the concurrent steal test): at most one launcher
-        # may spawn, or two daemons would watch one conveyor.
+        # may spawn, or two daemons would watch one conveyor. The winner's finished
+        # lock must read as held, or a racer scheduled after it would legitimately
+        # steal: the spawned daemon is a live pid and its session is this process.
         gone = spawn_child()
         gone.kill()
         gone.wait(timeout=30)
         spawned = []
         with unittest.mock.patch.object(supervisor, "config", return_value=cfg()), \
-                unittest.mock.patch.object(supervisor, "spawn_detached",
-                                           side_effect=lambda argv: spawned.append(1) or 4242):
+                unittest.mock.patch.object(supervisor.busy, "session_pid",
+                                           return_value=os.getpid()), \
+                unittest.mock.patch.object(
+                    supervisor, "spawn_detached",
+                    side_effect=lambda argv: spawned.append(1) or self.holder.pid):
             for attempt in range(10):
                 with self.subTest(attempt=attempt):
                     spawned.clear()
@@ -3001,6 +3059,8 @@ class NewSessionTakeoverTest(Sandbox):
 
                     def racer():
                         barrier.wait()
+                        if threading.current_thread() is threads[2]:
+                            time.sleep(0.05)  # arrives after the winner has finished
                         supervisor.ensure_running()
 
                     threads = [threading.Thread(target=racer) for _ in range(3)]
@@ -3010,7 +3070,7 @@ class NewSessionTakeoverTest(Sandbox):
                         thread.join(30)
                     self.assertLessEqual(len(spawned), 1,
                                          "two launchers both took over the same lock")
-        self.assertEqual([], list(self.tmp.glob("*.stale-*")))
+        self.assertEqual([], list(self.tmp.glob("*.steal")))
 
     def test_the_lock_session_gone_check_rejects_junk(self):
         for data in ({}, {"session": "x"}, {"session": 0, "at": 1.0}, {"session": None}):

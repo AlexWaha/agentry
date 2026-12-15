@@ -2292,6 +2292,15 @@ class GateNeverReturnsTest(unittest.TestCase):
     see a process that never returns, only a stage that never advances. The
     bound is shrunk to one second and a real sleeper is run against it."""
 
+    def setUp(self):
+        # run_command cannot delete its log while the killed tree still holds the
+        # handle, and a log left in RUN_ROOT fails the whole run.
+        self.addCleanup(self.drop_log_files)
+
+    def drop_log_files(self):
+        for leftover in tmproot.RUN_ROOT.glob("gaterun-*.log"):
+            tmproot.unlink(leftover)
+
     def test_a_hung_gate_command_degrades_to_a_failed_gate_not_a_hang(self):
         started = time.monotonic()
         with unittest.mock.patch.object(gate_module, "GATE_TIMEOUT", 1):

@@ -1446,54 +1446,62 @@ def lock_session_gone(data: dict) -> bool:
     return bool(session) and not pid_alive(session, at or None)
 
 
+def steal_guard_path() -> Path:
+    return lock_path().with_name(lock_path().name + ".steal")
+
+
 def take_stale_lock(expected: dict | None) -> bool:
     """Take a stale lock away and report whether we really got THAT lock.
 
-    Two mechanisms, because the first one alone is not enough. Unlinking is not
-    arbitration at all: two launchers can both
-    unlink successfully, and the loser's unlink removes the winner's fresh lock,
-    so both create one and both spawn. Renaming is better - a rename of one path
-    succeeds exactly once, and the destination carries this pid so two stealers
-    cannot collide there either - but rename is path-based, and the verdict that
-    the lock was stale was made BEFORE it. With a launcher placed inside the
-    window, both would win, because B takes the stale file, writes its own claim,
-    and A's rename then succeeds on B's brand new lock.
+    The verdict that the lock is stale was made BEFORE this call, so the file at
+    the path may be a different lock by now: a launcher that won the path since
+    holds a live claim there. Removing the path is the only thing that can
+    arbitrate, and it must be checked and removed as one step.
 
-    So `expected` is the content the FREE verdict was about, and what the rename
-    actually took is compared against it. Anything else means we moved a live
-    lock: hand it straight back and lose the race. That is compare-and-swap by
-    content, with the rename providing the atomic part."""
-    victim = lock_path()
-    taken = victim.parent / f"{victim.name}.stale-{os.getpid()}-{int(time.time() * 1000)}"
-    try:
-        os.rename(str(victim), str(taken))
-    except OSError:
-        return False
+    A rename-then-compare steal checks by moving the file away and handing it
+    back when it is not the stale one. That puts the path in a gap: it is empty
+    while the live lock is away, and a third launcher creates its own lock in it,
+    so two launchers win and two supervisors start. So the live lock must never
+    leave its path while it is being checked.
 
+    The guard is a file created exclusively next to the lock, held for the length
+    of one compare-and-unlink. Only a guard holder removes a lock on behalf of a
+    launcher (the daemon's own release and --stop are the other writers), so a launcher
+    that fails to get the guard backs off (losing costs one session its watcher;
+    winning twice costs a second supervisor), and one that gets it re-reads the
+    lock and removes it only when it still has the content `expected`. Everything
+    else creates the lock with O_EXCL, which is only possible while the path is
+    empty."""
+    guard = steal_guard_path()
     try:
-        got = json.loads(taken.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        got = None
-    if got != expected:
+        fd = os.open(str(guard), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        # A launcher that died holding the guard would block every steal for
+        # good, so a guard older than CLAIM_GRACE is cleared. This launcher still
+        # declines; the next one steals.
+        # ponytail: two launchers clearing one dead guard can remove a fresh
+        # one, which needs a crash first and then a collision inside one stat.
         try:
-            # Put it back. It is somebody's current lock, not the stale one.
-            os.rename(str(taken), str(victim))
+            if time.time() - guard.stat().st_mtime > CLAIM_GRACE:
+                guard.unlink()
         except OSError:
-            # A lock already exists at the path again, so somebody holds one
-            # either way. Drop the copy we took rather than leaving litter.
-            try:
-                taken.unlink()
-            except OSError:
-                pass
+            pass
         return False
-
-    try:
-        taken.unlink()
     except OSError:
-        # A harmless `.stale-*` file is left rather than rolling the steal back:
-        # the lock itself is gone, which is the part that matters.
-        pass
-    return True
+        return False
+    os.close(fd)
+    try:
+        if not lock_path().exists() or read_lock() != expected:
+            return False
+        lock_path().unlink()
+        return True
+    except OSError:
+        return False
+    finally:
+        try:
+            guard.unlink()
+        except OSError:
+            pass
 
 
 def claim_lock(now_ts: float) -> bool:
@@ -1506,11 +1514,11 @@ def claim_lock(now_ts: float) -> bool:
     never a loop: a launcher that keeps trying is a launcher that never returns
     to the session it is supposed to be letting start.
 
-    The retry does not unlink the stale file, which would be a check-then-act
-    hole: a dead owner's lock is the NORMAL state after a crash, and two
-    launchers inside the unlink window would both see FREE, both unlink, and both
-    create a lock - so both spawn. take_stale_lock() renames the file away
-    instead, which only one process can do."""
+    The retry does not unlink the stale file on its own verdict, which would be
+    a check-then-act hole: a dead owner's lock is the NORMAL state after a
+    crash, and two launchers inside the unlink window would both see FREE, both
+    unlink, and both create a lock - so both spawn. take_stale_lock() checks
+    and removes it under a guard that only one process can hold."""
     for attempt in (1, 2):
         try:
             state.STATE_DIR.mkdir(parents=True, exist_ok=True)
