@@ -248,10 +248,19 @@ class GroupedGitUnderAgentProfilesTest(unittest.TestCase):
                 command = render(template, git)
                 if "FOO=1" in template:
                     continue  # a NAME=value prefix is refused for these profiles, see below
+                if template == "((@G@))":
+                    continue  # bash reads it as arithmetic, which these profiles refuse, see below
                 for name in ("handle_readonly", "handle_docs"):
                     with self.subTest(profile=name, command=command):
                         code, err = run_profile(name, command)
                         self.assertEqual(0, code, err)
+
+    def test_readonly_and_docs_refuse_a_double_paren_that_bash_reads_as_arithmetic(self):
+        for git in READ_ONLY:
+            command = render("((@G@))", git)
+            for name in ("handle_readonly", "handle_docs"):
+                with self.subTest(profile=name, command=command):
+                    self.assertEqual(2, run_profile(name, command)[0])
 
     def test_readonly_and_docs_refuse_a_name_value_prefix_even_on_read_only_git(self):
         # The environment reaches the program's own configuration

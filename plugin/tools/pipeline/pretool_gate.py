@@ -357,6 +357,52 @@ def _ansi_end(s: str, i: int) -> int:
     return -1
 
 
+ANSI_SIMPLE_ESCAPES = {"a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "n": "\n",
+                       "r": "\r", "t": "\t", "v": "\v", "\\": "\\", "'": "'", '"': '"', "?": "?"}
+# kind -> (digits it takes, base). `o` is the octal `\NNN`, whose digits start right behind the
+# backslash; the others carry a letter first.
+ANSI_NUMERIC_ESCAPES = {"x": (re.compile(r"[0-9a-fA-F]{1,2}"), 16), "o": (re.compile(r"[0-7]{1,3}"), 8),
+                        "u": (re.compile(r"[0-9a-fA-F]{1,4}"), 16),
+                        "U": (re.compile(r"[0-9a-fA-F]{1,8}"), 16)}
+
+
+def ansi_c_value(body: str) -> str:
+    """The text bash makes of the ANSI-C quoted word `$'body'`: `\\xHH`, `\\uHHHH`, `\\UHHHHHHHH`,
+    `\\NNN`, `\\cX` and the one-letter escapes are decoded, an escape bash does not know stays as
+    written, and the word ends at a NUL. `$'\\x2d\\x2doutput=f'` is the option `--output=f`; a
+    gate that reads the escapes as text matches no option and no program name."""
+    out, i, n = bytearray(), 0, len(body)
+    while i < n:
+        c = body[i]
+        if c != "\\" or i + 1 >= n:
+            out += c.encode("utf-8", "surrogatepass")
+            i += 1
+            continue
+        e = body[i + 1]
+        if e in ANSI_SIMPLE_ESCAPES:
+            out += ANSI_SIMPLE_ESCAPES[e].encode()
+            i += 2
+            continue
+        if e == "c" and i + 2 < n:
+            out.append(ord(body[i + 2]) & 0x1f)
+            i += 3
+            continue
+        kind = "o" if e in "01234567" else e
+        pattern, base = ANSI_NUMERIC_ESCAPES.get(kind, (None, 0))
+        digits = pattern.match(body, i + (1 if kind == "o" else 2)) if pattern else None
+        if digits:
+            value = int(digits.group(), base)
+            if kind in ("x", "o"):  # one byte, as bash writes it
+                out.append(value & 0xff)
+            else:
+                out += chr(value if value < 0x110000 else 0xfffd).encode("utf-8", "surrogatepass")
+            i = digits.end()
+            continue
+        out += ("\\" + e).encode("utf-8", "surrogatepass")
+        i += 2
+    return bytes(out).split(b"\0", 1)[0].decode("utf-8", "replace")
+
+
 def _pair_end(s: str, j: int, closer: str, _depth: int = 0) -> int:
     """Index just past the `closer` that ends a `${` (closer `}`) or `$[` (closer `]`) whose
     body starts at s[j], or -1. Quotes and nested pairs inside are stepped over, so a `)`
@@ -456,12 +502,34 @@ def _arith_scan(s: str, j: int, _depth: int) -> int:
     return -1
 
 
+def expansion_spans(masked: str) -> list:
+    """[(start, end)] of every `${ ... }` and `$[ ... ]` span of `masked`, outside quotes
+    (see _pair_end). A `<<` inside one is text or a shift, not a heredoc operator: bash
+    reads `${x:-<<W}` and `$[1<<W]` as one word."""
+    out, i, n = [], 0, len(masked)
+    while i < n:
+        c = masked[i]
+        if c == "\\" or masked.startswith("$$", i):
+            i += 2
+        elif c == "$" and masked[i + 1:i + 2] in ("{", "["):
+            end = _pair_end(masked, i + 2, "}" if masked[i + 1] == "{" else "]")
+            _charge(4 * (n - i) if end < 0 else end - i)
+            if end > 0:
+                out.append((i, end))
+                i = end
+            else:
+                i += 2
+        else:
+            i += 1
+    return out
+
+
 def arithmetic_spans(masked: str) -> list:
-    """[(start, end)] of every `((  ))` arithmetic span of `masked` (see _arith_end). A `<<`
-    inside one is a shift, not a heredoc operator."""
+    """[(start, end)] of every `((  ))` arithmetic span of `masked` (see _arith_end), and of
+    every span expansion_spans() reads. A `<<` inside one is a shift, not a heredoc operator."""
+    out = expansion_spans(masked)
     if "((" not in masked:
-        return []
-    out = []
+        return out
     for m in re.finditer(r"\(\(", masked):
         end = _arith_end(masked, m.end())
         if end > 0:
@@ -576,8 +644,11 @@ def _skip_dollar_pair(s: str, i: int) -> int:
 # None as "refuse", exactly as git_invocations() already treats GIT_UNKNOWN.
 
 # `<<WORD`, `<<'WORD'`, `<<-WORD`. The lookbehind keeps a herestring (`<<<x`)
-# out: its trailing `<<x` would otherwise read as a heredoc opener.
-HEREDOC_RE = re.compile(r"(?<!<)<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
+# out: its trailing `<<x` would otherwise read as a heredoc opener. The lookahead keeps
+# the delimiter whole: bash ends the word at a blank or a metacharacter, so in `<<W.x`
+# the delimiter is `W.x` and a line `W` ends nothing. Such an opener is not read, and the
+# lines behind it stay visible to every scan.
+HEREDOC_RE = re.compile(r"(?<!<)<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1(?=[\s;&|()<>]|$)")
 # Same set as SHELL_SEPARATORS below, spelled out because that constant is
 # defined further down the file; a test pins the two together.
 SEPARATOR_TOKENS = frozenset({"&&", "||", "|&", ";", "|", "&"})
@@ -1277,6 +1348,19 @@ def command_substitutions(command: str, _arith: bool = False) -> list:
             j = command.find("'", i + 1)
             i = n if j < 0 else j + 1
             continue
+        if ch == "$" and command.startswith("$[", i):
+            # legacy arithmetic: a quote in it protects nothing, a substitution in it runs
+            j = _pair_end(command, i + 2, "]")
+            if j > 0:
+                out.extend(command_substitutions(command[i + 2:j - 1], True))
+                i = j
+                continue
+        if ch == "(" and not dq and command.startswith("((", i):
+            j = _arith_end(command, i + 2)
+            if j > 0:
+                out.extend(command_substitutions(command[i + 2:j - 2], True))
+                i = j
+                continue
         if ch == "`":
             j = command.find("`", i + 1)
             out.append(command[i + 1:] if j < 0 else command[i + 1:j])
@@ -2263,10 +2347,12 @@ def pad_separators(command: str) -> str:
             continue
         if ch == "$":
             # ANSI-C quoting: shlex does not read it, so it is handed over as the plain
-            # single-quoted word of the same extent (an escaped apostrophe dropped).
+            # single-quoted word it stands for, escapes decoded (`$'\\x70ush'` is `push`). A
+            # control character the escapes make is rewritten as in normalise_controls.
             j = _ansi_end(command, i)
             if j > 0:
-                out.append("'" + command[i + 2:j - 1].replace("'", "") + "'")
+                value = CONTROL_RE.sub("?", ansi_c_value(command[i + 2:j - 1]))
+                out.append("'" + value.replace("'", "'\\''") + "'")
                 i = j
                 continue
         if ch in "\"'":

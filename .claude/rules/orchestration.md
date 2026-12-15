@@ -959,7 +959,10 @@ profile). What each layer does and does not cover:
   `$(..)`, backtick, leading `{`) in the arguments of find, sort, uniq, rg, git,
   codegraph, date, file, hostname and diff (after a bare `--` it is allowed for
   sort, rg, git, codegraph, file and diff); git runs only the read-only subcommand
-  set. `python -c`, `python -`, `python -m` of a non-harness module, a script the
+  set. Arithmetic (`$(( ))`, `$[ ]`, `(( ))`, a `${x[i]}` subscript, a `${x:i:n}`
+  offset, `[[ a -eq b ]]`, `-v NAME`) is allowed only with numbers and operators:
+  the shell evaluates a name or an expansion in it as code (`a[$(cmd)]`).
+  `python -c`, `python -`, `python -m` of a non-harness module, a script the
   agent wrote, `node`, `awk`, `perl`, `dd`, `curl`, `sed`, `tar`, `tee`, `xargs`
   as a wrapper for an unlisted command, and `bash -c` are refused in any spelling.
   An agent that needs a tool gets it by name on its own hook line,
@@ -1036,6 +1039,13 @@ profile). What each layer does and does not cover:
 - **UNC and nested shells.** A UNC positional inside a nested `bash -c` is not
   caught by the argument scan (the 14 s watchdog covers it), and the Read, Grep
   and Glob tools are not gated for UNC paths.
+- **Apostrophes in `#` comments.** No scanner models comments, so a quote inside
+  one pairs with the next quote and can hide the lines between them
+  (`echo a # '`, newline, `nproc`, newline, `echo b # '` is allowed for readonly
+  and docs). A `#` cannot be told from the middle of a word (`a\ #`, `$(x)#`)
+  without a parser, and a scanner may ignore text but must never rewrite it, so
+  no comment rule is applied anywhere.
+  `test_apostrophes_in_comments_can_still_desync_the_scanners` pins the open cases.
 - **Directory-level operations** (`rm -r .agentry`, `.claude`), and a glob that
   expands to a file NAMED like an option (`sort *` beside a file called
   `--output=x`, which a docs agent can create). In readonly and docs every
