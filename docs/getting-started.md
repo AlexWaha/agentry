@@ -91,7 +91,7 @@ Onboarding ran when this prints nothing. Any match means a gate still runs this 
 
 This walk-through uses the default build flow. Words in `code` are stages or commands you can look up in the [pipeline page](pipeline.md) and the [command reference](commands.md).
 
-**1. Pick your dials.** Type `/pipeline-build-manual`. That sets mode to build, keeps every checkpoint with you, and keeps swarm off. Then `/pipeline-show` confirms it. Avoid `/pipeline-build-assisted` for this walk-through: assisted skips the commit prompt, so step 6 would never happen. The `auto` level also skips the take step and the commit prompt. A push is never automatic at any level.
+**1. Pick your dials.** Type `/pipeline-build manual noswarm`. That sets mode to build, keeps every checkpoint with you, and turns swarm off. Then `/pipeline-show` confirms it. Avoid `/pipeline-build assisted` for this walk-through: assisted skips the commit prompt, so step 6 would never happen. The `auto` level also skips the take step and the commit prompt. A push is never automatic at any level.
 
 **2. File a task.** Ask Claude: "Use the new-task skill to file a task: add a /health endpoint that returns 200." It writes a file into `.agentry/tasks/backlog/`.
 

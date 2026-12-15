@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The 12 combination commands are folded into the arguments of /pipeline-build: `/pipeline-build [manual|assisted|auto] [swarm|noswarm]`, where a dial with no argument keeps its value. `/pipeline-talk`, `/pipeline-plan` and `/pipeline-show` stay (task-0184).
+
 ### Removed
 
 - The handoff chain: `handoff.py`, its `SubagentStart` injection, the registration refusal and Stop hook demand for a handoff doc, the edit freeze, the `handoff` block of `pipeline.json` and `.agentry/tasks/handoffs/`. A task starts from its task file, spec, project overlay and the memory store; the memory chain stays (task-0172).

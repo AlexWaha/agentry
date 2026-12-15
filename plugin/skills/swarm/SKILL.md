@@ -1,6 +1,6 @@
 ---
 name: swarm
-description: Protocol for running one epic as a supervised agent swarm - umbrella task, one branch, contract board with file ownership, waves of parallel dev agents, QA swarm after all agents report, parallel fixes, review, commit. Used when the pipeline swarm flag is on (/pipeline-build-swarm and friends) and an approved epic is ready, when a session restarts mid-swarm (resume.md), or when an interrupted agent must be relaunched. Triggers on "swarm", "start the epic", "запусти эпик", "продолжи swarm", "relaunch the agents".
+description: Protocol for running one epic as a supervised agent swarm - umbrella task, one branch, contract board with file ownership, waves of parallel dev agents, QA swarm after all agents report, parallel fixes, review, commit. Used when the pipeline swarm flag is on (/pipeline-build swarm) and an approved epic is ready, when a session restarts mid-swarm (resume.md), or when an interrupted agent must be relaunched. Triggers on "swarm", "start the epic", "запусти эпик", "продолжи swarm", "relaunch the agents".
 ---
 
 # Swarm protocol
@@ -16,8 +16,7 @@ parallel swarm instead of after every agent.
 
 ## When it applies
 
-Only in `build` mode with the swarm flag ON (`/pipeline-build-swarm`,
-`/pipeline-build-auto-swarm`, ...). Swarm OFF = one task at a time with the
+Only in `build` mode with the swarm flag ON (`/pipeline-build swarm`). Swarm OFF = one task at a time with the
 project's normal per-task flow.
 
 ## Adapter contract (`.claude/pipeline-adapter.md`)

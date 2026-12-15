@@ -48,7 +48,7 @@ Edits are also denied outside `.agentry/` while a task waits at `plan-approval`.
 | Claude keeps working and never asks what next | The stop hook is driving in-flight work. That is the design | For a conversation, switch with `/pipeline-talk` |
 | A task is `blocked` | A gate failed more times than `retry_budget` (default 3) | Read the failure, fix the cause, then ask Claude to continue |
 | Claude will not start the next task | The previous one still owes a memory review | Let it finish. It is checked at registration and by the stop hook |
-| Claude refuses to implement while you are in plan or talk mode | Those modes write no product code | Switch with `/pipeline-build` or a more specific build command |
+| Claude refuses to implement while you are in plan or talk mode | Those modes write no product code | Switch with `/pipeline-build` |
 | A task will not register | It has no file in `backlog/` or `active/`, its acceptance criteria are empty, or its spec is not approved | Fix the task file or approve the spec |
 | You do not see which task waits for you | The session that wired the status line has not been restarted yet, or a `statusLine` of your own (a hand-added one with the plugin's path counts: delete it) in `.claude/settings.json` or `.claude/settings.local.json` is in use, or `settings.json` or `settings.local.json` is not valid JSON (the session start says so, and the status line is not wired) | Restart, and see [Where waiting checkpoints show up](pipeline.md#where-waiting-checkpoints-show-up) for what the plugin wires and when it stays out. Look for `Needs you: N`. The reminder on your next prompt works without it |
 | You want to drop a task | | Ask Claude to abandon it. It closes the run and moves the file to `done/` |

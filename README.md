@@ -60,17 +60,15 @@ Orange stages are yours. At `plan-approval` you read the plan. At `ready` you re
 |---|---|
 | `/pipeline-show` | Print the current mode, approval level and swarm setting |
 | `/pipeline-plan` | Switch to plan mode: brief, plan, spec and task files, no product code |
-| `/pipeline-build-manual` | Build mode, you approve every checkpoint including the commit, swarm off |
-| `/pipeline-build-assisted` | Build mode, commits pass without asking, swarm off |
+| `/pipeline-build [manual\|assisted\|auto] [swarm\|noswarm]` | Build mode. An argument sets the approval level or the swarm flag; without one they keep their value |
 | `/pipeline-talk` | Talk mode: discuss and prototype, nothing is tracked |
-| `/pipeline-swarm-on` | Run each epic as a parallel agent swarm |
 | `new-task` skill | Ask Claude to file a task into the backlog |
 
-The plugin ships 43 skills, 16 of them the `/pipeline-*` commands. Full list with examples: [Commands](docs/commands.md).
+The plugin ships 31 skills, 4 of them the `/pipeline-*` commands. Full list with examples: [Commands](docs/commands.md).
 
 ## Architecture
 
-<p align="center"><a href="docs/assets/architecture.png"><img src="docs/assets/architecture.png" alt="Architecture: you talk to the Orchestrator session. The Orchestrator goes through the plugin hooks (PreToolUse, Stop, SubagentStart, SubagentStop) to the pipeline tools (advance.py, approve.py and the gate scripts); the plugin also holds 43 skills and commands. The tools read gates from the .agentry config (pipeline.json, tasks, plans) and record transitions in run.db, events.db and memory.db. The Orchestrator dispatches the 31 agents and rules in your project's .claude folder." width="100%"></a></p>
+<p align="center"><a href="docs/assets/architecture.png"><img src="docs/assets/architecture.png" alt="Architecture: you talk to the Orchestrator session. The Orchestrator goes through the plugin hooks (PreToolUse, Stop, SubagentStart, SubagentStop) to the pipeline tools (advance.py, approve.py and the gate scripts); the plugin also holds 31 skills and commands. The tools read gates from the .agentry config (pipeline.json, tasks, plans) and record transitions in run.db, events.db and memory.db. The Orchestrator dispatches the 31 agents and rules in your project's .claude folder." width="100%"></a></p>
 
 The plugin is installed once and updated on its own schedule. Everything project-specific stays in your repository. Layout and mechanics: [design notes](docs/technical/design-notes.md).
 
