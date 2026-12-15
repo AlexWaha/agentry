@@ -1158,6 +1158,13 @@ CHECKOUT_VALUE_OPTIONS = frozenset({"-b", "-B", "--orphan", "--conflict", "--pat
 RESET_TREE_OPTIONS = ("--hard", "--merge", "--keep")
 
 
+def reads_pathspecs_from_file(args: list) -> bool:
+    """Whether the arguments of a `checkout`, `restore` or `rm` carry `--pathspec-from-file`, in any
+    unambiguous abbreviation."""
+    return any(t.startswith("--") and is_long_option_prefix(t.partition("=")[0], "--pathspec-from-file")
+               for t in args)
+
+
 def checkout_paths(args: list) -> list | None:
     """The paths a `git checkout` restores, [] when it names none (the whole tree), None when it
     switches or creates a branch and touches no path: `checkout main`, `checkout -b name`.
@@ -1168,8 +1175,7 @@ def checkout_paths(args: list) -> list | None:
         tail = args[args.index("--") + 1:]
         if tail:
             return tail
-    if any(t.startswith("--") and is_long_option_prefix(t.partition("=")[0], "--pathspec-from-file")
-           for t in args):
+    if reads_pathspecs_from_file(args):
         return []
     if any(is_long_option_prefix(t.partition("=")[0], "--orphan") if t.startswith("--")
            else ("b" in t[1:] or "B" in t[1:])
@@ -1518,16 +1524,39 @@ def git_tree_paths(sub: str, args: list) -> list:
     return paths or ["."]
 
 
-def is_git_entry(path: str) -> bool:
-    """Whether `path` is a real `.git`: a directory holding HEAD, or the `gitdir:` file of a
-    linked worktree. An empty directory or a stray file of that name is no repository."""
-    if os.path.isdir(path):
-        return os.path.lexists(os.path.join(path, "HEAD"))
+def is_git_dir(path: str, linked: bool = True) -> bool:
+    """Whether `path` is a git directory: HEAD, objects/ and refs/ (git needs all three). The
+    private directory of a linked worktree holds a HEAD and a `commondir` file instead, and
+    is one when the directory that names holds all three."""
+    if not os.path.lexists(os.path.join(path, "HEAD")):
+        return False
+    if all(os.path.isdir(os.path.join(path, name)) for name in ("objects", "refs")):
+        return True
     try:
-        with open(path, encoding="utf-8", errors="replace") as handle:
-            return handle.read(8).startswith("gitdir:")
+        with open(os.path.join(path, "commondir"), encoding="utf-8", errors="replace") as handle:
+            common = handle.read(4096).strip()
     except OSError:
         return False
+    return linked and bool(common) and not pretool_gate.is_unc(os.path.join(path, common)) \
+        and is_git_dir(os.path.normpath(os.path.join(path, common)), False)
+
+
+def is_git_entry(path: str) -> bool:
+    """Whether `path` is a real `.git`: a git directory (see is_git_dir), or a `gitdir:` file
+    naming one, as a linked worktree and a submodule have. An empty directory, one holding a
+    lone HEAD, a file naming nothing and a stray file of that name are no repository."""
+    if os.path.isdir(path):
+        return is_git_dir(path, False)
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            head = handle.read(4096)
+    except OSError:
+        return False
+    if not head.startswith("gitdir:"):
+        return False
+    named = head[len("gitdir:"):].splitlines()[0].strip() if head[len("gitdir:"):].strip() else ""
+    target = os.path.normpath(os.path.join(os.path.dirname(path), named))
+    return bool(named) and not pretool_gate.is_unc(target) and is_git_dir(target)
 
 
 def repo_top(place: str) -> str | None:
@@ -1549,9 +1578,12 @@ def repo_top(place: str) -> str | None:
 def rewrites_whole_tree(sub: str, args: list) -> bool:
     """Whether `git SUB ARGS` rewrites the working tree of its whole repository, whatever
     directory it is started from: `reset --hard|--merge|--keep`, `stash` without a pathspec,
-    `am`, and a `checkout -f` that names no path. A branch switch, a merge, an add and the
-    pathspec forms are judged where they act, not here."""
+    `am`, a `checkout -f` that names no path, and a `checkout`, `restore` or `rm` that reads its
+    pathspecs from a file (a line there may begin with `:/` and name the top of the repository).
+    A branch switch, a merge, an add and the pathspec forms are judged where they act, not here."""
     if sub == "am":
+        return True
+    if sub in ("checkout", "restore", "rm") and reads_pathspecs_from_file(args):
         return True
     if sub == "switch":
         return git_writes_tree(sub, args)
@@ -2381,6 +2413,8 @@ def unsafe_args(name: str, args: list) -> str:
         hit = dynamic_arg(args, name in DYNAMIC_ANYWHERE)
         if hit:
             return f"{hit} (a shell expansion the gate cannot read)"
+    if name in ("test", "[", "[["):
+        return evaluated_test_word(name, args)
     if name == "git":
         return git_denied(args)
     if name == "find":
@@ -2404,6 +2438,87 @@ def unsafe_args(name: str, args: list) -> str:
     if spec.max_operands is not None and len(operands) > spec.max_operands:
         return f"{operands[spec.max_operands]} (operand)"
     return next((o for o in operands if not o.startswith(spec.operand_prefix)), "")
+
+
+# Arithmetic is evaluated by the shell, and what it evaluates is code: a name in it is read as a
+# variable whose value is evaluated in turn, and `a[$(cmd)]` runs cmd. A variable the agent
+# assigned in the same command (`x='a[$(cmd)]'; echo $((x))`) carries it past every scan of
+# the command text. So an arithmetic expansion or command is allowed only when it is made of
+# literals (numbers and operators), never of a name or an expansion.
+# Each token matches one way only (a hex number may not end mid-run), so the match is linear;
+# a span longer than MAX_LITERAL_ARITH is no literal whatever it holds.
+LITERAL_ARITH_RE = re.compile(r"(?:0[xX][0-9a-fA-F]+(?![0-9a-fA-F])|[\s0-9+\-*/%<>=!&|^~?:,()])*")
+MAX_LITERAL_ARITH = 256
+LIST_SUBSCRIPT_RE = re.compile(r"^([!#]?\w+)\[[@*]\]")
+PARAM_ARITH_RE = re.compile(r"[!#]?(?:\w+|[@*])(?:\[([^\]]*)\]|:(?![-+=?])(.*))", re.DOTALL)
+ARITH_TEST_OPS = frozenset({"-eq", "-ne", "-lt", "-le", "-gt", "-ge"})
+
+
+def literal_arithmetic(text: str) -> bool:
+    """Whether `text` is made of numbers and operators alone."""
+    return len(text) <= MAX_LITERAL_ARITH and bool(LITERAL_ARITH_RE.fullmatch(text))
+
+
+def arithmetic_in(text: str, i: int) -> str:
+    """The arithmetic span of `text` that starts at `i` when it holds anything but literals,
+    else '': `$(( ))`, `$[ ]`, a `(( ))` command, and the array subscript or substring offset
+    of a `${ }`, which bash evaluates the same way."""
+    if text.startswith("$((", i):
+        end, body = pretool_gate._arith_end(text, i + 3), (i + 3, -2)
+    elif text.startswith("$[", i):
+        end, body = pretool_gate._pair_end(text, i + 2, "]"), (i + 2, -1)
+    elif text.startswith("((", i) and text[i - 1:i] != "$":
+        end, body = pretool_gate._arith_end(text, i + 2), (i + 2, -2)
+    elif text.startswith("${", i):
+        end = pretool_gate._pair_end(text, i + 2, "}")
+        # `a[@]` and `a[*]` list the elements and evaluate nothing: only what follows is read
+        found = PARAM_ARITH_RE.match(LIST_SUBSCRIPT_RE.sub(r"\1", text[i + 2:end - 1])) if end > 0 else None
+        part = "" if not found else found.group(1) if found.group(1) is not None else found.group(2)
+        return text[i:end] if found and not literal_arithmetic(part) else ""
+    else:
+        return ""
+    if end < 0 or literal_arithmetic(text[body[0]:end + body[1]]):
+        return ""
+    return text[i:end]
+
+
+def arithmetic_denied(text: str) -> str:
+    """The first arithmetic in `text` (substitutions already flattened out) that is not made
+    of literals, else ''. Single-quoted text is data and is stepped over."""
+    i, n, dq = 0, len(text), False
+    while i < n:
+        ch = text[i]
+        if ch == "\\":
+            i += 1
+        elif ch == "$" and pretool_gate._skip_dollar_pair(text, i) != i:
+            i += 1
+        elif ch == '"':
+            dq = not dq
+        elif ch == "'" and not dq:
+            j = text.find("'", i + 1)
+            i = n if j < 0 else j
+        elif ch == "$" and not dq and (j := pretool_gate._ansi_end(text, i)) > 0:
+            i = j - 1
+        else:
+            hit = arithmetic_in(text, i)
+            if hit:
+                return hit
+        i += 1
+    return ""
+
+
+def evaluated_test_word(name: str, args: list) -> str:
+    """The word of a `test`, `[` or `[[` that makes the shell evaluate arithmetic on data:
+    `-v NAME` reads a subscript (`-v 'a[$(cmd)]'`), and in `[[` the operands of `-eq` and the
+    like are evaluated as expressions (`[` takes them as plain numbers)."""
+    for n, tok in enumerate(args):
+        if tok == "-v":
+            return tok
+        if name == "[[" and tok in ARITH_TEST_OPS:
+            operands = args[n - 1:n] + args[n + 1:n + 2]
+            if len(operands) < 2 or not all(o.strip() and literal_arithmetic(o) for o in operands):
+                return tok
+    return ""
 
 
 def planted_binary(token: str, cur: str) -> bool:
@@ -2447,9 +2562,15 @@ def interpreter_script_denied(seg: list, i: int, cur: str, extra: set, project_d
 
 def text_program_denied(text: str, profile: str, extra: set, cwd: str, project_dir: bool) -> str:
     """program_denied() for ONE command text, its substitutions flattened out."""
-    walked = walk_segments(flatten_substitutions(text), cwd, project_dir)
+    flat = flatten_substitutions(text)
+    walked = walk_segments(flat, cwd, project_dir)
     if walked is None:
         return "(command could not be parsed)"
+    # the body of an unquoted heredoc is expanded like a double-quoted word, so it is read too
+    bodies = [flat, *(flatten_substitutions(body) for body in pretool_gate.expanding_heredoc_bodies(text))]
+    hit = next(filter(None, map(arithmetic_denied, bodies)), "")
+    if hit:
+        return f"{hit} (arithmetic on a name or an expansion: the shell evaluates what it holds as code)"
     allowed = ALLOWED_PROGRAMS[profile]
     for seg, cur in walked:
         i = pretool_gate.argv0_index(seg)

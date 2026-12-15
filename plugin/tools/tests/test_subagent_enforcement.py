@@ -30,6 +30,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -84,6 +85,14 @@ def make_project(case: unittest.TestCase) -> Path:
     patcher.start()
     case.addCleanup(patcher.stop)
     return proj
+
+
+def make_repo(path: Path) -> None:
+    """The three entries git needs before it reads a directory as a repository."""
+    git = path / ".git"
+    (git / "objects").mkdir(parents=True)
+    (git / "refs").mkdir()
+    (git / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
 
 
 def call(handler, tool: str, ti: dict, cwd: str = "", allow: tuple = ()) -> tuple[int, str]:
@@ -749,7 +758,7 @@ class OrchestratorShellWriterTest(unittest.TestCase):
         "cp docs/a.md $N/",
         "cp x \"$DEST/\"",
         f"echo x > {DEPLOY}/SNAPSHOT_SHA",
-        f"cp -r tmp/x {DEPLOY}/ # don't",
+        f"cp -r tmp/x {DEPLOY}/ 'oops",
         "cp x ~/.claude/settings.json",
         "rm -f .agentry/{a,../app/main.py}",
         "rm -f app/{a,b}.py",
@@ -872,13 +881,13 @@ class OrchestratorShellWriterTest(unittest.TestCase):
         "popd; echo x > docs/a.md",
         "cd docs; (cd ..; echo x > a.md)",
         # a writer the tokeniser cannot read is refused, whatever it writes
-        "touch app/x # don't",
-        "find app -name '*.py' -delete # don't",
-        "install a app/b # don't",
-        "rmdir app # don't",
-        "unlink app/x # don't",
-        "dd if=a of=app/x # don't",
-        "rsync -a a app/ # don't",
+        "touch app/x 'oops",
+        "find app -name '*.py' -delete 'oops",
+        "install a app/b 'oops",
+        "rmdir app 'oops",
+        "unlink app/x 'oops",
+        "dd if=a of=app/x 'oops",
+        "rsync -a a app/ 'oops",
         # a quoted parenthesis inside a substitution does not hide the writer behind it
         'echo $(echo "(") ; cp x app/y.py',
         'echo $(echo ")") ; rm -f app/main.py',
@@ -1061,7 +1070,7 @@ class OrchestratorShellWriterTest(unittest.TestCase):
         "cd .agentry && echo x | tee a.txt",
         "echo x > docs/a.md 2>&1",
         "cd .agentry && echo x > a.md && cd .. && echo y > docs/b.md",
-        "ls docs # don't",
+        "ls docs 'oops",
         "touch docs/x",
     )
 
@@ -1097,7 +1106,7 @@ class OrchestratorShellWriterTest(unittest.TestCase):
 
     def test_an_untokenisable_command_with_a_mutation_is_refused_and_says_so(self):
         err = io.StringIO()
-        payload = {"tool_name": "Bash", "tool_input": {"command": f"cp -r a {self.DEPLOY}/ # don't"},
+        payload = {"tool_name": "Bash", "tool_input": {"command": f"cp -r a {self.DEPLOY}/ 'oops"},
                    "cwd": str(self.proj)}
         with unittest.mock.patch.object(pretool_gate, "read_payload", return_value=payload), \
                 contextlib.redirect_stderr(err):
@@ -1125,7 +1134,7 @@ class OrchestratorShellWriterTest(unittest.TestCase):
     def test_the_untokenisable_refusal_survives_an_error_in_the_reader(self):
         with unittest.mock.patch.object(agent_gate, "orch_write_operands",
                                         side_effect=RuntimeError("boom")):
-            for command in ("cp a app/ # don't", "touch app/x # don't"):
+            for command in ("cp a app/ 'oops", "touch app/x 'oops"):
                 with self.subTest(command=command):
                     self.assertEqual(2, self.main_thread(command))
 
@@ -1151,7 +1160,7 @@ class OrchestratorShellWriterTest(unittest.TestCase):
         return err.getvalue()
 
     def test_every_writer_refusal_ends_in_a_full_instruction(self):
-        for command in ("cp a app/", "cp a $DEST", "touch app/x # don't", "popd; rm x",
+        for command in ("cp a app/", "cp a $DEST", "touch app/x 'oops", "popd; rm x",
                         "echo x | xargs rm", "echo x > app/y"):
             with self.subTest(command=command):
                 text = self.refusal_text(command)
@@ -1304,8 +1313,7 @@ class OrchestratorGitTreeTest(unittest.TestCase):
     def setUp(self):
         self.proj = make_project(self)
         for repo in (self.proj / "src", self.proj / "docs" / "nested"):
-            (repo / ".git").mkdir(parents=True)
-            (repo / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+            make_repo(repo)
         (self.proj / "src" / ".claude" / "rules").mkdir(parents=True)
         (self.proj / "docs" / "technical").mkdir()
         patcher = unittest.mock.patch.object(pretool_gate, "orch_enabled", return_value=True)
@@ -1486,15 +1494,35 @@ class ShellScannerSyncTest(unittest.TestCase):
         ("unclosed ansi-c span behind a comment", "echo hi # $'\\'\necho $({p})"),
         ("ansi-c opener in quotes nested in a parameter expansion",
          "echo \"${{x:-\"$'\\'\"}}\" ; echo $({p}) # '"),
+        ("heredoc delimiter that goes on past the word the gate reads", "cat <<W.x\nW.x\n{p}\nW"),
+        ("heredoc opener inside a parameter expansion", "echo ${{x:-<<W}}\n{p}\nW"),
+        ("legacy arithmetic holding a quoted substitution", "echo $[ '$({p})' ]"),
+        ("arithmetic command holding a quoted substitution", "(( '$({p})' ))"),
     )
     VISIBLE = (
-        "echo $(( 1 + 2 ))", "echo $((1<<2))", "echo $(( $(date) + 1 ))", "echo $(( (1+2)*3 ))",
+        "echo $(( 1 + 2 ))", "echo $((1<<2))", "echo $(( (1+2)*3 ))",
         "echo $'a\\'b'", "echo $'a\\nb'", "echo \\'quoted\\'", "echo a\\;b",
         "cat <<EOF\nx\nEOF", "cat <<'EOF'\nit's\nEOF", "echo $(( 2 << 3 )) ; echo b",
-        "echo $$ ; echo $$'x'", "echo $(( $$ + 1 ))", 'echo "${x:-"a b"}" ; echo c',
-        'echo "${x:-$(date)}"', "echo $(( ${x:-)} + $[1+2] ))",
+        "echo $$ ; echo $$'x'", 'echo "${x:-"a b"}" ; echo c',
+        'echo "${x:-$(date)}"', "echo $[ 1 + 2 ] $(( 0x1f ))",
         "echo a#b ${x#y} $# \"c # d\" 'e # f'",
         "cat <<'EOF'\n# it's a comment\nEOF", "echo a # note\necho b # other",
+        "echo a # it's fine\necho b # don't", "echo ${x:-<<W} ; echo b", "[[ 1 -gt 0 ]]",
+        "echo ${y:2:3} ${#x}",
+        "echo $'\\x61\\x62' $'a\\x27b'", "echo ${a[@]} ${a[*]:1:2} ${@:1}", "cat <<'EOF'\n$((x))\nEOF",
+        "echo $(( " + "1 + " * 60 + "1 ))",
+    )
+    # Arithmetic the shell evaluates on a name or an expansion runs what the value holds
+    # (`x='a[$(cmd)]'; echo $((x))`), so only the orchestrator path, which judges the commands
+    # themselves, lets these through.
+    EVALUATED = (
+        "echo $(( $(date) + 1 ))", "echo $(( $$ + 1 ))", "echo $(( ${x:-)} + $[1+2] ))",
+        "x='a[$(nproc)]'; echo $((x))", "x='a[$(nproc)]'; y=$((x))", "echo $(( x ))", "echo $[ x ]",
+        "(( x ))", "for ((i=0; i<n; i++)); do echo $i; done", "x=a; [[ x -gt 0 ]]",
+        "[[ $x -eq 1 ]]", "[[ 1 -lt $x ]]", "[ -v 'a[$(nproc)]' ]", "test -v x", "[[ -v x ]]",
+        "echo ${y[x]}", "echo ${y[$x]}", "echo ${s:x:1}", "echo ${s:1:x}", 'echo "$((x))"',
+        "echo $(( $(echo 'a[$(nproc)]') ))", "echo ${a[@]:x}", "cat <<EOF\n$((x))\nEOF",
+        "echo $(( " + "1 + " * 70 + "1 ))",
     )
 
     def setUp(self):
@@ -1518,6 +1546,39 @@ class ShellScannerSyncTest(unittest.TestCase):
         for label, form in self.HIDDEN:
             with self.subTest(spelling=label):
                 self.assertEqual(2, self.orch(form.format(p="rm -rf app")))
+
+    def test_ansi_c_escapes_are_decoded_before_a_word_is_judged(self):
+        for profile in ("readonly", "docs"):
+            with self.subTest(profile=profile):
+                self.assertEqual(2, bash(profile, "git log $'\\x2d\\x2doutput=f'", self.cwd)[0])
+        self.assertTrue(pretool_gate.git_invokes("git $'\\x70ush' origin main", "push"))
+        self.assertEqual(2, self.orch("$'\\x72\\x6d' -rf app"))
+        for body, value in (("\\x2d\\x2doutput=f", "--output=f"), ("\\055\\x2d", "--"),
+                            ("\\u002d\\U0000002d", "--"), ("a\\nb\\tc", "a\nb\tc"),
+                            ("\\q\\xZZ", "\\q\\xZZ"), ("ab\\x00cd", "ab"),
+                            ("\\cA", "\x01"), ("\\'\\\"\\\\", "'\"\\"),
+                            ("\\xe2\\x82\\xac", "\u20ac")):
+            with self.subTest(body=body):
+                self.assertEqual(value, pretool_gate.ansi_c_value(body))
+        # the decoded word reaches the tokeniser whole, whatever it holds
+        self.assertEqual(["echo", "a'b"], pretool_gate.gate_tokens("echo $'a\\x27b'"))
+        self.assertEqual(["echo", "?"], pretool_gate.gate_tokens("echo $'\\x1f'"))
+
+    def test_arithmetic_on_a_name_or_an_expansion_is_refused_for_readonly_and_docs(self):
+        for command in self.EVALUATED:
+            for profile in ("readonly", "docs"):
+                with self.subTest(profile=profile, command=command):
+                    self.assertEqual(2, bash(profile, command, self.cwd)[0])
+            with self.subTest(profile="orchestrator", command=command):
+                self.assertEqual(0, self.orch(command))
+
+    def test_a_literal_arithmetic_match_takes_linear_time(self):
+        started = time.monotonic()
+        for text in ("0x11 " * 28 + "x", "0x1" * 80 + "z", "1 " * 1000 + "x"):
+            self.assertIsNone(agent_gate.LITERAL_ARITH_RE.fullmatch(text))
+        self.assertTrue(agent_gate.LITERAL_ARITH_RE.fullmatch("0x1f + 0xA * 2 - (3 << 1)"))
+        self.assertFalse(agent_gate.literal_arithmetic("1 + " * 70 + "1"))
+        self.assertLess(time.monotonic() - started, 1.0)
 
     def test_the_same_text_without_a_hidden_command_stays_allowed(self):
         for command in self.VISIBLE:
@@ -1568,6 +1629,90 @@ class ShellScannerSyncTest(unittest.TestCase):
                 self.assertTrue(pretool_gate.git_invokes(command, "push"))
                 self.assertTrue(agent_gate.program_denied(command, "readonly"))
 
+    # NOT COVERED: apostrophes in `#` comments can still desync the scanners. None of them
+    # models comments (a scanner may ignore text but never rewrite it, and a `#` cannot be
+    # told from the text of a word without a parser), so a quote in a comment pairs with
+    # the next one and hides the lines between. Each of these runs `nproc` in bash and is
+    # allowed for readonly and docs; if one is ever refused, move it to HIDDEN and delete it
+    # here.
+    KNOWN_OPEN = (
+        "echo a # '\nnproc\necho b # '", "echo a # \"\nnproc\necho b # \"",
+        "(echo a)#it's\nnproc\necho b # '", "echo a # '\n$(nproc)\necho b # '",
+        "(echo a)#it's\n$(nproc)\necho b # '",
+    )
+
+    def test_apostrophes_in_comments_can_still_desync_the_scanners(self):
+        for command in self.KNOWN_OPEN:
+            for profile in ("readonly", "docs"):
+                with self.subTest(profile=profile, command=command):
+                    self.assertEqual(0, bash(profile, command, self.cwd)[0])
+
+    # `#` after an escaped blank or a closer is the middle of a word, not a comment: the
+    # quote it carries is a real quote and pairs with the one on the next line, which leaves
+    # the substitution there live. Bash runs each of these.
+    LIVE_BEHIND_A_HASH = (
+        "echo a\\ #\"\n'$({p})'\"", "echo $(true)#\"\n'$({p})'\"",
+        "echo a\\ #'\n'$({p})''", "echo $(true)#'\n'$({p})''",
+    )
+
+    def test_a_substitution_behind_a_hash_that_is_part_of_a_word_stays_visible(self):
+        for form in self.LIVE_BEHIND_A_HASH:
+            with self.subTest(command=form):
+                self.assertIn("git push origin main", pretool_gate.command_substitutions(
+                    form.format(p="git push origin main")))
+                self.assertTrue(pretool_gate.git_invokes(form.format(p="git push origin main"), "push"))
+                for profile in ("readonly", "docs"):
+                    self.assertEqual(2, bash(profile, form.format(p="nproc"), self.cwd)[0])
+                self.assertEqual(2, self.orch(form.format(p="rm -rf app")))
+
+    def test_the_tokeniser_never_rewrites_the_text_it_does_not_model(self):
+        # where a `#` is no comment, a quoted word stays the quoted word it is
+        for command in ("echo ${x/ #/y}; git 'push' origin main", "echo a\\ #; git 'push' origin main",
+                        "echo a\\;#; git 'push' origin main", "echo $(x)#y; git 'push' origin main",
+                        "(echo a)#y; git 'push' origin main"):
+            with self.subTest(command=command):
+                self.assertTrue(pretool_gate.git_invokes(command, "push"))
+                self.assertTrue(agent_gate.program_denied(command, "readonly"))
+        for profile in ("readonly", "docs"):
+            with self.subTest(profile=profile):
+                self.assertEqual(2, bash(profile, "echo a\\ #; git 'log' '--output=f'", self.cwd)[0])
+
+    def test_a_hash_after_a_closer_is_no_comment_to_the_heredoc_scan(self):
+        # the quoted span behind it hides the `<<W` from the scan, as it does the words in it
+        command = "echo $(x)#y '<<W '\nid\nW"
+        self.assertEqual((command, []), pretool_gate.split_heredocs(command))
+
+    def test_a_quoted_substitution_in_legacy_arithmetic_or_an_arithmetic_command_runs(self):
+        self.assertEqual(["nproc"], pretool_gate.command_substitutions("echo $[ '$(nproc)' ]"))
+        self.assertEqual(["nproc"], pretool_gate.command_substitutions("(( '$(nproc)' ))"))
+        self.assertEqual(["nproc"], pretool_gate.command_substitutions('echo "$[ \'`nproc`\' ]"'))
+        self.assertEqual(["rm x", "y"],
+                         pretool_gate.command_substitutions("echo $[ 1 + $(rm x) ] $(( ((1)) + $(y) ))"))
+        self.assertEqual([], pretool_gate.command_substitutions("echo $[ 1 + 2 ] '$(nproc)'"))
+        # `((` that bash cannot read as arithmetic is two subshell parentheses
+        self.assertEqual([], pretool_gate.command_substitutions("((echo a) | (cat))"))
+
+    def test_a_heredoc_delimiter_is_the_whole_word_and_only_then_an_opener(self):
+        for command in ("cat <<W.x\nW.x\nrm x\nW", "cat <<W-x\nW-x\nrm x\nW", "cat <<'W'x\nWx\nrm x\nW",
+                        "cat <<W\\x\nWx\nrm x\nW", "cat <<W$x\nW\nrm x\nW"):
+            with self.subTest(command=command):
+                self.assertEqual((command, []), pretool_gate.split_heredocs(command))
+        for opener in ("cat <<W", "cat <<W ", "cat <<'W'", "cat <<-W", "cat <<W;", "cat <<W|cat", "cat <<W>f",
+                       "(cat <<W)", "cat <<W&"):
+            with self.subTest(opener=opener):
+                self.assertEqual([("'" in opener, "x")], pretool_gate.split_heredocs(opener + "\nx\nW")[1])
+
+    def test_a_shift_or_text_inside_an_expansion_is_no_heredoc_opener(self):
+        for command in ("echo ${x:-<<W}\nrm x\nW", "echo $[1<<W]\nrm x\nW",
+                        "echo ${x:-$(echo a)<<W}\nrm x\nW", "echo ${x:-<<W} $[1<<V]\nrm x\nW\nV"):
+            with self.subTest(command=command):
+                self.assertEqual((command, []), pretool_gate.split_heredocs(command))
+        # a heredoc behind an expansion, and behind a pair of process ids, still is one
+        self.assertEqual(("echo ${x} ", [(False, "body")]),
+                         pretool_gate.split_heredocs("echo ${x} <<W\nbody\nW"))
+        self.assertEqual([(False, "body")], pretool_gate.split_heredocs("echo $$ <<W\nbody\nW")[1])
+        self.assertEqual([(False, "body")], pretool_gate.split_heredocs("echo ${x} $$[1] <<W\nbody\nW")[1])
+
     def test_unmatched_arithmetic_openers_stay_inside_the_scan_budget(self):
         command = "cat <<W\nx\nW\necho " + "(( " * 3000 + "\nx\n"
         self.assertTrue(pretool_gate.too_complex(command))
@@ -1594,8 +1739,7 @@ class TokenizerEdgeTest(unittest.TestCase):
     def setUp(self):
         self.proj = make_project(self)
         for repo in (self.proj / "src", self.proj / "docs" / "nested"):
-            (repo / ".git").mkdir(parents=True)
-            (repo / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+            make_repo(repo)
         patcher = unittest.mock.patch.object(pretool_gate, "orch_enabled", return_value=True)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -1645,7 +1789,8 @@ class TokenizerEdgeTest(unittest.TestCase):
         self.assertNotEqual(os.path.normpath(root / "bare"),
                             os.path.normpath(agent_gate.repo_top(str(root / "bare" / "deep")) or ""))
         (root / "linked" / "deep").mkdir(parents=True)
-        (root / "linked" / ".git").write_text("gitdir: ../elsewhere\n", encoding="utf-8")
+        make_repo(root / "elsewhere")
+        (root / "linked" / ".git").write_text("gitdir: ../elsewhere/.git\n", encoding="utf-8")
         self.assertEqual(os.path.normpath(root / "linked"),
                          os.path.normpath(agent_gate.repo_top(str(root / "linked" / "deep"))))
         (root / "junk" / "deep").mkdir(parents=True)
@@ -1689,6 +1834,78 @@ class TokenizerEdgeTest(unittest.TestCase):
                 self.assertEqual(2, self.verdict(command))
         for command in ("git -C src switch main", "git -C src switch -c bugfix/task-0002",
                         "git -C docs/nested switch -f main"):
+            with self.subTest(command=command):
+                self.assertEqual(0, self.verdict(command))
+
+    def test_a_git_directory_needs_objects_and_refs_as_well_as_a_head(self):
+        root = self.proj / "docs" / "probe"
+        for missing in ("objects", "refs"):
+            repo = root / f"no-{missing}"
+            make_repo(repo)
+            (repo / ".git" / missing).rmdir()
+            (repo / "deep").mkdir()
+            with self.subTest(missing=missing):
+                self.assertFalse(agent_gate.is_git_entry(str(repo / ".git")))
+                self.assertNotEqual(os.path.normpath(repo),
+                                    os.path.normpath(agent_gate.repo_top(str(repo / "deep")) or ""))
+        (root / "full" / "deep").mkdir(parents=True)
+        make_repo(root / "full")
+        self.assertTrue(agent_gate.is_git_entry(str(root / "full" / ".git")))
+        self.assertEqual(os.path.normpath(root / "full"),
+                         os.path.normpath(agent_gate.repo_top(str(root / "full" / "deep"))))
+        # a repository the allowlist holds, but with a lone HEAD, is not one
+        for name in ("objects", "refs"):
+            (self.proj / "docs" / "nested" / ".git" / name).rmdir()
+        self.assertEqual(2, self.verdict("git -C docs/nested reset --hard"))
+
+    def test_a_gitdir_file_must_name_a_git_directory(self):
+        root = self.proj / "docs" / "probe"
+        make_repo(root / "main")
+        private = root / "main" / ".git" / "worktrees" / "w"
+        private.mkdir(parents=True)
+        (private / "HEAD").write_text("ref: refs/heads/w\n", encoding="utf-8")
+        (private / "commondir").write_text("../..\n", encoding="utf-8")
+        for name in ("wt", "gone", "lone", "empty", "badcommon", "relative"):
+            (root / name).mkdir()
+        (root / "lone" / "git").mkdir()
+        (root / "lone" / "git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+        (root / "badcommon" / "git").mkdir()
+        (root / "badcommon" / "git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+        (root / "badcommon" / "git" / "commondir").write_text("../../lone/git\n", encoding="utf-8")
+        for name, target, valid in (("wt", private.as_posix(), True), ("gone", "nowhere/.git", False),
+                                    ("lone", "git", False), ("empty", "", False),
+                                    ("badcommon", "git", False), ("relative", "../main/.git", True)):
+            (root / name / ".git").write_text(f"gitdir: {target}\n", encoding="utf-8")
+            with self.subTest(name=name):
+                self.assertEqual(valid, agent_gate.is_git_entry(str(root / name / ".git")))
+
+    def test_a_checkout_or_restore_reading_pathspecs_from_a_file_acts_on_the_whole_tree(self):
+        self.assertTrue(agent_gate.rewrites_whole_tree("rm", ["--pathspec-from-file=l"]))
+        self.assertFalse(agent_gate.rewrites_whole_tree("rm", ["x.md"]))
+        for sub in ("checkout", "restore"):
+            for args in (["--pathspec-from-file=l"], ["main", "--pathspec-from-file", "l"],
+                         ["--pathspec-from-fi=l"]):
+                with self.subTest(sub=sub, args=args):
+                    self.assertTrue(agent_gate.rewrites_whole_tree(sub, args))
+        for sub, args in (("checkout", ["main"]), ("checkout", ["--", "x.py"]),
+                          ("restore", ["x.py"]), ("restore", ["--source=HEAD", "x.py"])):
+            with self.subTest(sub=sub, args=args):
+                self.assertFalse(agent_gate.rewrites_whole_tree(sub, args))
+
+    def test_a_pathspec_file_is_judged_at_the_top_of_its_repository(self):
+        # a line of the file may begin with `:/`, which names the top of the repository: here
+        # the project root, outside the allowlist, while docs/sub is inside it
+        make_repo(self.proj)
+        (self.proj / "docs" / "sub").mkdir()
+        for command in ("git -C docs/sub checkout --pathspec-from-file=l.txt",
+                        "git -C docs/sub restore --pathspec-from-file=l.txt",
+                        "git -C docs/sub rm --pathspec-from-file=l.txt",
+                        "cd docs/sub && git checkout --pathspec-from-file l.txt"):
+            with self.subTest(command=command):
+                self.assertEqual(2, self.verdict(command))
+        for command in ("git -C docs/nested checkout --pathspec-from-file=l.txt",
+                        "git -C docs/sub restore --staged --pathspec-from-file=l.txt",
+                        "git -C docs/sub checkout main", "git -C docs/sub checkout -- x.md"):
             with self.subTest(command=command):
                 self.assertEqual(0, self.verdict(command))
 
