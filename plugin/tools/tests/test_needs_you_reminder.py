@@ -14,6 +14,7 @@ import subprocess
 import sys
 import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 TOOLS_DIR = Path(__file__).resolve().parents[1]
@@ -22,6 +23,7 @@ sys.path.insert(0, str(TOOLS_DIR / "pipeline"))
 sys.path.insert(0, str(TOOLS_DIR / "hooks"))
 sys.path.insert(0, str(TESTS_DIR))
 
+import approvals
 import needs_you_reminder
 import state
 import tmproot
@@ -46,6 +48,15 @@ class RenderTest(unittest.TestCase):
         self.assertIn("AskUserQuestion card", text)
         self.assertIn("already answers the checkpoint", text)
         self.assertIn("1 run(s) wait", text)
+
+    def test_at_persistent_the_header_asks_for_no_card_and_names_the_journal_command(self):
+        with unittest.mock.patch.object(approvals, "read", return_value=approvals.PERSISTENT):
+            text = needs_you_reminder.render([waiting_run("task-0128")])
+        self.assertNotIn("AskUserQuestion", text)
+        self.assertIn("approve.py --decide", text)
+        self.assertNotIn("approvals.py", text)
+        self.assertIn("Only the User ends this mode", text)
+        self.assertIn("- task-0128 | lane default | plan approval", text)
 
     def test_one_line_per_run_with_task_lane_checkpoint_and_age(self):
         text = needs_you_reminder.render(

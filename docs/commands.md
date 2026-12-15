@@ -19,7 +19,7 @@ Four commands set the three dials: mode, approvals and swarm. A dial that is not
 | `/pipeline-show` | Nothing. Prints all three dials |
 | `/pipeline-plan` | Mode to plan |
 | `/pipeline-talk` | Mode to talk |
-| `/pipeline-build [manual\|assisted\|auto] [swarm\|noswarm]` | Mode to build. A level argument sets approvals, `swarm` or `noswarm` sets the swarm flag. Without an argument approvals and swarm keep their value |
+| `/pipeline-build [manual\|assisted\|auto\|persistent] [swarm\|noswarm]` | Mode to build. A level argument sets approvals, `swarm` or `noswarm` sets the swarm flag. Without an argument approvals and swarm keep their value |
 
 The arguments of `/pipeline-build` may come in either order. An invalid argument changes nothing: the command names it and lists the valid ones. What each setting means is in [Pipeline and approvals](pipeline.md#the-three-dials).
 
@@ -85,7 +85,7 @@ The slash commands cover daily use. These scripts sit behind them. You rarely ru
 | Script | Use |
 |---|---|
 | `python "$AGENTRY_ROOT/tools/pipeline/mode.py" --show` | Print all three dials. `mode.py build`, `plan` or `talk` sets the mode |
-| `python "$AGENTRY_ROOT/tools/pipeline/approvals.py" assisted` | Set the approval level to `manual`, `assisted` or `auto` |
+| `python "$AGENTRY_ROOT/tools/pipeline/approvals.py" assisted` | Set the approval level to `manual`, `assisted`, `auto` or `persistent` |
 | `python "$AGENTRY_ROOT/tools/pipeline/swarm.py" on` | Set swarm to `on` or `off` |
 | `python "$AGENTRY_ROOT/tools/pipeline/state.py" --show` | What is running and at which stage |
 | `python "$AGENTRY_ROOT/tools/pipeline/advance.py" --task <task> --type feature` | Register a task or advance it. It runs the stage gate first |

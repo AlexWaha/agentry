@@ -36,7 +36,7 @@ Both are driven by the same script, `advance.py`, and both advance a stage only 
 | `implement` | Developer agent | Your build command exits 0 | |
 | `test` | `qa-engineer` | Your test command exits 0 | |
 | `review` | `reviewer`, plus `security-engineer` when relevant | Your lint command exits 0 and every Critical or High finding is closed. The stage is read-only | |
-| `ready` | The orchestrator | All gates green, diff prepared | Read `/diff` and approve or reject the commit. Under `assisted` and `auto` this prompt is skipped |
+| `ready` | The orchestrator | All gates green, diff prepared | Read `/diff` and approve or reject the commit. Under `assisted`, `auto` and `persistent` this prompt is skipped |
 | `done` | Pipeline in `solo` mode, you in `pr` mode | Git confirms the branch is merged | |
 
 The task type decides the first stage. Every type except `bugfix` and `techdebt` starts at `plan`. Those two start at `implement`, with no plan step and no plan approval.
@@ -118,8 +118,11 @@ If you ask for an implementation while plan or talk mode is on, Claude says whic
 | `manual` | You start each task | You approve | You approve |
 | `assisted` | You start each task | Passes unasked | You approve |
 | `auto` | Next ready task starts on its own | Passes unasked | You approve |
+| `persistent` | Next ready task starts on its own | Passes unasked | Never granted |
 
 In plain terms: `assisted` skips the commit prompt, so you never see the `/diff` step. `auto` skips both the take step and the commit prompt. Use `manual` when you want to read every diff. A push is never automatic.
+
+`persistent` is for a run nobody watches, such as overnight. Claude never asks you a question: it takes the option it recommends and writes the decision to `.agentry/state/decision-journal.md`. Anything that is yours (plan approval, push, abandon, resuming a paused task) waits, and the next ready task starts. The run ends when everything left waits on you, with a short summary. When you are back, switch to `auto` yourself from your own terminal (`! python "$AGENTRY_ROOT/tools/pipeline/approvals.py" auto` in the session): Claude cannot lower the level.
 
 Two checkpoints are never granted by any level: the plan approval, and every push. The shipped configuration lists `push` and `trunk_push` as never granted, so even `auto` stops at a push. Moving a task to `done` and answering planning questions are never automatic either.
 

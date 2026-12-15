@@ -5,8 +5,8 @@ Separate axis from the mode: the mode picks WHICH stages run, this picks how
 many of their checkpoints the User still has to answer. Two dials rather than one
 matrix, because at three in the morning a matrix is unreadable.
 
-Levels, each a superset of the one before (default grants, what passes WITHOUT
-asking the User):
+Levels, each a superset of the one before except that `persistent` never grants
+the push (default grants, what passes WITHOUT asking the User):
 
   manual    ask at every checkpoint. Which task to take, the commit, the push.
             The default, and the right setting while someone is at the keyboard.
@@ -17,6 +17,16 @@ asking the User):
   auto      the same, plus taking the next ready backlog task on its own once
             the current one is done (the Stop hook's pickup reads `take`), plus
             the push of the WORK branch. For a night run.
+  persistent
+            for a run nobody is watching. It grants what `auto` grants, minus
+            the push in every case, and changes how the harness behaves around
+            the User: the main-thread gate refuses `AskUserQuestion` and says to
+            take the recommended option and record it in the decision journal;
+            approve.py refuses every decision that is the User's (plan, push,
+            trunk push, abandon, resume) and allows a reject only after a
+            recorded review round, at most REVIEW_ROUND_CAP per task; and the
+            Stop hook takes the next ready task past a run parked on the User
+            and ends with a summary.
 
 What is withheld from every level, whatever the table above says:
 
@@ -57,6 +67,7 @@ broken file can never hand the agent more authority than it had.
 
 from __future__ import annotations
 
+import os
 import sys
 
 import state
@@ -70,7 +81,17 @@ APPROVALS_PATH = ROOT / ".agentry" / "state" / f"approvals{state.LANE_SUFFIX}"
 MANUAL = "manual"
 ASSISTED = "assisted"
 AUTO = "auto"
-LEVELS = (MANUAL, ASSISTED, AUTO)
+PERSISTENT = "persistent"
+LEVELS = (MANUAL, ASSISTED, AUTO, PERSISTENT)
+
+# The decision journal: one append-only markdown file shared by every lane, written
+# by `approve.py --decide` and read by the User in the morning.
+JOURNAL_PATH = ROOT / ".agentry" / "state" / "decision-journal.md"
+
+# Review rounds the orchestrator may send a task back for, per task, at `persistent`.
+REVIEW_ROUND_CAP = 2
+# Nothing is appended to the decision journal once it is this large.
+JOURNAL_MAX_BYTES = 1024 * 1024
 
 # Checkpoint names, matching the awaiting_human values and stage semantics.
 TAKE = "take"              # move a task out of the queue into work
@@ -83,6 +104,8 @@ GRANTS = {
     MANUAL: frozenset(),
     ASSISTED: frozenset({COMMIT}),
     AUTO: frozenset({TAKE, COMMIT, PUSH}),
+    # No PUSH, whatever pipeline.json says: see never_granted().
+    PERSISTENT: frozenset({TAKE, COMMIT}),
 }
 
 # Withheld from every level and every per-stage auto_approve list, in code, so
@@ -112,6 +135,8 @@ DESCRIPTIONS = {
               "The push is never granted",
     AUTO: "commit unasked and take the next ready task on its own. The push of the work "
           "branch is granted only where pipeline.json approvals_never_granted omits it",
+    PERSISTENT: "unattended: the auto grants, never the push, no questions (the recommended "
+                "option is taken and journaled), and everything that is the User's is parked",
 }
 
 
@@ -126,11 +151,12 @@ def never_granted() -> frozenset:
     more authority than the shipped one. Only an explicit list changes the
     answer, and an explicit empty list is the one way to let `auto` push the work
     branch."""
+    unattended = frozenset({PUSH}) if persistent() else frozenset()
     configured = state.load_pipeline().get("approvals_never_granted")
     if not isinstance(configured, list) or not all(
             isinstance(c, str) and c in CHECKPOINTS for c in configured):
-        return ALWAYS_WITHHELD | DEFAULT_NEVER_GRANTED
-    return ALWAYS_WITHHELD | frozenset(configured)
+        return ALWAYS_WITHHELD | DEFAULT_NEVER_GRANTED | unattended
+    return ALWAYS_WITHHELD | frozenset(configured) | unattended
 
 
 def read() -> str:
@@ -141,9 +167,58 @@ def read() -> str:
     return value if value in LEVELS else MANUAL
 
 
+def persistent() -> bool:
+    """True at the `persistent` level. The one predicate the gates, approve.py and
+    the Stop hook ask, so none of them compares level strings."""
+    return read() == PERSISTENT
+
+
+JOURNAL_HEADER = "# Decision journal\n\n"
+SESSION_END_HEADING = "## Session end"
+
+
+def journal_full() -> bool:
+    """True when the decision journal has reached JOURNAL_MAX_BYTES."""
+    try:
+        return JOURNAL_PATH.stat().st_size >= JOURNAL_MAX_BYTES
+    except OSError:
+        return False
+
+
+def journal_append(text: str) -> bool:
+    """Append one block to the decision journal, creating it with its header. One
+    write per block, so two writers never interleave inside an entry. False, and
+    nothing written, once the journal is full."""
+    if journal_full():
+        return False
+    JOURNAL_PATH.parent.mkdir(parents=True, exist_ok=True)
+    fresh = not JOURNAL_PATH.is_file() or JOURNAL_PATH.stat().st_size == 0
+    with open(JOURNAL_PATH, "a", encoding="utf-8", newline="\n") as handle:
+        handle.write((JOURNAL_HEADER if fresh else "") + text.rstrip("\n") + "\n\n")
+    return True
+
+
+def journal_entries() -> int:
+    """How many decisions the journal holds (session-end blocks are not decisions).
+    0 when it is absent or unreadable."""
+    try:
+        lines = JOURNAL_PATH.read_text(encoding="utf-8", errors="replace").splitlines()
+    except (OSError, ValueError):
+        return 0
+    return sum(1 for line in lines
+               if line.startswith("## ") and not line.startswith(SESSION_END_HEADING))
+
+
 def write(level: str) -> None:
+    """Record the level. Written to a temp file beside it and moved into place, so a
+    reader never sees a half-written level."""
     APPROVALS_PATH.parent.mkdir(parents=True, exist_ok=True)
-    APPROVALS_PATH.write_text(level + "\n", encoding="utf-8")
+    temp = APPROVALS_PATH.with_name(f"{APPROVALS_PATH.name}.tmp-{os.getpid()}")
+    try:
+        temp.write_text(level + "\n", encoding="utf-8")
+        os.replace(temp, APPROVALS_PATH)
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 def granted(checkpoint: str, stage_auto: list | None = None) -> bool:

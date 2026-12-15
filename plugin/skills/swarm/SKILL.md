@@ -27,7 +27,7 @@ A table with these keys, each a concrete command or path in this project:
 |---|---|
 | `show` | print mode, approval level, swarm flag |
 | `set_mode` | set `build` / `plan` / `talk` |
-| `set_approvals` | set `manual` / `assisted` / `auto` |
+| `set_approvals` | set `manual` / `assisted` / `auto` / `persistent` |
 | `set_swarm` | set swarm `on` / `off`, persisted like mode and approvals |
 | `start_epic` | register the umbrella task `task-<epic>` |
 | `advance`, `approve_push`, `reject` | stage transition, User push approval, back to implement (stays at plan before the plan approval) |

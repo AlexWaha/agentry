@@ -96,9 +96,11 @@ and commands in `project/stack.md`.
 - `gate` - the actual command (test suite, formatter, lint) that decides
   whether a stage passed; "green" means this command's real output, read
   this session, not an assumption.
-- `approvals level` - one of `manual`, `assisted`, `auto`: how many
+- `approvals level` - one of `manual`, `assisted`, `auto`, `persistent`: how many
   checkpoints clear without asking the User. `manual` grants nothing,
-  `assisted` the commit only, `auto` take and commit. The shipped
+  `assisted` the commit only, `auto` take and commit, `persistent` the same as
+  `auto` for an unattended run (never the push, no questions, everything the
+  User owns is parked). The shipped
   `pipeline.json` lists push and trunk_push in `approvals_never_granted`, so no
   level grants the push. Subagent Write/Edit and explicit-path shell writes to
   that file are denied; cd-relative and interpreter writes are not covered.

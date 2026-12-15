@@ -130,7 +130,8 @@ to the context-absorption chain from `pipeline.md`.
 |-------|--------|------------------|
 | `SessionStart` | `state.py --resume` | Injects in-flight runs so a new session resumes, not restarts. |
 | `PreToolUse` (Bash\|Edit\|Write) | `pretool_gate.py` | Denies `git commit` until commit is approved, `git push` until push is approved, any push to the protected branch (in `solo` mode, except the one-shot trunk push the User approved with `approve.py --trunk-push`), and code edits while a task is in the read-only `review` stage. Also **generic gates** (no config): work-branch name must be `<type>/task-<id>` and be cut from `main`; no AI-authorship trailer in commit messages; no em/en dash in written content; no writes under the runtime `~/.claude/` (exceptions: `~/.claude/plans/` - the harness's own plan-mode scratch area - and exactly `~/.claude/CLAUDE.md`, the user's own global memory file). Plus **stack-configured gates** from `pipeline.json` `gates` (filled at onboarding): destructive-command deny, live-REPL write deny, and optional `/dev/null` redirect deny. Bookkeeping under `.claude/`, `.agentry/` and `docs/` is otherwise allowed. |
-| `Stop` | `stop_gate.py` | The non-stop engine. Blocks the stop and feeds back the next instruction while any task is advanceable or a ready backlog task remains. Reads the queue from `tasks/backlog/`, not a `status:` field, and only picks up a new task when the current approvals level grants the `take` checkpoint. **Blocks while any completed task lacks its memory stamp** - the instruction it feeds back is "distill and stamp it". The check does not read whether a slot is free: a single task parked on the User - the normal state of a pipeline with a human in it - does not silence it. Driving an in-flight run still comes first, and surfacing a BLOCKED run still comes first; the debt is the last thing before the session is allowed to end. Before idling it also **reconciles status drift**: a merged task file still in `tasks/active/` (its run reached `done`, or `main` carries its `[task-id]` tag) is moved to `tasks/done/`, and a run whose file already left `active/` is closed - so file state and `run.db` never rot. Allows the stop only when every task is parked at a checkpoint, blocked, or done. |
+| `PreToolUse` (AskUserQuestion) | `pretool_gate.py` | At the `persistent` approvals level, refuses the question card on the main thread and says to take the recommended option and record it with `approve.py --decide`; allowed at every other level and for subagents. |
+| `Stop` | `stop_gate.py` | The non-stop engine. Blocks the stop and feeds back the next instruction while any task is advanceable or a ready backlog task remains. Reads the queue from `tasks/backlog/`, not a `status:` field, and only picks up a new task when the current approvals level grants the `take` checkpoint. **Blocks while any completed task lacks its memory stamp** - the instruction it feeds back is "distill and stamp it". The check does not read whether a slot is free: a single task parked on the User - the normal state of a pipeline with a human in it - does not silence it. Driving an in-flight run still comes first, and surfacing a BLOCKED run still comes first; the debt is the last thing before the session is allowed to end. Before idling it also **reconciles status drift**: a merged task file still in `tasks/active/` (its run reached `done`, or `main` carries its `[task-id]` tag) is moved to `tasks/done/`, and a run whose file already left `active/` is closed - so file state and `run.db` never rot. Allows the stop only when every task is parked at a checkpoint, blocked, or done. At `persistent` a run parked at its plan approval does not hold the queue, and the final stop prints the summary. |
 
 More enforcement points live inside `advance.py` (not hooks, but deterministic gates on the transition it authorizes):
 
@@ -1158,6 +1159,50 @@ it back to `implement` to retry cleanly (to `plan` if it was blocked before the
 plan approval). The reason is required (a bare `--reject` exits 2 and writes
 nothing) and is journaled with the rejection. It is capped at 500 characters and
 control characters become spaces.
+
+## The persistent level
+
+`approvals.py persistent` (or `/pipeline-build persistent`) is for a run nobody
+watches. It grants what `auto` grants (take and commit) and never the push; plan
+approval and the trunk push stay withheld as at every level. The session never
+stops on a question and never sits idle while work is ready.
+
+- **No questions.** The main-thread gate refuses `AskUserQuestion` and says what to
+  do instead: take the option you recommend and record it with `approve.py --decide
+  --task T --question Q --option A --option B --chosen A --why W`. The entry (time,
+  task, question, options, chosen, why) is appended to
+  `.agentry/state/decision-journal.md`, gitignored state the User reads in the
+  morning. A judgement call is decided on an objective, argued basis backed by
+  research (code, docs, measurements), and the argument goes in `--why`.
+- **Review findings.** For Critical or High findings the orchestrator records a round
+  (`approve.py --task T --review-round --reason "<findings>"`, stage `review` only)
+  and then sends the task back with `--reject --reason`. A reject needs an open
+  round and a live run at `review` (not paused, blocked or abandoned), and a task has at most two (`approvals.REVIEW_ROUND_CAP`, counted in
+  `run.db`). With no answer from the research, or past the cap, park the task for
+  the User with `approve.py --pause "<why>"` (add `--dirty` while the tree holds
+  uncommitted work). Medium and lower findings go to a follow-up task. A change that
+  is more permissive than `main`, or regresses against it, is never merged.
+- **What stays the User's.** `approve.py` refuses plan approval, push, trunk push,
+  abandon and every resume while the level is `persistent`; the refusal says to park
+  the task and take the next one. Permanent deletion is never decided here: park it.
+  The level itself binds the main thread: while it is `persistent`, the gate refuses
+  `approvals.py <level>` and any write to the level file. The User switches back from
+  their own terminal (`! python "$AGENTRY_ROOT/tools/pipeline/approvals.py" auto`, a
+  command typed by the User is not a tool call) before acting on any of these. `/pipeline-build
+  auto` cannot do it at `persistent`, because the skill runs the same denied command.
+- **Keeping moving.** The Stop hook starts the next ready task past a run parked at
+  its plan approval (it has written no code). Approved plans still take the editing
+  stages one at a time: `advance.py` leaves a run at its plan checkpoint while another
+  run without a worktree holds the checkout. A blocked run is marked and left
+  parked, not raised as a card. A run that holds uncommitted code (blocked, paused
+  dirty) still holds the checkout, so with `worktrees.enabled` off the queue waits
+  behind it.
+- **The end.** The stop is allowed only when every remaining run waits on the User
+  and nothing is ready. It prints a summary (tasks done, tasks parked and why, the
+  journal path) and appends it to the journal.
+
+Below `persistent`, `manual`, `assisted` and `auto` behave as described elsewhere
+in this file.
 
 ## Event journal
 

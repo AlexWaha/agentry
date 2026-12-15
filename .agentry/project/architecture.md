@@ -104,7 +104,7 @@ runs as its own process (a hook or a CLI). There are no packages and no
 | `stack_gate.py` | Runs the per-repo stage commands declared in `repos{}` |
 | `artifact_gate.py` | Checks that a plan, brief or spec file exists, names the task and is long enough |
 | `ui_evidence.py` | Checks for real-browser evidence on UI-touching tasks |
-| `approvals.py` | Approval levels (`manual`, `assisted`, `auto`) and the checkpoints never granted |
+| `approvals.py` | Approval levels (`manual`, `assisted`, `auto`, `persistent`) and the checkpoints never granted |
 | `approve.py` | Records a checkpoint approval, pause, resume or reject. Orchestrator only |
 | `pretool_gate.py` | PreToolUse hook: commit, push, merge, branch, plan and review-stage rules; main-thread write scope |
 | `agent_gate.py` | PreToolUse hook inside subagents: the `dev`, `docs` and `readonly` profiles |
