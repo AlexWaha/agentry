@@ -262,6 +262,10 @@ class GateProcessTreeTest(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tmproot.sandbox(self, "gate_bounds_")
+        # Registered after the sandbox and before any test's own cleanups, so it runs
+        # after the grandchildren are killed: run_command cannot delete its log while
+        # one still holds the handle, and a log left in RUN_ROOT fails the whole run.
+        self.addCleanup(self.drop_log_files)
 
     def spawn_script(self, name: str, text: str) -> tuple:
         script = self.tmp / name
@@ -290,7 +294,6 @@ class GateProcessTreeTest(unittest.TestCase):
         code, output = gate.run_command(cmd, str(self.tmp), 60)
         elapsed = time.monotonic() - started
         pid = self.grandchild(pidfile)
-        self.addCleanup(self.drop_log_files)
         self.addCleanup(wait_gone, pid)
         self.addCleanup(kill_pid, pid)
         self.assertEqual(0, code)
@@ -299,8 +302,21 @@ class GateProcessTreeTest(unittest.TestCase):
 
     def drop_log_files(self):
         for leftover in tmproot.RUN_ROOT.glob("gaterun-*.log"):
-            with contextlib.suppress(OSError):
-                leftover.unlink()
+            tmproot.unlink(leftover)
+
+    def test_a_run_log_the_gate_could_not_delete_is_removed_by_the_test_cleanup(self):
+        real_unlink = os.unlink
+
+        def refuse(path, *args, **kwargs):
+            if "gaterun-" in str(path):
+                raise PermissionError(13, "handle still held", str(path))
+            return real_unlink(path, *args, **kwargs)
+
+        with unittest.mock.patch.object(gate.os, "unlink", refuse):
+            gate.run_command(f'"{sys.executable}" -c "pass"', str(self.tmp), 30)
+        self.assertEqual(1, len(list(tmproot.RUN_ROOT.glob("gaterun-*.log"))))
+        self.drop_log_files()
+        self.assertEqual([], list(tmproot.RUN_ROOT.glob("gaterun-*.log")))
 
     def test_run_gate_reports_a_timeout_as_exit_124_and_a_normal_exit_unchanged(self):
         pipeline = {"pipelines": {"build": {"stages": [

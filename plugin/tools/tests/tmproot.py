@@ -153,6 +153,26 @@ def rmtree(path) -> None:
         raise AssertionError(f"sandbox {target} could not be deleted: {last}")
 
 
+def unlink(path) -> None:
+    """Delete one file for real, retrying while Windows still holds a handle on it.
+
+    For a file a tested command left behind in RUN_ROOT after its process tree was
+    killed: the handle is released a moment after the process dies, so the first
+    attempt can fail. A file that cannot be deleted raises, like rmtree()."""
+    target = Path(path)
+    last: OSError | None = None
+    for _ in range(_DELETE_ATTEMPTS):
+        try:
+            target.unlink()
+            return
+        except FileNotFoundError:
+            return
+        except OSError as exc:
+            last = exc
+            time.sleep(_DELETE_PAUSE)
+    raise AssertionError(f"{target} could not be deleted: {last}")
+
+
 def mkdtemp(prefix: str) -> Path:
     """A project-local temporary directory. Prefer sandbox() - this one has no
     cleanup attached and is for the rare caller that owns its own lifetime."""
@@ -181,8 +201,13 @@ def inside_project(path) -> bool:
     audited operation itself fail, so a NameError in here would break whatever
     the suite was opening rather than report anything.
     """
+    # The parent is resolved, the name is not: resolving a file that another thread is
+    # creating or deleting at that very moment can return a path that is not under the
+    # project at all, so a guard file created and removed by racing launchers would read as an escape.
+    # A directory the suite writes into does not flicker.
+    target = Path(os.path.abspath(os.fsdecode(path)))
     try:
-        Path(path).resolve().relative_to(PROJECT_ROOT)
+        (target.parent.resolve() / target.name).relative_to(PROJECT_ROOT)
     except ValueError:
         return False
     return True

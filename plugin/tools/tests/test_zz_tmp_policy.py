@@ -27,6 +27,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -72,6 +73,30 @@ class LocationIsDecidedInOnePlaceTest(unittest.TestCase):
         stray = Path(tempfile.mkdtemp())
         self.addCleanup(tmproot.rmtree, stray)
         self.assertTrue(tmproot.inside_project(stray), f"{stray} escaped the project")
+
+    def test_a_file_created_and_deleted_by_another_thread_is_still_inside_the_project(self):
+        # An exclusive-create guard file flickers: while one thread creates it and
+        # another deletes it, resolving the file itself can return a path outside the
+        # project, which the audit hook would read as an escape and fail the run.
+        flicker = tmproot.sandbox(self, "flicker-") / "guard.lock"
+        stop = threading.Event()
+
+        def churn():
+            while not stop.is_set():
+                try:
+                    os.close(os.open(str(flicker), os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+                    os.unlink(str(flicker))
+                except OSError:
+                    pass
+
+        thread = threading.Thread(target=churn)
+        thread.start()
+        try:
+            outside = [n for n in range(3000) if not tmproot.inside_project(flicker)]
+        finally:
+            stop.set()
+            thread.join(30)
+        self.assertEqual([], outside)
 
     def test_no_test_file_calls_tempfile_directly(self):
         # The anti-copy rule. The next test cannot get the location wrong by
