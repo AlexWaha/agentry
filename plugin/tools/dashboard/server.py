@@ -232,7 +232,7 @@ class Handler(BaseHTTPRequestHandler):
         405 does not leave unread bytes on the socket: on Windows that close is a reset which
         discards the response before the client reads it."""
         length = self.headers.get("Content-Length", "").strip()
-        if not length.isdigit() or not 0 < int(length) <= MAX_DRAIN_BYTES:
+        if not re.fullmatch(r"[0-9]+", length) or not 0 < int(length) <= MAX_DRAIN_BYTES:
             return
         try:
             self.rfile.read(int(length))
