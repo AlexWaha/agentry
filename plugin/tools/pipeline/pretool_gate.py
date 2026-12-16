@@ -4823,7 +4823,7 @@ def handle_bash(command: str, cwd: str = "", orch: bool = False) -> int:
     if too_complex(command):
         return deny(TOO_COMPLEX_MSG.format(budget=SCAN_BUDGET))
     if orch and persistent_level() and level_locked(command, cwd):
-        return deny(LEVEL_LOCKED_MSG)
+        return deny(level_locked_msg())
     # A command that mentions git runs under the push time budget from its first git
     # call: the branch-base check, the bootstrap check, the staged-files read and the
     # push checks all draw on it, so none of them can outlast the hook timeout, which is
@@ -4913,8 +4913,8 @@ def handle_edit(file_path: str, content: str = "", orch: bool = False, cwd: str 
     if not orch and is_live_harness(file_path, cwd):
         return deny(LIVE_HARNESS_MSG.format(who="Subagent", path=file_path))
 
-    if orch and is_level_file(file_path) and persistent_level():
-        return deny(LEVEL_LOCKED_MSG)
+    if orch and persistent_level() and level_state_write(file_path, cwd):
+        return deny(level_locked_msg())
 
     if under_home_claude(file_path):  # H
         return deny("Project files must not be written under the runtime home ~/.claude/. "
@@ -5067,24 +5067,79 @@ def persistent_level() -> bool:
 
 
 # At the `persistent` level the approvals level binds the main thread, so the main thread
-# cannot lower it: not with approvals.py, not by writing the level file. Reading it
-# (`approvals.py --show`) stays allowed. The User changes it outside the harness's tool
-# calls, from their own terminal.
-LEVEL_FILE_RE = re.compile(r"^approvals(?:\.(?!py$)[A-Za-z0-9_-]{1,32})?$", re.IGNORECASE)
-INLINE_LEVEL_WRITE_RE = re.compile(r"\bapprovals\b[\s\S]*\bwrite\s*\(", re.IGNORECASE)
+# cannot lower it. The lock judges where a path RESOLVES, not how it is spelled: any write
+# into .agentry/state/ is refused (the scripts - approve.py, advance.py, the memory tools -
+# do their state work as processes, not as shell writes), whether it comes from a redirect,
+# a writer, a Write or an Edit, and whatever `cd`, `..`, `./`, a doubled slash or a stream
+# suffix stands in front of the name. The one carve-out is state/evidence/: the UI
+# evidence the test gate reads is written there by the orchestrator, and it cannot lower
+# the level. Reading the level (`approvals.py --show`) stays allowed. The User changes it
+# outside the harness's tool calls, from their own terminal.
+#
+# Code an interpreter runs is only a net. INLINE_LEVEL_WRITE_RE is read off the text of a
+# segment that runs an interpreter and names the approvals module or file next to a writing
+# call; code that arrives on stdin or from a script file is not read (rules/orchestration.md,
+# NOT COVERED).
+INLINE_LEVEL_WRITE_RE = re.compile(
+    r"\b(?:write\w*|replace|rename|copy\w*|move|dump|main|run_path|run_module)\s*\(", re.IGNORECASE)
+APPROVALS_WORD_RE = re.compile(r"\bapprovals\b", re.IGNORECASE)
 LEVEL_LOCKED_MSG = (
     "Persistent mode: the approvals level binds you, so you cannot change it (approvals.py "
-    "with a level, or a write to the level file). Park what needs the User and carry on. The "
-    "User switches the level from their own terminal: ! python "
-    "\"$AGENTRY_ROOT/tools/pipeline/approvals.py\" auto")
+    "with a level, or any write into .agentry/state/ or to .agentry/pipeline.json). Park what "
+    "needs the User and carry on. The User switches the level from their own terminal, not "
+    "from a tool call: ! {command}")
+LEVEL_LOCKED_FALLBACK_COMMAND = 'python "<path of approvals.py>" auto'
 
 
-def is_level_file(path: str) -> bool:
-    """True for `.agentry/state/approvals` and its lane forms (`approvals.<lane>`), as a
-    bare name or under a directory called `state`."""
-    parts = path.replace("\\", "/").strip().strip("'\"").rstrip(". ").split("/")
-    return bool(LEVEL_FILE_RE.match(parts[-1])) and (len(parts) == 1
-                                                      or parts[-2].lower() == "state")
+def level_locked_msg() -> str:
+    """The deny text. Building it must never turn a deny into a crash, so a failure to
+    name the script falls back to a placeholder path."""
+    try:
+        import approvals
+        command = approvals.user_command("auto")
+    except Exception:
+        command = LEVEL_LOCKED_FALLBACK_COMMAND
+    return LEVEL_LOCKED_MSG.format(command=command)
+
+
+def in_evidence_dir(path: str, cwd: str = "", directory: bool = False) -> bool:
+    """True when every real location of `path` lies inside .agentry/state/evidence/ (or is
+    that directory, for a path named as a destination). The evidence directory must itself
+    sit where it says: a junction from evidence/ onto state/ widens nothing."""
+    state_dir = normalize(os.path.realpath(state.STATE_DIR))
+    evidence = state_dir + "/evidence"
+    if normalize(os.path.realpath(state.STATE_DIR / "evidence")) != evidence:
+        return False
+    real = [normalize(form) for form in path_forms(path, cwd)[1:]]
+    return bool(real) and all(form.startswith(evidence + "/") or (directory and form == evidence)
+                              for form in real)
+
+
+def hardlinked_state_file(path: str, cwd: str = "") -> bool:
+    """True when `path` is an existing file with more than one name that is the same file as
+    one in the state directory: a hard link to the level file made earlier (`cp -l`, `ln`)
+    is another way to write it, and realpath does not follow a hard link."""
+    try:
+        import approvals
+        state_files = [approvals.APPROVALS_PATH, state.PIPELINE_PATH] + [
+            entry.path for entry in os.scandir(state.STATE_DIR) if entry.is_file()]
+        for form in path_forms(path, cwd)[1:]:
+            if os.path.isfile(form) and os.stat(form).st_nlink > 1 and any(
+                    os.path.samefile(form, known) for known in state_files if os.path.exists(known)):
+                return True
+    except (OSError, ValueError):
+        return False
+    return False
+
+
+def level_state_write(path: str, cwd: str = "", directory: bool = False) -> bool:
+    """True when a write to `path`, judged from `cwd`, lands under .agentry/state/ (or on
+    pipeline.json, which the state test covers) outside state/evidence/, or on a hard link
+    to a file there. `directory` marks a destination the writer may name as a directory."""
+    import agent_gate
+    if agent_gate.is_protected_state(path, cwd):
+        return not in_evidence_dir(path, cwd, directory) or hardlinked_state_file(path, cwd)
+    return hardlinked_state_file(path, cwd)
 
 
 def sets_level(command: str, _depth: int = 0) -> bool:
@@ -5107,21 +5162,77 @@ def sets_level(command: str, _depth: int = 0) -> bool:
     return any(sets_level(body, _depth + 1) for body in nested_command_bodies(command))
 
 
-def writes_level_file(command: str, cwd: str = "") -> bool:
-    """True when a shell command writes the level file (a redirect or a writer naming
-    it) or hands inline code a write call on the approvals module. Fails open on a
-    reader error, like the rest of the main thread's shell checks."""
-    if INLINE_LEVEL_WRITE_RE.search(command):
+def inline_level_write(command: str, _depth: int = 0) -> bool:
+    """True when a segment that runs an interpreter names the approvals module or file and
+    a writing call, in `command` or any nested shell body."""
+    segments = command_segments(command)
+    for seg in segments or []:
+        if runs_interpreter(exec_names_of(seg)):
+            text = " ".join(seg)
+            if APPROVALS_WORD_RE.search(text) and INLINE_LEVEL_WRITE_RE.search(text):
+                return True
+    return _depth < MAX_SHELL_DEPTH and any(
+        inline_level_write(body, _depth + 1) for body in nested_command_bodies(command))
+
+
+HIDDEN_CD_WORDS = ("eval", "source", ".", "builtin")
+
+
+def hides_directory_change(command: str, _depth: int = 0) -> bool:
+    """True when a segment of `command` or of a nested body runs `eval`, `source`, `.` or
+    `builtin`: the directory walk follows `cd`, `pushd` and `popd` only, so a `cd` inside
+    one of these moves the later commands where the text does not show."""
+    for seg in command_segments(command) or []:
+        i = argv0_index(seg)
+        if i is not None and seg[i] in HIDDEN_CD_WORDS:
+            return True
+    return _depth < MAX_SHELL_DEPTH and any(
+        hides_directory_change(body, _depth + 1) for body in nested_command_bodies(command))
+
+
+def operand_locked(tok: str, dirs, directory: bool, cwd: str) -> bool:
+    """One write operand against the level lock. A write no text places (`dirs` None) is
+    locked, and so is a relative operand behind a directory the walk lost (a None entry); an
+    absolute one is judged where it stands."""
+    import agent_gate
+    if dirs is None:
         return True
+    for d in dirs:
+        if d is None:
+            if not os.path.isabs(msys_to_win(strip_streams(tok.strip().strip("'\"")))):
+                return True
+            d = cwd
+        if agent_gate.protected_operand(
+                tok, [d], lambda path, base: level_state_write(path, base, directory),
+                deny_capped=True):
+            return True
+    return False
+
+
+def writes_state_tree(command: str, cwd: str = "") -> bool:
+    """True when a shell command writes into .agentry/state/ (a redirect or a writer, each
+    operand judged from every directory the walker places it in) or hands inline
+    interpreter code a write call on the approvals module. A command that writes and also
+    runs `eval`, `source`, `.` or `builtin` is locked: it may have changed directory out of
+    the walker's sight. Fails open on a reader error, like the rest of the main thread's
+    shell checks, except that a glob that outlasts its deadline is locked."""
+    if inline_level_write(command):
+        return True
+    import agent_gate
     try:
-        import agent_gate
-        return any(is_level_file(tok) for tok, *_ in agent_gate.orch_write_operands(command, cwd))
+        operands = list(agent_gate.orch_write_operands(command, cwd))
+        if operands and hides_directory_change(command):
+            return True
+        return any(operand_locked(tok, dirs, isinstance(tok, agent_gate.Dir), cwd)
+                   for tok, dirs, *_ in operands)
+    except agent_gate.GlobDeadline:
+        return True
     except Exception:
         return False
 
 
 def level_locked(command: str, cwd: str = "") -> bool:
-    return sets_level(command) or writes_level_file(command, cwd)
+    return sets_level(command) or writes_state_tree(command, cwd)
 
 
 def main() -> int:
@@ -5133,6 +5244,8 @@ def main() -> int:
 
 
 def evaluate() -> int:
+    if "agent_gate" in sys.modules:
+        sys.modules["agent_gate"].reset_glob_budget()
     try:
         payload = read_payload()
     except (ValueError, OSError, UnicodeDecodeError):

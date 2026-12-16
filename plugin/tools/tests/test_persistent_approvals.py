@@ -61,6 +61,15 @@ class PersistentLevelTest(unittest.TestCase):
         self.assertIn("-> persistent", out)
         self.assertTrue(approvals.persistent())
 
+    def test_the_command_line_says_which_file_it_wrote(self):
+        code, out = self.cli("auto")
+        self.assertEqual(0, code)
+        self.assertIn(str(self.root / "approvals"), out)
+
+    def test_the_users_command_names_the_script_by_its_absolute_path(self):
+        script = Path(approvals.__file__).resolve().as_posix()
+        self.assertEqual(f'python "{script}" auto', approvals.user_command("auto"))
+
     def test_an_unknown_level_is_still_refused(self):
         code, out = self.cli("overnight")
         self.assertEqual(1, code)

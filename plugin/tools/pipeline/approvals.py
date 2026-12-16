@@ -69,6 +69,8 @@ from __future__ import annotations
 
 import os
 import sys
+import time
+from pathlib import Path
 
 import state
 
@@ -173,6 +175,9 @@ def persistent() -> bool:
     return read() == PERSISTENT
 
 
+# Wait before the one retry of a replace a reader blocked.
+REPLACE_RETRY_SECONDS = 0.1
+
 JOURNAL_HEADER = "# Decision journal\n\n"
 SESSION_END_HEADING = "## Session end"
 
@@ -216,9 +221,21 @@ def write(level: str) -> None:
     temp = APPROVALS_PATH.with_name(f"{APPROVALS_PATH.name}.tmp-{os.getpid()}")
     try:
         temp.write_text(level + "\n", encoding="utf-8")
-        os.replace(temp, APPROVALS_PATH)
+        try:
+            os.replace(temp, APPROVALS_PATH)
+        except OSError:
+            # Windows refuses the replace while a reader holds the file open.
+            time.sleep(REPLACE_RETRY_SECONDS)
+            os.replace(temp, APPROVALS_PATH)
     finally:
         temp.unlink(missing_ok=True)
+
+
+def user_command(level: str) -> str:
+    """The command the User types in their own terminal to set `level`. It names this
+    script by its absolute path: `$AGENTRY_ROOT` is exported for the harness's tool calls
+    and may be unset in the User's shell."""
+    return f'python "{Path(__file__).resolve().as_posix()}" {level}'
 
 
 def granted(checkpoint: str, stage_auto: list | None = None) -> bool:
@@ -249,7 +266,7 @@ def _main() -> int:
 
     previous = read()
     write(requested)
-    print(f"{previous} -> {requested}: {DESCRIPTIONS[requested]}")
+    print(f"{previous} -> {requested}: {DESCRIPTIONS[requested]} (wrote {APPROVALS_PATH})")
     return 0
 
 
