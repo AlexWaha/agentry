@@ -12,6 +12,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -145,6 +146,21 @@ class SmallProjectTest(ServerCase):
                     self.assertEqual(405, status)
                     self.assertEqual("GET", head["Allow"])
                     self.assertEqual("read_only", json.loads(body)["code"])
+
+    def test_a_405_waits_for_a_request_body_that_arrives_after_the_headers(self):
+        """The body of a refused verb is read before the answer, so it is never left unread on a
+        closed socket (which Windows turns into a reset that discards the 405)."""
+        with socket.create_connection(("127.0.0.1", self.server.port), timeout=30) as sock:
+            sock.sendall(b"POST /api/v1/status HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                         b"Content-Length: 2\r\n\r\n")
+            time.sleep(0.5)
+            sock.sendall(b"{}")
+            reply = b""
+            while b"\r\n\r\n" not in reply:
+                chunk = sock.recv(4096)
+                self.assertTrue(chunk, "the connection closed before a status line arrived")
+                reply += chunk
+        self.assertTrue(reply.startswith(b"HTTP/1.1 405 "), reply[:40])
 
     def test_options_and_head_are_405_as_well(self):
         for method in ("OPTIONS", "HEAD"):

@@ -86,6 +86,7 @@ PORT_FALLBACKS = 9
 IDLE_SECONDS = 7200.0
 MAX_CONNECTIONS = 64  # handler threads, WebSocket sessions included
 REQUEST_TIMEOUT = 30.0  # seconds a connection may sit silent between bytes of a request
+MAX_DRAIN_BYTES = 1 << 20  # body of a refused verb read off the socket before the 405 goes out
 SERVER_NAME = "Agentry-Dashboard"
 
 _routes_cache: list | None = None
@@ -226,9 +227,22 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---- verbs ---------------------------------------------------------------------
 
+    def _drain_body(self) -> None:
+        """Read the declared request body (up to MAX_DRAIN_BYTES) so the close that follows the
+        405 does not leave unread bytes on the socket: on Windows that close is a reset which
+        discards the response before the client reads it."""
+        length = self.headers.get("Content-Length", "").strip()
+        if not length.isdigit() or not 0 < int(length) <= MAX_DRAIN_BYTES:
+            return
+        try:
+            self.rfile.read(int(length))
+        except OSError:
+            pass  # a client that stalls or hangs up gets the 405 attempt anyway
+
     def _refuse_verb(self) -> None:
-        """Every verb but GET: 405 with Allow: GET. The request body, if any, was never
-        read, so the connection is closed rather than reused."""
+        """Every verb but GET: 405 with Allow: GET. The body, if any, is drained up to a cap and
+        the connection is closed rather than reused."""
+        self._drain_body()
         self.close_connection = True
         self._error(405, "read_only", "This dashboard is read-only; only GET is allowed",
                     headers={"Allow": "GET"}, close=True)
