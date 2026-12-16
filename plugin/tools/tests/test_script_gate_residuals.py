@@ -355,6 +355,11 @@ class OpenWrapperListTest(unittest.TestCase):
         "numactl --cpunodebind=0 python {S} {A}",
         "doas python {S} {A}",
         "unbuffer python {S} {A}",
+        "winpty python {S} {A}",
+        "parallel python {S} {A}",
+        "parallel -j 2 python {S} {A} ::: x",
+        "find . -name x -exec python {S} {A} \\;",
+        "find . -name x -execdir python {S} {A} {} +",
         "ionice -c3 timeout 30 python {S} {A}",
         "(ionice -c3 python {S} {A})",
         "cat {S} | ionice -c3 python - {A}",
@@ -369,6 +374,9 @@ class OpenWrapperListTest(unittest.TestCase):
         "taskset -c 0 cat {S}",
         "flock f git log -p -- {S}",
         "ionice -c3 python {S} --show | cat",
+        "winpty python {S} --show",
+        "find . -name python -exec echo {} +",
+        "find . -name x -exec git log -p -- {S} \\;",
     )
 
     def test_a_wrapper_outside_the_old_list_does_not_hide_the_script(self):

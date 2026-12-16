@@ -698,6 +698,13 @@ WRAPPER_RE = re.compile(
     r"^(?:.*[\\/])?(?:env|command|nohup|time|sudo|xargs|exec|timeout|uv|cmd"
     r"|nice|stdbuf|setsid|uvx|pipenv|ionice|taskset|flock|chrt|numactl|doas|unbuffer)(?:\.exe)?$",
     re.IGNORECASE)
+# These run the command behind them as a child, and find does so behind -exec / -execdir / -ok /
+# -okdir. They stay out of WRAPPER_RE and are read by exec_tokens alone: their own argv0 is the
+# program that is judged (find by the removal checks, parallel by the default-deny of the
+# readonly and docs profiles, since `parallel --joblog=f ls` writes f).
+LAUNCHER_RE = re.compile(r"^(?:.*[\\/])?(?:winpty|parallel)(?:\.exe)?$", re.IGNORECASE)
+FIND_RE = re.compile(r"^(?:.*[\\/])?find(?:\.exe)?$", re.IGNORECASE)
+FIND_EXEC_RE = re.compile(r"^-(?:exec|execdir|ok|okdir)$")
 # What a wrapper takes ahead of the command it runs that is not a flag: timeout's
 # duration (`30`, `1.5`, `30s`; also the `10` of `nice -n 10`), the `run` of uv and
 # pipenv, cmd's `/c` (`//c` under git-bash, which rewrites a lone `/c` into a drive
@@ -788,9 +795,11 @@ def expanding_heredoc_bodies(command: str) -> list:
     return [body for quoted, body in split_heredocs(command)[1] if not quoted]
 
 
-def split_heredocs(command: str) -> tuple:
-    """(text with the heredocs removed, [(delimiter-was-quoted, body), ...])."""
-    if "<<" not in command or runs_a_shell(command):
+def split_heredocs(command: str, any_shell: bool = False) -> tuple:
+    """(text with the heredocs removed, [(delimiter-was-quoted, body), ...]). With a shell
+    word among the tokens nothing is stripped, since the shell may be what runs the body;
+    `any_shell` splits anyway, for a caller that only wants the bodies."""
+    if "<<" not in command or (runs_a_shell(command) and not any_shell):
         return command, []
     lines = command.split("\n")
     mtext = mask_quoted(command)
@@ -1112,8 +1121,15 @@ def exec_tokens(segment: list) -> list:
         script = script_operand(segment, i)
         if script:
             found.append(script)
+    first = i + 1
+    if not wrapped and LAUNCHER_RE.match(segment[i]):
+        wrapped = True
+    elif not wrapped and FIND_RE.match(segment[i]):
+        execs = [j for j in range(first, len(segment)) if FIND_EXEC_RE.match(segment[j])]
+        if execs:
+            wrapped, first = True, execs[0] + 1
     if wrapped:
-        for j in range(i + 1, len(segment)):
+        for j in range(first, len(segment)):
             if INTERPRETER_RE.match(segment[j]):
                 found.extend((j + k if k >= 0 else k, name)
                              for k, name in exec_tokens(segment[j:]))
@@ -5076,12 +5092,17 @@ def persistent_level() -> bool:
 # the level. Reading the level (`approvals.py --show`) stays allowed. The User changes it
 # outside the harness's tool calls, from their own terminal.
 #
-# Code an interpreter runs is only a net. INLINE_LEVEL_WRITE_RE is read off the text of a
-# segment that runs an interpreter and names the approvals module or file next to a writing
-# call; code that arrives on stdin or from a script file is not read (rules/orchestration.md,
-# NOT COVERED).
+# Code an interpreter runs is only a net. It reads the inline code an interpreter is handed
+# (`-c`, `-e`, `-E`, `-r`, `--eval`, or a heredoc body on a stdin-reading one) and refuses it
+# when that code names the approvals module or file next to a writing call. Text that only
+# mentions the names, in an argument of a script or in a message, is not code and is not read;
+# neither is code that arrives on a pipe or from a script file (rules/orchestration.md,
+# NOT COVERED). A perl in-place edit (`-i`) writes the files it is given, so those are judged
+# as state writes.
 INLINE_LEVEL_WRITE_RE = re.compile(
-    r"\b(?:write\w*|replace|rename|copy\w*|move|dump|main|run_path|run_module)\s*\(", re.IGNORECASE)
+    r"(?:write|replace|rename|copy|move|dump|append|link|truncate|put_contents|fputs|run_path"
+    r"|run_module)\w{0,40}\s*\(|\b(?:main|cp|mv)\w{0,8}\s*\("
+    r"|open\s*\(.{0,200}?['\"][rbt]{0,2}(?:[wax>]|\+)[bt+>]{0,2}['\"]", re.IGNORECASE | re.DOTALL)
 APPROVALS_WORD_RE = re.compile(r"\bapprovals\b", re.IGNORECASE)
 LEVEL_LOCKED_MSG = (
     "Persistent mode: the approvals level binds you, so you cannot change it (approvals.py "
@@ -5162,17 +5183,104 @@ def sets_level(command: str, _depth: int = 0) -> bool:
     return any(sets_level(body, _depth + 1) for body in nested_command_bodies(command))
 
 
-def inline_level_write(command: str, _depth: int = 0) -> bool:
-    """True when a segment that runs an interpreter names the approvals module or file and
-    a writing call, in `command` or any nested shell body."""
+# The short options that hand an interpreter its code, by the start of its name. `-r` is
+# php's code and ruby's library; reading the library name as code costs nothing.
+INLINE_CODE_OPTIONS = {"py": "c", "node": "ep", "ruby": "er", "perl": "eE", "php": "r"}
+INLINE_CODE_LONG = ("--eval", "--print")
+SCRIPT_FILE_RE = re.compile(r"\.(?:py|js|mjs|cjs|rb|pl|php)$", re.IGNORECASE)
+# `python -m MODULE` runs a module, except these, whose operands are code or a program to run.
+CODE_MODULES = ("timeit", "cProfile", "profile", "pdb")
+
+
+def inline_code(segment: list, j: int) -> tuple:
+    """(code, argv, files, stdin) for the interpreter at segment[j]: the texts it is handed as
+    inline code, every other word behind it (the program's arguments, option values), the
+    operands a perl in-place edit (`-i`) rewrites, and whether it reads its program from
+    stdin (no inline code, script file or module). A here-string is code on stdin.
+
+    The scan covers the whole segment: a script file or a module that runs only means the
+    program does not come from stdin, and a word that is no option is the value of one
+    (`node -r ./x.js -e ...`, `perl -I lib -e ...`)."""
+    name = re.split(r"[\\/]", segment[j])[-1].lower()
+    stem = next((k for k in INLINE_CODE_OPTIONS if name.startswith(k)), "")
+    letters = INLINE_CODE_OPTIONS.get(stem, "")
+    code, argv, files, here = [], [], [], []
+    in_place = script = False
+    n = j + 1
+    while n < len(segment):
+        tok, n = segment[n], n + 1
+        if tok.startswith("<<<"):
+            here.append(tok[3:] or "".join(segment[n:n + 1]))
+            n += 0 if tok[3:] else 1
+        elif REDIR_TOKEN_RE.match(tok):
+            n += 1 if REDIR_BARE_RE.match(tok) else 0
+        elif tok.startswith("--"):
+            option, eq, value = tok.partition("=")
+            if option in INLINE_CODE_LONG and stem == "node":
+                code.append(value if eq else "".join(segment[n:n + 1]))
+                n += 0 if eq else 1
+            else:
+                argv.append(tok)
+        elif tok.startswith("-") and len(tok) > 1:
+            for k, c in enumerate(tok[1:], 1):
+                glued = tok[k + 1:]
+                if c in letters:
+                    # node takes the next word as its code: the tail of `-pe` is the `e`
+                    glued = "" if stem == "node" else glued
+                    code.append(glued or "".join(segment[n:n + 1]))
+                    n += 0 if glued else 1
+                    break
+                if stem == "perl" and c in "MmIdDVxCF":
+                    break  # the rest of the cluster is the option's value, not more options
+                if stem == "perl" and c == "i":
+                    in_place = True
+                    break
+                if stem == "py" and c in "XW":
+                    n += 0 if glued else 1
+                    break
+                if stem == "py" and c == "m":
+                    module = glued or "".join(segment[n:n + 1])
+                    n += 0 if glued else 1
+                    if module in CODE_MODULES:
+                        code.extend(segment[n:])
+                        n = len(segment)
+                    else:
+                        script = True
+                    break
+        elif tok == "-":
+            continue
+        elif in_place:
+            files.append(tok)
+        elif SCRIPT_FILE_RE.search(tok) and not code:
+            script = True
+        else:
+            argv.append(tok)
+    stdin = not code and not script and not in_place
+    return code + here if stdin else code, argv, files, stdin
+
+
+def inline_level_write(command: str, cwd: str = "", _depth: int = 0) -> bool:
+    """True when a segment that runs an interpreter hands it inline code that names a
+    writing call, with the approvals module or file named in that code or among the
+    arguments around it (`python -c "open(sys.argv[1], 'w')" .agentry/state/approvals`,
+    `P=.agentry/state/approvals python -c "open(os.environ['P'], 'w')"`),
+    or has perl rewrite a state file in place, in `command` or any nested shell body."""
     segments = command_segments(command)
+    bodies = None
     for seg in segments or []:
-        if runs_interpreter(exec_names_of(seg)):
-            text = " ".join(seg)
-            if APPROVALS_WORD_RE.search(text) and INLINE_LEVEL_WRITE_RE.search(text):
+        for j in sorted({j for j, name in exec_tokens(seg) if j >= 0 and INTERPRETER_RE.match(name)}):
+            code, argv, files, stdin = inline_code(seg, j)
+            if stdin:
+                if bodies is None:
+                    bodies = [body for _, body in split_heredocs(command, any_shell=True)[1]]
+                code = code + bodies
+            if (INLINE_LEVEL_WRITE_RE.search("\n".join(code))
+                    and APPROVALS_WORD_RE.search("\n".join(code + argv + seg[:j]))):
+                return True
+            if any(APPROVALS_WORD_RE.search(tok) or level_state_write(tok, cwd) for tok in files):
                 return True
     return _depth < MAX_SHELL_DEPTH and any(
-        inline_level_write(body, _depth + 1) for body in nested_command_bodies(command))
+        inline_level_write(body, cwd, _depth + 1) for body in nested_command_bodies(command))
 
 
 HIDDEN_CD_WORDS = ("eval", "source", ".", "builtin")
@@ -5216,7 +5324,7 @@ def writes_state_tree(command: str, cwd: str = "") -> bool:
     runs `eval`, `source`, `.` or `builtin` is locked: it may have changed directory out of
     the walker's sight. Fails open on a reader error, like the rest of the main thread's
     shell checks, except that a glob that outlasts its deadline is locked."""
-    if inline_level_write(command):
+    if inline_level_write(command, cwd):
         return True
     import agent_gate
     try:

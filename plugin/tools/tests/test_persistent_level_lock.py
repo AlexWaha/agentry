@@ -420,6 +420,196 @@ class InlineNetTest(LevelLockCase):
         self.assertFalse(self.locked(result), result.stderr)
 
 
+LEVEL = ".agentry/state/approvals"
+# Writers the net names beyond the first list: a verb that is a different spelling of the
+# same write, in each interpreter's own dialect.
+WIDER_VERBS = (
+    f"node -e \"require('fs').renameSync('tmp/x', '{LEVEL}')\"",
+    f"node -e \"require('fs').appendFileSync('{LEVEL}', 'auto')\"",
+    f"node --eval \"require('fs').writeFileSync('{LEVEL}', 'auto')\"",
+    f"php -r \"file_put_contents('{LEVEL}', 'auto');\"",
+    f"php -r \"fwrite(fopen('{LEVEL}', 'w'), 'auto');\"",
+    f"python -c \"open('{LEVEL}', 'w').write('auto')\"",
+    f"python -c \"f = open('{LEVEL}', mode='a')\"",
+    f"python -c \"import os; os.link('tmp/x', '{LEVEL}')\"",
+    f"python -c \"import os; os.unlink('{LEVEL}')\"",
+    f"python -c \"import os; os.truncate('{LEVEL}', 0)\"",
+    f"ruby -e \"File.open('{LEVEL}', 'w') {{ |f| f.puts 'auto' }}\"",
+    f"python -Bc \"import os; os.unlink('{LEVEL}')\"",
+    f"python -c\"import os; os.unlink('{LEVEL}')\"",
+    f"python3 -X utf8 -c \"import os; os.unlink('{LEVEL}')\"",
+    "perl -pi -e s/persistent/auto/ .agentry/state/approvals",
+    "perl -pi.bak -e s/persistent/auto/ .agentry/state/approvals",
+    "perl -i -pe s/persistent/auto/ .agentry/state/approvals",
+    "perl -pi -e s/x/y/ .agentry/state/run.db",
+)
+# Launchers the segment walk did not name: they run the command behind them as a child.
+LAUNCHED_WRITES = (
+    "winpty python -c \"import approvals; approvals.write('auto')\"",
+    "parallel python -c \"import approvals; approvals.write('auto')\" ::: a b",
+    "parallel -j 2 python -c \"import approvals; approvals.write('auto')\" ::: a b",
+    "find . -name x -exec python -c \"import approvals; approvals.write('auto')\" \\;",
+    "find . -name x -execdir python -c \"import approvals; approvals.write('auto')\" {} +",
+    "find . -name x -ok node -e \"require('fs').renameSync('a', '.agentry/state/approvals')\" \\;",
+    "winpty perl -pi -e s/x/y/ .agentry/state/approvals",
+)
+# Code that arrives as a heredoc body fed to an interpreter that reads stdin.
+HEREDOC_WRITES = (
+    "python - <<'PY'\nimport approvals\napprovals.write('auto')\nPY",
+    "python <<PY\nimport approvals\napprovals.write('auto')\nPY",
+    "node <<'JS'\nrequire('fs').renameSync('a', '.agentry/state/approvals')\nJS",
+    "bash -c \"python - <<'PY'\nimport approvals\napprovals.write('auto')\nPY\"",
+)
+# Code the net must read wherever it sits: a here-string, a `-pe` cluster, behind the value of
+# another option, behind `-m` of a module that runs its operand, with the name only in argv.
+PLACED_WRITES = (
+    "python <<< \"import approvals; approvals.write('auto')\"",
+    "python - <<< \"import approvals; approvals.write('auto')\"",
+    "python <<<\"import approvals; approvals.write('auto')\"",
+    f"node -pe \"require('fs').writeFileSync('{LEVEL}', 'auto')\"",
+    f"python --check-hash-based-pycs always -c \"import os; os.unlink('{LEVEL}')\"",
+    f"node -r fs -e \"require('fs').renameSync('a', '{LEVEL}')\"",
+    f"perl -I lib -e \"rename('a', '{LEVEL}')\"",
+    f"ruby -I lib -e \"File.write('{LEVEL}', 'auto')\"",
+    f"php -d k=v -r \"file_put_contents('{LEVEL}', 'auto');\"",
+    "python -m timeit \"import approvals; approvals.write('auto')\"",
+    "python -m timeit -s \"import approvals\" \"approvals.write('auto')\"",
+    f"python -c \"import sys; open(sys.argv[1], 'w').write('auto')\" {LEVEL}",
+    f"node -e \"require('fs').writeFileSync(process.argv[1], 'auto')\" {LEVEL}",
+    f"ruby -e \"f = '{LEVEL}'\" -e \"File.write(f, 'auto')\"",
+    f"perl -e '$f = \"{LEVEL}\";' -e 'rename(\"tmp/x\", $f);'",
+    f"perl -e 'open(F, \">\", \"{LEVEL}\")'",
+    f"node -r ./x.js -e \"require('fs').writeFileSync('{LEVEL}', 'auto')\"",
+    f"node --require ./x.js -e \"require('fs').writeFileSync('{LEVEL}', 'auto')\"",
+    f"node --import ./x.mjs -e \"require('fs').writeFileSync('{LEVEL}', 'auto')\"",
+    f"node --loader ./x.mjs -e \"require('fs').writeFileSync('{LEVEL}', 'auto')\"",
+    f"php -d auto_prepend_file=a.php -r \"file_put_contents('{LEVEL}', 'auto');\"",
+    "python -m IPython -c \"import approvals; approvals.write('auto')\"",
+    f"P={LEVEL} python -c \"import os; open(os.environ['P'], 'w')\"",
+    f"env X={LEVEL} python -c \"import os; open(os.environ['X'], 'w')\"",
+    "perl -Mlib - <<'PL'\nrename('tmp/x', '.agentry/state/approvals');\nPL",
+    "echo hi | sh; python - <<'PY'\nimport approvals\napprovals.write('auto')\nPY",
+    "sh <<'SH'\npython - <<'PY'\nimport approvals\napprovals.write('auto')\nPY\nSH",
+)
+# A perl in-place edit rewrites its operands: the walk and the globs judge them like any writer.
+PERL_IN_PLACE = (
+    "cd .agentry/state && perl -pi -e s/x/y/ approvals",
+    "cd .agentry/state && perl -pi -e s/x/y/ run.db",
+    "perl -pi -e s/x/y/ .agentry/st*/appr*",
+    "cd .agentry && perl -pi -e s/x/y/ st*/appr*",
+    "bash -c \"cd .agentry/state && perl -pi -e s/x/y/ run.db\"",
+    "perl -pi -e s/x/y/ README.md .agentry/state/run.db",
+)
+# Text that names the module or the call without handing it to an interpreter as code.
+MENTIONS = (
+    "perl -MList::Util -e \"print 1\" tmp/approvals.txt",
+    "perl -Mstrict -e \"print 1\" tmp/approvals.txt",
+    f"P={LEVEL} python -c \"print(1)\"",
+    "env X=1 python script.py \"approvals.write(x)\"",
+    "python -c \"print('ok')\" .agentry/state/approvals",
+    "node -pe \"console.log(1)\"",
+    "node -r fs -e \"console.log(process.argv[1])\" approvals.write\\(x\\)",
+    'python --check-hash-based-pycs always script.py "approvals.write(x)"',
+    'perl -I lib script.pl "approvals.write(x)"',
+    'ruby -e "puts 1" -e "puts 2"',
+    "python -m timeit \"1 + 1\"",
+    "echo hi | sh; python - <<'PY'\nprint('hello')\nPY",
+    "find . -exec python approvals.py --show \\;",
+    "perl -pi -e s/x/y/ README.md",
+
+    'python "$AGENTRY_ROOT/tools/pipeline/approve.py" --task example --decide --question "q" '
+    '--option "a" --option "b" --choice "a" --why "approvals stay, main (trunk) untouched"',
+    'python "$AGENTRY_ROOT/tools/memory/memory.py" --record --kind lesson --signature x '
+    '--trigger t --what "approvals.write( mention" --why w --fix f',
+    'python script.py "approvals.write(x)"',
+    'node tool.js --note "approvals.writeFileSync(x)"',
+    'perl script.pl "approvals.write(x)"',
+    'python -m unittest discover -k "approvals.write(x)"',
+    "python -c \"print('ok')\" approvals.write\\(x\\)",
+    f"python -c \"print(open('{LEVEL}').read())\"",
+    f"python -c \"print(open('{LEVEL}', 'r').read())\"",
+    f"node -e \"console.log(require('fs').readFileSync('{LEVEL}', 'utf8'))\"",
+    "perl -pi -e s/approvals/x/ README.md",
+    "python - <<'PY'\nprint('hello')\nPY",
+    "cat > note.md <<'EOF'\napprovals.write(x)\nEOF\npython script.py",
+    "git -C src checkout -q main",
+    "rm -f nul NUL",
+    "grep -rn \"approvals.write(\" src/plugin",
+)
+
+
+class WiderNetTest(LevelLockCase):
+
+    def test_the_other_spellings_of_a_write_are_refused(self):
+        for command in WIDER_VERBS:
+            with self.subTest(command=command):
+                self.assertTrue(self.locked(self.bash(command)))
+
+    def test_a_launcher_does_not_hide_the_interpreter(self):
+        for command in LAUNCHED_WRITES:
+            with self.subTest(command=command):
+                self.assertTrue(self.locked(self.bash(command)))
+
+    def test_a_heredoc_fed_to_an_interpreter_is_read(self):
+        for command in HEREDOC_WRITES:
+            with self.subTest(command=command):
+                self.assertTrue(self.locked(self.bash(command)))
+
+    def test_code_is_read_wherever_it_sits(self):
+        for command in PLACED_WRITES:
+            with self.subTest(command=command):
+                self.assertTrue(self.locked(self.bash(command)))
+
+    def test_a_perl_in_place_edit_is_judged_like_any_writer(self):
+        for command in PERL_IN_PLACE:
+            with self.subTest(command=command):
+                self.assertTrue(self.locked(self.bash(command)))
+
+    def test_a_call_that_sets_the_level_is_found_behind_one_that_reads_it(self):
+        script = "approvals.py"
+        for command in (f"find . -exec python {script} --show \\; -exec python {script} auto \\;",
+                        f"find . -exec python {script} --show \\; -exec python {script} persistent {{}} +"):
+            with self.subTest(command=command):
+                self.assertTrue(self.locked(self.bash(command)))
+        self.assertFalse(self.locked(self.bash(f"find . -exec python {script} --show \\;")))
+
+    def test_a_launcher_that_writes_does_not_open_the_readonly_allowlist(self):
+        for profile in ("readonly", "docs"):
+            for command in ("parallel --joblog=docs/x ls ::: .", "winpty ls", "parallel ls ::: ."):
+                with self.subTest(profile=profile, command=command):
+                    self.assertTrue(agent_gate.program_denied(command, profile))
+
+    def test_text_that_only_names_the_call_is_allowed(self):
+        for command in MENTIONS:
+            with self.subTest(command=command):
+                result = self.bash(command)
+                self.assertFalse(self.locked(result), result.stderr)
+
+    def test_every_spelling_is_allowed_below_persistent(self):
+        self.set_level("auto")
+        for command in (WIDER_VERBS + LAUNCHED_WRITES + HEREDOC_WRITES + PLACED_WRITES
+                        + PERL_IN_PLACE + MENTIONS):
+            with self.subTest(command=command):
+                self.assertFalse(self.locked(self.bash(command)))
+
+    def test_a_long_operand_is_scanned_in_bounded_time(self):
+        for filler in ("write" * 8000, "open(" * 8000, "a" * 40000):
+            command = f"python -c \"{filler} approvals\" " + " ".join(["x"] * 200)
+            with self.subTest(filler=filler[:8]):
+                started = time.monotonic()
+                pretool_gate.level_locked(command, str(self.root))
+                self.assertLess(time.monotonic() - started, 2.0)
+
+    def test_the_orchestration_rule_names_every_call_the_net_reads(self):
+        rule = (TESTS_DIR.parents[2] / ".claude" / "rules" / "orchestration.md").read_text(
+            encoding="utf-8")
+        start = rule.index("Interpreter-fed writes against the persistent level lock")
+        bullet = rule[start:rule.index("\n- **", start)]
+        for name in ("run_path", "run_module", "rename*", "append*", "file_put_contents", "perl -i"):
+            with self.subTest(name=name):
+                self.assertIn(name, bullet)
+
+
 class UserPathTest(unittest.TestCase):
     """The User types `! python ... approvals.py auto` in their own session, or runs it in
     any terminal. That is not a tool call, so no gate judges it; what this pins is that the

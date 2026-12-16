@@ -255,13 +255,18 @@ def state_setter_call(segment: list) -> tuple | None:
     for i, name in hits:
         if i < 0:
             return script_label(name), ["<stdin>"]
-    i, name = hits[0]
-    args = real_arguments(segment[i + 1:])
-    # `xargs python x.py` appends its stdin as arguments, so a bare
-    # invocation behind it is not a read.
-    if not args and any(pretool_gate.basename_no_ext(t) == "xargs" for t in segment[:i]):
-        args = ["<stdin>"]
-    return script_label(name), args
+    first = None
+    for i, name in hits:
+        args = real_arguments(segment[i + 1:])
+        # `xargs python x.py` appends its stdin as arguments, so a bare
+        # invocation behind it is not a read.
+        if not args and any(pretool_gate.basename_no_ext(t) == "xargs" for t in segment[:i]):
+            args = ["<stdin>"]
+        call = script_label(name), args
+        if is_setting_call(*call):
+            return call
+        first = first or call
+    return first
 
 
 def script_label(name: str) -> str:
@@ -1457,7 +1462,13 @@ def cmd_builtin_targets(name: str, args: list) -> list:
     return operands[:-1] + last if name == "move" else operands
 
 
-EXTERNAL_WRITERS = {"rsync": rsync_targets, "tar": tar_targets, "unzip": unzip_targets,
+def perl_targets(args: list) -> list:
+    """The files `perl -i` rewrites in place: the words behind its options, none when it has
+    no `-i`."""
+    return pretool_gate.inline_code(["perl", *args], 0)[2]
+
+
+EXTERNAL_WRITERS = {"perl": perl_targets, "rsync": rsync_targets, "tar": tar_targets, "unzip": unzip_targets,
                     "curl": curl_targets, "wget": wget_targets, "sort": sort_targets}
 WINDOWS_COPIERS = ("robocopy", "xcopy")
 CMD_BUILTINS = CMD_ALL_OPERANDS | {"copy"}
