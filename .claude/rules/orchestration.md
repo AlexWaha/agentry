@@ -1009,11 +1009,16 @@ profile). What each layer does and does not cover:
   test code as the orchestrator, outside every hook. Dev interpreters are
   therefore an open hole, not a gap awaiting a fix.
 - **Interpreter-fed writes against the persistent level lock.** The lock reads the
-  text of a command that runs an interpreter and names `approvals` next to a writing
-  call (`write*`, `replace`, `rename`, `copy*`, `move`, `dump`, `main`, `run_path`). Code
-  that reaches the interpreter another way is not read: a heredoc or pipe into
-  `python -`, a script file the orchestrator wrote, a name built at run time. A lexical
-  lock is a net, not a boundary.
+  inline code an interpreter is handed (`-c`, `-e`, `-E`, `-r`, `--eval`, or a heredoc
+  body on one that reads stdin) and refuses it when it names `approvals` next to a writing
+  call (`write*`, `replace*`, `rename*`, `copy*`, `move*`, `dump*`, `append*`, `link*`,
+  `truncate*`, `file_put_contents`, `fputs`, `open(..., 'w')`, `main`, `run_path`,
+  `run_module`), and a `perl -i` that rewrites a state file. The interpreter is found behind
+  `winpty`, `parallel` and `find -exec` as behind the other launchers. Text that only
+  mentions the names is not read, which is the trade-off of reading the code operand alone:
+  `python run.py "<code>"`, a script that execs its argv, passes. Code that reaches the
+  interpreter another way is not read either: a pipe into `python -`, a script file the
+  orchestrator wrote, a name built at run time. A lexical lock is a net, not a boundary.
 - **Hard links the lock never saw made.** A hard link to a state file made by a program
   the gate does not read (`mklink /H`, `fsutil hardlink create`, an `os.link` inside
   interpreter code) is caught only when it is written through later, and only for files
