@@ -162,6 +162,17 @@ class SmallProjectTest(ServerCase):
                 reply += chunk
         self.assertTrue(reply.startswith(b"HTTP/1.1 405 "), reply[:40])
 
+    def test_a_non_ascii_digit_content_length_is_still_a_405(self):
+        with socket.create_connection(("127.0.0.1", self.server.port), timeout=30) as sock:
+            sock.sendall(b"POST /api/v1/status HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                         b"Content-Length: \xb2\r\n\r\n")
+            reply = b""
+            while b"\r\n\r\n" not in reply:
+                chunk = sock.recv(4096)
+                self.assertTrue(chunk, "the connection closed before a status line arrived")
+                reply += chunk
+        self.assertTrue(reply.startswith(b"HTTP/1.1 405 "), reply[:40])
+
     def test_options_and_head_are_405_as_well(self):
         for method in ("OPTIONS", "HEAD"):
             for path in ("/api/v1/status", "/"):
