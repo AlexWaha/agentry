@@ -196,9 +196,10 @@ class SummaryTest(StopCase):
         text = self.stop([plan_parked()], backlog=())["systemMessage"]
         self.assertIn("Persistent run ended", text)
 
-    def test_the_summary_does_not_hand_the_model_a_level_command_to_run(self):
+    def test_the_summary_names_the_users_own_terminal_command_with_its_absolute_path(self):
         text = self.stop([plan_parked()], backlog=())["systemMessage"]
         self.assertIn("from your own terminal", text)
+        self.assertIn(approvals.user_command("auto"), text)
 
     def test_a_finished_run_is_not_listed_as_parked(self):
         text = self.stop([run("task-0005", "done")], backlog=())["systemMessage"]

@@ -38,9 +38,10 @@ push, the gate refuses `AskUserQuestion` (the recommended option is taken and re
 in `.agentry/state/decision-journal.md`), `approve.py` refuses plan approval, push,
 trunk push, abandon and resume, and the Stop hook keeps taking ready tasks until
 every run left waits on the User. Only the User steps back in, from their own
-terminal (`! python "$AGENTRY_ROOT/tools/pipeline/approvals.py" auto`): the gate refuses
-the model any change of the level while it is `persistent`. Details: "The
-persistent level" in `rules/orchestration.md`.
+terminal (`! python "<abs path>/approvals.py" auto`, run by the `!` prefix in the User's
+own shell, so the gate does not see it): the gate refuses the model any change of the
+level while it is `persistent`, and its deny prints the exact line with the resolved path.
+Details: "The persistent level" in `rules/orchestration.md`.
 
 Push to the main branch is never granted at any level. Only the project config
 can allow it (adapter key `push_to_main`, default forbidden), and the hooks

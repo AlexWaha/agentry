@@ -1223,7 +1223,8 @@ def persistent_summary(runs: list[dict]) -> str:
              "Parked on you:" if parked else "Nothing is parked on you.", *parked,
              *([f"Ready, not started: {', '.join(ready)}."] if ready else []),
              f"Decision journal: {journal} ({approvals.journal_entries()} decisions).",
-             "To step back in, set the level to auto from your own terminal: approvals.py auto."]
+             "To step back in, set the level to auto from your own terminal: "
+             f"! {approvals.user_command('auto')}"]
     text = "\n".join(lines)
     try:
         body = "\n".join(lines[1:])

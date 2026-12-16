@@ -1008,6 +1008,16 @@ profile). What each layer does and does not cover:
   pins those spellings at exit 0. The `test` exit gate also runs agent-written
   test code as the orchestrator, outside every hook. Dev interpreters are
   therefore an open hole, not a gap awaiting a fix.
+- **Interpreter-fed writes against the persistent level lock.** The lock reads the
+  text of a command that runs an interpreter and names `approvals` next to a writing
+  call (`write*`, `replace`, `rename`, `copy*`, `move`, `dump`, `main`, `run_path`). Code
+  that reaches the interpreter another way is not read: a heredoc or pipe into
+  `python -`, a script file the orchestrator wrote, a name built at run time. A lexical
+  lock is a net, not a boundary.
+- **Hard links the lock never saw made.** A hard link to a state file made by a program
+  the gate does not read (`mklink /H`, `fsutil hardlink create`, an `os.link` inside
+  interpreter code) is caught only when it is written through later, and only for files
+  directly inside `.agentry/state/`.
 - **No off-box bound.** GitHub branch protection is not used and the
   project stays in `solo` mode. A forged `trunk_push` followed by a push to
   `main` is stopped only by the commit and push approval gates and the
@@ -1186,9 +1196,19 @@ stops on a question and never sits idle while work is ready.
   abandon and every resume while the level is `persistent`; the refusal says to park
   the task and take the next one. Permanent deletion is never decided here: park it.
   The level itself binds the main thread: while it is `persistent`, the gate refuses
-  `approvals.py <level>` and any write to the level file. The User switches back from
-  their own terminal (`! python "$AGENTRY_ROOT/tools/pipeline/approvals.py" auto`, a
-  command typed by the User is not a tool call) before acting on any of these. `/pipeline-build
+  `approvals.py <level>` and every write into `.agentry/state/` or to
+  `.agentry/pipeline.json`, judged where the path resolves (a `cd` before it, also around
+  a `bash -c` body, `./`, `//`, `x/..`, a stream suffix, a Write or an Edit included). A
+  write that follows `eval`, `source`, `.` or `builtin`, or a `cd` the walk loses, is
+  refused, and so is a glob that fills the expansion cap. Linking a state file (`cp -l`,
+  `-s`, `ln`) and writing through an existing hard link to one are refused. The scripts do
+  the state work as processes: `approve.py`, `advance.py` and the memory tools are not
+  shell writes. The one carve-out is `.agentry/state/evidence/`,
+  where the orchestrator writes the UI evidence the test gate reads; it cannot lower the
+  level. The User switches back from their own terminal: the `!` prefix runs the command in
+  the User's own shell, not as a tool call, so no gate sees it. The deny prints the exact
+  line with the absolute path of `approvals.py` (`$AGENTRY_ROOT` may be unset in that
+  shell), as does the Stop summary, and the script prints the file it wrote. `/pipeline-build
   auto` cannot do it at `persistent`, because the skill runs the same denied command.
 - **Keeping moving.** The Stop hook starts the next ready task past a run parked at
   its plan approval (it has written no code). Approved plans still take the editing

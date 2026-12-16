@@ -67,6 +67,7 @@ import re
 import shlex
 import sys
 import threading
+import time
 from collections import Counter
 from pathlib import Path
 
@@ -791,6 +792,22 @@ def target_directory(args: list) -> list:
     return []
 
 
+def cp_links(args: list) -> bool:
+    """Whether a `cp` links its sources instead of copying them: `-l`, `-s`, `--link`,
+    `--symbolic-link` (any abbreviation of a long name). A short cluster that holds the
+    letter counts too: more denies, never fewer."""
+    for tok in args:
+        if tok == "--":
+            break
+        if tok.startswith("--"):
+            name = tok.partition("=")[0]
+            if any(is_long_option_prefix(name, o) for o in ("--link", "--symbolic-link")):
+                return True
+        elif tok.startswith("-") and len(tok) > 1 and any(c in "ls" for c in tok[1:]):
+            return True
+    return False
+
+
 def destination_operand(args: list) -> list:
     """The last operand of a `cp` that is neither an option nor an option's value, as
     a one-item list, else []. GNU permutes options, so `cp a b -v` and `cp a b -S .bak`
@@ -820,6 +837,15 @@ MAX_GLOB_HITS = 64
 # over a big tree (`C:/Windows/*/*/*/*/*/zz?`) yields nothing for minutes, and the hook's
 # own timeout is an allow. Past this deadline glob_hits() raises and the caller denies.
 GLOB_DEADLINE_SECONDS = 2.0
+# The deadline is one budget per hook call, not one per glob: a command with many wildcards
+# would otherwise be owed the deadline once each. It is spent by the time glob_hits() waits,
+# and the gates that start a call hand it back (reset_glob_budget).
+_glob_spent = 0.0
+
+
+def reset_glob_budget() -> None:
+    global _glob_spent
+    _glob_spent = 0.0
 
 
 class GlobDeadline(Exception):
@@ -845,9 +871,15 @@ def glob_hits(pattern: str) -> list:
         except BaseException as exc:  # handed to the caller below, never lost in the thread
             failure.append(exc)
 
+    global _glob_spent
+    remaining = GLOB_DEADLINE_SECONDS - _glob_spent
+    if remaining <= 0:
+        raise GlobDeadline(pattern)
     worker = threading.Thread(target=walk, daemon=True)
+    started = time.monotonic()
     worker.start()
-    worker.join(GLOB_DEADLINE_SECONDS)
+    worker.join(remaining)
+    _glob_spent += time.monotonic() - started
     if worker.is_alive():
         raise GlobDeadline(pattern)
     if failure:
@@ -986,17 +1018,21 @@ def strip_quotes(tok: str) -> str:
     return tok.strip().strip("'\"")
 
 
-def protected_operand(tok: str, dirs: list) -> bool:
-    """`tok` names (or, as a glob, expands to) a protected path from any of `dirs`."""
+def protected_operand(tok: str, dirs: list, judge=None, deny_capped: bool = False) -> bool:
+    """`tok` names (or, as a glob, expands to) a path `judge` refuses, from any of `dirs`.
+    `judge` is is_protected, looked up when called, unless a caller guards a narrower set of
+    paths. `deny_capped` counts a glob that fills glob_hits' cap as a hit: the matches past
+    the cap were never judged."""
+    judge = judge or is_protected
     for d in dirs:
-        if is_protected(tok, d):
+        if judge(tok, d):
             return True
         if GLOB_RE.search(tok):
             try:
                 hits = glob_hits(os.path.join(d, strip_quotes(tok)))
             except (OSError, ValueError):
                 continue
-            if any(is_protected(h, d) for h in hits):
+            if any(judge(h, d) for h in hits) or (deny_capped and len(hits) >= MAX_GLOB_HITS):
                 return True
     return False
 
@@ -1633,7 +1669,11 @@ def segment_hits(seg: list, cur: str | None):
     if mutating in PATH_WRITERS:
         writer = True
         if name == "cp":
-            operands = [Dir(t) for t in target_directory(args) or destination_operand(args)]
+            destination = target_directory(args) or destination_operand(args)
+            operands = [Dir(t) for t in destination]
+            if cp_links(args):
+                # a link gives the source a second name, written through later
+                operands += [t for t in path_operands(mutating, args) if t not in destination]
         elif name == "mkdir":
             operands = [Dir(t) for t in path_operands(mutating, args)]
         elif name in ("mv", "ln"):
@@ -1713,6 +1753,9 @@ def segment_redirects(seg: list) -> list:
     return out
 
 
+MAX_PLACES = 8
+
+
 def orch_write_operands(command: str, cwd: str = "", _depth: int = 0):
     """Yield (operand, directories it may resolve against, writer, destination) for every path
     `command` writes that the orchestrator gate judges: a redirect (writer "redirect"), every
@@ -1727,6 +1770,10 @@ def orch_write_operands(command: str, cwd: str = "", _depth: int = 0):
     walked = (walk_segments(flatten_substitutions(command), cwd, strict=True)
               or walk_segments(command, cwd, strict=True) or [])
     everywhere = list(dict.fromkeys([base_dir(cwd)] + [d for _, d in walked]))
+    if len(everywhere) > MAX_PLACES:
+        # Every operand and every nested body is judged once per place: past the cap the
+        # rest are one lost directory, which fails closed.
+        everywhere = [*everywhere[:MAX_PLACES - 1], None]
     located = {}
     for seg, cur in walked:
         for target in segment_redirects(seg):
@@ -1742,8 +1789,16 @@ def orch_write_operands(command: str, cwd: str = "", _depth: int = 0):
     for seg, cur in walked:
         yield from segment_hits(seg, cur)
     if _depth < pretool_gate.MAX_SHELL_DEPTH:
+        # A body runs in the directory the command around it has reached, which the text
+        # of the body does not say: judge it from every directory the command visits. A
+        # directory the walk lost leaves the body's relative operands unplaced.
         for body in pretool_gate.nested_command_bodies(command):
-            yield from orch_write_operands(body, cwd, _depth + 1)
+            for where in everywhere:
+                for tok, dirs, writer, destination in orch_write_operands(
+                        body, where or "", _depth + 1):
+                    if where is None and dirs is not None:
+                        dirs = [None]
+                    yield tok, dirs, writer, destination
 
 
 def writes_protected_state(command: str, _depth: int = 0, cwd: str = "") -> str:
@@ -3274,6 +3329,7 @@ def main() -> int:
 
 
 def evaluate() -> int:
+    reset_glob_budget()
     parser = argparse.ArgumentParser(description="Per-agent PreToolUse gate")
     parser.add_argument("--profile", choices=sorted(HANDLERS), default=None,
                         help="force this profile for every caller; without it the profile is "
