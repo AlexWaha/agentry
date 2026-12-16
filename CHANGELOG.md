@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-16
+
 ### Added
 
 - A fourth approvals level, `persistent`, for unattended runs: the main-thread gate refuses `AskUserQuestion` and tells the orchestrator to take the recommended option and record it with `approve.py --decide` in `.agentry/state/decision-journal.md`; `approve.py` refuses plan approval, push, trunk push, abandon and resume and allows a reject only after `--review-round`, twice per task; the Stop hook starts the next ready task past a run parked at its plan approval and ends with a summary.
@@ -18,6 +20,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Removed
 
 - The handoff chain: `handoff.py`, its `SubagentStart` injection, the registration refusal and Stop hook demand for a handoff doc, the edit freeze, the `handoff` block of `pipeline.json` and `.agentry/tasks/handoffs/`. A task starts from its task file, spec, project overlay and the memory store; the memory chain stays (task-0172).
+
+### Fixed
+
+- The main-thread gate judges where `cp`, `mv`, `rm`, `mkdir` and the other shell writers resolve, following `cd`, including nested bodies, redirects and git calls that rewrite the working tree. Its allowlist is anchored at the project root.
+- The shell scanners stay in step with bash, so a command can no longer hide from the readonly and docs default-deny or from the push gate. This covers escaped quotes, arithmetic expansion, false heredoc openers, ANSI-C quoting, `$$`, quotes inside `${...}` and heredoc delimiter prefixes.
+- Readonly and docs agents are refused arithmetic and test words that bash evaluates as code.
+- `$'...'` escapes are decoded before option checks.
+- The Stop hook's reason-repeat backstop parks on the third consecutive identical nag, and `approve.py --pause --dirty` lets the User leave with uncommitted work.
+- Only one supervisor runs per lane, even when launchers race a takeover.
+- The dashboard server reads a refused request's body before answering 405, so Windows does not reset the connection, and it accepts only ASCII digits in `Content-Length`.
+- Hook work is bounded per call, so a long command cannot outlast the hook timeout.
 
 ## [0.2.4] - 2026-12-08
 
@@ -185,7 +198,8 @@ The LICENSE holder, the plugin author in `plugin.json` and the marketplace owner
 - The dashboard stepper of an abandoned run read "Merged" and "Approved"; it now reads
   "Abandoned" and claims neither (task-0152).
 
-[Unreleased]: https://github.com/AlexWaha/agentry/compare/v0.2.4...HEAD
+[Unreleased]: https://github.com/AlexWaha/agentry/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/AlexWaha/agentry/compare/v0.2.4...v0.3.0
 [0.2.4]: https://github.com/AlexWaha/agentry/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/AlexWaha/agentry/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/AlexWaha/agentry/compare/v0.2.1...v0.2.2
